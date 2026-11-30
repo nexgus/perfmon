@@ -152,6 +152,11 @@ sample 訊息內的 GPU 以 `id` 與 `devices.gpus` 元素的 `id` 配對. sampl
 | 7 | `clock_gpu` | int64 | GPU 時脈, MHz |
 | 8 | `clock_mem` | int64 | 記憶體時脈, MHz |
 | 9 | `mem_used` | uint64 | 記憶體用量, 位元組 |
+| 10 | `sm_util` | int64 | SM 使用率, 百分比 |
+| 11 | `sm_occupancy` | int64 | SM 佔用率, 百分比 |
+| 12 | `tensor_util` | int64 | tensor 使用率, 百分比 |
+
+編號 10 至 12 的三個欄位只有支援 GPM (GPU Performance Monitoring, NVIDIA 驅動程式函式庫中由兩筆取樣計算效能指標的一組函數) 的 NVIDIA GPU 才有值. 該 GPU 是否支援 GPM 記載於說明區 `devices` 內該 GPU 的 `gpm` 成員, 沒有此成員時視為不支援.
 
 ### 5.3 錯誤記錄與斷線記錄
 
