@@ -1,9 +1,9 @@
 # perfmon 記錄檔格式 (版本 2)
 
-GUI 經由 SSH 執行遠端程式, 把收到的監看資料存成記錄檔, 歷史畫面由記錄檔讀取. 與記錄檔有關的遠端訊息有三種. devices 訊息為連線後的第一則訊息, 列出各 GPU 的資訊; sample 訊息於每次取樣送出, 含各 GPU 的數值與程序列表; error 訊息回報遠端發生的錯誤. 本文件定義記錄檔格式的版本 2. 記錄檔由三部分依序組成, 三者之間沒有填充位元組:
+GUI 經由 SSH 執行遠端程式, 把收到的監看資料存成記錄檔, 歷史畫面由記錄檔讀取. 與記錄檔有關的遠端訊息有三種. devices 訊息為連線後的第一則訊息, 列出各實體 CPU 與各 GPU 的資訊; sample 訊息於每次取樣送出, 含邏輯 CPU, 記憶體, swap, 平均負載與各 GPU 的數值, 以及 CPU 與 GPU 的程序列表; error 訊息回報遠端發生的錯誤. 本文件定義記錄檔格式的版本 2. 記錄檔由三部分依序組成, 三者之間沒有填充位元組:
 
 - 固定區 (第 3 章), 識別檔案, 格式版本與說明區的長度.
-- 說明區 (第 3 章), 以 JSON 記錄主機與各 GPU 的資訊.
+- 說明區 (第 3 章), 以 JSON 記錄主機, 各實體 CPU 與各 GPU 的資訊.
 - 記錄區 (第 4 章), 由一連串區塊組成, 區塊內存放取樣, 程序列表與事件的記錄 (第 5 章).
 
 讀取規則見第 6 章, 格式版本的處理見第 7 章.
@@ -13,7 +13,7 @@ GUI 經由 SSH 執行遠端程式, 把收到的監看資料存成記錄檔, 歷�
 - **附加寫入.** 連線期間只在檔尾附加, 已寫入的內容不再修改. 程式異常結束時, 只遺失尚未存檔的記錄.
 - **依時刻定位.** 讀取端不必從檔頭依序讀取即可找到任一時刻的資料, 也可以由任一處往前讀.
 - **損壞範圍有限.** 檔案中段損壞時, 只失去損壞的區塊, 以及其後至下一個列表重設區塊 (見 4.3) 為止的程序列表.
-- **不損失資訊.** 每次取樣的 GPU 數值, GPU 程序列表與 CPU 程序列表皆完整保存, 不降低記錄頻率, 不捨棄程序, 欄位或文字.
+- **不損失資訊.** 每次取樣的邏輯 CPU 使用率, 記憶體, swap 與平均負載的數值, GPU 數值, GPU 程序列表與 CPU 程序列表皆完整保存, 不降低記錄頻率, 不捨棄程序, 欄位或文字.
 - **縮小檔案.** 程序列表只寫入與前一次取樣不同的程序與欄位, 並壓縮每個區塊.
 - **可擴充.** 新增記錄種類或欄位不必提高格式版本, 讀取端略過不認得的部分.
 
@@ -124,7 +124,7 @@ N 為 0 時不建立記錄檔.
 - 本章標為 optional 的欄位使用 protobuf 的 `optional`, 讀取端可區分 "無值" 與 "值為 0". 型別為訊息的欄位本身即可區分有無值.
 - 數值與文字皆依原值存入, 不截斷, 不限制範圍.
 - 未標 optional 的整數, bool 與 string 欄位, 值為 0, 假或空字串時寫入端省略該欄位, 讀取端以該值解讀.
-- repeated 的整數欄位 (`cleared`) 以 packed 編碼寫入. 讀取端 packed 與逐一編碼皆接受.
+- repeated 的整數欄位 (`cleared`, `logical_cpu_util`, `logical_cpu_missing`) 以 packed 編碼寫入. 讀取端 packed 與逐一編碼皆接受.
 
 ### 5.2 取樣記錄
 
@@ -136,6 +136,25 @@ N 為 0 時不建立記錄檔.
 |---|---|---|---|
 | 1 | `interval_ms` | uint32 | 該次取樣當時遠端程式的取樣間隔, 單位為毫秒 |
 | 2 | `gpus` | repeated `GPUValues` | N 個元素, 第 i 個元素對應說明區 `devices.gpus` 陣列的第 i 個元素 |
+| 3 | `logical_cpu_util` | repeated uint32 | 各邏輯 CPU 的使用率, 百分比 |
+| 4 | `logical_cpu_missing` | repeated uint32 | 沒有使用率的邏輯 CPU 在 `logical_cpu_util` 中的索引 |
+| 5 | `mem_total` | optional uint64 | 記憶體總量, 位元組 |
+| 6 | `mem_used` | optional uint64 | 記憶體已使用量, 位元組 |
+| 7 | `swap_total` | optional uint64 | swap 總量, 位元組 |
+| 8 | `swap_used` | optional uint64 | swap 已使用量, 位元組 |
+| 9 | `load_avg_1` | optional uint32 | 1 分鐘平均負載乘以 100 |
+| 10 | `load_avg_5` | optional uint32 | 5 分鐘平均負載乘以 100 |
+| 11 | `load_avg_15` | optional uint32 | 15 分鐘平均負載乘以 100 |
+
+說明區 `devices.cpus` 所列的全部邏輯 CPU 依全域編號遞增排列後共 L 個, `logical_cpu_util` 的第 i 個元素為其中第 i 個邏輯 CPU 的使用率. 所有邏輯 CPU 皆沒有使用率時, `logical_cpu_util` 與 `logical_cpu_missing` 皆沒有元素; 否則 `logical_cpu_util` 恰為 L 個元素, `logical_cpu_missing` 依遞增列出其中沒有使用率者的索引, 索引由 0 起算, 這些索引的元素寫入 0, 讀取端不予採用. sample 訊息中不在說明區的邏輯 CPU 不存入.
+
+本機以該筆 sample 訊息與同一次連線前一筆 sample 訊息的 `logical_cpus` 計算使用率. 邏輯 CPU 的使用率為兩筆之間 `busy` 的差值除以 `total` 的差值, 乘以 100 後四捨五入為整數. 下列情形該邏輯 CPU 沒有使用率:
+
+- 該筆為該次連線的第一筆 sample 訊息.
+- 兩筆 sample 訊息中任一筆沒有該邏輯 CPU.
+- `total` 的差值不大於 0, 或 `busy` 的差值小於 0.
+
+編號 5 至 8 的欄位依序取自 sample 訊息 `memory` 的 `total`, `used`, `swap_total`, `swap_used`. 編號 9 至 11 的欄位依序為 sample 訊息 `load_avg` 的三個值乘以 100 後四捨五入的整數; 原值只有兩位小數, 因此不損失資訊. sample 訊息省略 `memory` 或 `load_avg` 時, 對應的欄位無值.
 
 sample 訊息內的 GPU 以 `id` 與 `devices.gpus` 元素的 `id` 配對. sample 訊息中沒有某張 GPU 時, 其對應元素的所有欄位皆無值.
 
@@ -191,7 +210,7 @@ sample 訊息內的 GPU 以 `id` 與 `devices.gpus` 元素的 `id` 配對. sampl
 
 ### 5.5 GPU 程序變動記錄
 
-GPU 程序列表為 sample 訊息內各 GPU 的 `procs` 合併而成. `GPUProcChanges` 的唯一欄位為編號 1 的 `procs`, 型別為 repeated `GPUProc`, 每個元素為一個程序的變動.
+GPU 程序列表為 sample 訊息內各 GPU 的 `gpu_procs` 合併而成, 協定版本 1 的遠端程式則為 `procs`. `GPUProcChanges` 的唯一欄位為編號 1 的 `procs`, 型別為 repeated `GPUProc`, 每個元素為一個程序的變動.
 
 GPU 程序以 GPU 的 `id` 加上程序編號識別. 遠端回報的程序資料沒有啟動時刻; 程序編號被新程序重用時, 依 5.4 的規則寫入其改變的欄位.
 
@@ -210,14 +229,14 @@ GPU 程序以 GPU 的 `id` 加上程序編號識別. 遠端回報的程序資料
 | 9 | `engine_capacity` | `EngineValues` | 各類引擎的數量 |
 | 10 | `cycles` | `EngineValues` | 各引擎的累計週期數 |
 | 11 | `total_cycles` | `EngineValues` | 各引擎的累計總週期數 |
-| 12 | `extra` | optional string | `procs` 元素中上列以外的成員, 以 JSON 物件文字存放; 沒有這類成員時無值 |
+| 12 | `extra` | optional string | `gpu_procs` 元素中上列以外的成員, 以 JSON 物件文字存放; 沒有這類成員時無值 |
 | 13 | `cleared` | repeated uint32 | 由有值變為無值的欄位編號, 只會是 4 至 12 |
 
-編號 4 至 12 的欄位取自 `procs` 元素的同名成員, `extra` 除外. `EngineValues` 的唯一欄位為編號 1 的 `values`, 型別為 map<string, uint64>, 鍵為引擎名稱.
+編號 4 至 12 的欄位取自 `gpu_procs` 元素的同名成員, `extra` 除外. `EngineValues` 的唯一欄位為編號 1 的 `values`, 型別為 map<string, uint64>, 鍵為引擎名稱.
 
 ### 5.6 CPU 程序變動記錄
 
-CPU 程序列表為遠端主機上的所有程序. `CPUProcChanges` 的唯一欄位為編號 1 的 `procs`, 型別為 repeated `CPUProc`.
+CPU 程序列表為遠端主機上的所有程序, 取自 sample 訊息的 `cpu_procs`. `CPUProcChanges` 的唯一欄位為編號 1 的 `procs`, 型別為 repeated `CPUProc`.
 
 CPU 程序以程序編號加上啟動時刻識別, 避免程序編號被重用時把兩個程序視為同一個. 遠端程式回報 CPU 程序時, 每個程序須提供這兩個值.
 
@@ -235,6 +254,8 @@ CPU 程序以程序編號加上啟動時刻識別, 避免程序編號被重用�
 | 8 | `mem` | optional uint64 | 常駐記憶體用量, 位元組 |
 | 9 | `extra` | optional string | 遠端回報的上列以外的成員, 以 JSON 物件文字存放; 沒有這類成員時無值 |
 | 10 | `cleared` | repeated uint32 | 由有值變為無值的欄位編號, 只會是 4 至 9 |
+
+編號 1, 2 與 4 至 8 的欄位取自 `cpu_procs` 元素的同名成員.
 
 ## 6. 讀取
 
