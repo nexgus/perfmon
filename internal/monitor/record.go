@@ -101,6 +101,7 @@ func (r *recorder) addSample(ts float64, intervalMS int, gpus []protocol.GPUSamp
 			ID: g.ID, Util: i64(g.Util), Fan: i64(g.Fan), Enc: i64(g.Enc), Dec: i64(g.Dec),
 			Temp: i64(g.Temp), PowerW: i64(g.PowerW), ClockGPU: i64(g.ClockGPU),
 			ClockMem: i64(g.ClockMem), MemUsed: g.MemUsed,
+			SMUtil: i64(g.SMUtil), SMOccupancy: i64(g.SMOccupancy), TensorUtil: i64(g.TensorUtil),
 		}
 	}
 	t, err := r.w.AddSample(ts, intervalMS, rs, procs)

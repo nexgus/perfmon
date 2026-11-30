@@ -13,21 +13,25 @@ import (
 type Field string
 
 const (
-	FieldUtil     Field = "util"
-	FieldMemUsed  Field = "mem_used"
-	FieldTemp     Field = "temp"
-	FieldPowerW   Field = "power_w"
-	FieldClockGPU Field = "clock_gpu"
-	FieldClockMem Field = "clock_mem"
-	FieldFan      Field = "fan"
-	FieldEnc      Field = "enc"
-	FieldDec      Field = "dec"
+	FieldUtil        Field = "util"
+	FieldSMUtil      Field = "sm_util"
+	FieldSMOccupancy Field = "sm_occupancy"
+	FieldTensorUtil  Field = "tensor_util"
+	FieldMemUsed     Field = "mem_used"
+	FieldTemp        Field = "temp"
+	FieldPowerW      Field = "power_w"
+	FieldClockGPU    Field = "clock_gpu"
+	FieldClockMem    Field = "clock_mem"
+	FieldFan         Field = "fan"
+	FieldEnc         Field = "enc"
+	FieldDec         Field = "dec"
 )
 
 // AllFields 為所有數值欄位, 查詢未指定欄位時採用.
 var AllFields = []Field{
-	FieldUtil, FieldMemUsed, FieldTemp, FieldPowerW, FieldClockGPU,
-	FieldClockMem, FieldFan, FieldEnc, FieldDec,
+	FieldUtil, FieldSMUtil, FieldSMOccupancy, FieldTensorUtil, FieldMemUsed,
+	FieldTemp, FieldPowerW, FieldClockGPU, FieldClockMem, FieldFan, FieldEnc,
+	FieldDec,
 }
 
 // Values 為緊湊的數值陣列. 留空的位置在記憶體中為 NaN, 編碼為 JSON 時輸出 null, 可與數值 0 區分.

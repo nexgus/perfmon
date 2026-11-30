@@ -787,7 +787,8 @@ func (h *handler) sample(smp *protocol.Sample, raw *rawSample) {
 	live := make([]LiveGPU, len(smp.GPUs))
 	var procs []LiveProcess
 	for i, g := range smp.GPUs {
-		lg := LiveGPU{ID: g.ID, Util: g.Util, MemUsed: g.MemUsed, Temp: g.Temp, PowerW: g.PowerW,
+		lg := LiveGPU{ID: g.ID, Util: g.Util, SMUtil: g.SMUtil, SMOccupancy: g.SMOccupancy,
+			TensorUtil: g.TensorUtil, MemUsed: g.MemUsed, Temp: g.Temp, PowerW: g.PowerW,
 			ClockGPU: g.ClockGPU, ClockMem: g.ClockMem, Fan: g.Fan, Enc: g.Enc, Dec: g.Dec}
 		if g.Util == nil && vendors[g.ID] == protocol.VendorIntel {
 			if v, ok := u.gpu[g.ID]; ok {

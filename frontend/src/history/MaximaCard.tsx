@@ -9,6 +9,9 @@ import { useSizeUnits, type MaxSelection } from "../state/app";
 // 該項目的名稱.
 export const maxColumns: { field: Field; label: MessageKey; legend: MessageKey }[] = [
   { field: "util", label: "readout.util", legend: "legend.util" },
+  { field: "sm_util", label: "readout.smUtil", legend: "legend.sm_util" },
+  { field: "sm_occupancy", label: "readout.smOcc", legend: "legend.sm_occupancy" },
+  { field: "tensor_util", label: "readout.tensor", legend: "legend.tensor_util" },
   { field: "mem_used", label: "readout.mem", legend: "legend.mem" },
   { field: "temp", label: "readout.temp", legend: "legend.temp" },
   { field: "fan", label: "readout.fan", legend: "legend.fan" },
@@ -16,6 +19,9 @@ export const maxColumns: { field: Field; label: MessageKey; legend: MessageKey }
   { field: "clock_gpu", label: "readout.clockGpu", legend: "legend.clock_gpu" },
   { field: "clock_mem", label: "readout.clockMem", legend: "legend.clock_mem" },
 ];
+
+// gpmFields 為只適用於支援 GPM 的 GPU 的欄位.
+const gpmFields: Field[] = ["sm_util", "sm_occupancy", "tensor_util"];
 
 // findMax 回傳最大值結果中某張 GPU 某個欄位的最大值, 沒有時為 undefined.
 export function findMax(maxima: RecordingMaxima | null | undefined, gpu: number, field: Field): FieldMax | undefined {
@@ -28,6 +34,9 @@ function maxValueText(field: Field, v: number, device: Device, units: SizeUnits,
   const n = Math.round(v);
   switch (field) {
     case "util":
+    case "sm_util":
+    case "sm_occupancy":
+    case "tensor_util":
     case "fan":
       return { text: t("unit.percent", { value: n }), pct: null };
     case "mem_used": {
@@ -133,6 +142,10 @@ export const MaximaCard = memo(function MaximaCard({ gpus, maxima, sel, collapse
   }
 
   const cell = (g: Device, field: Field) => {
+    // GPM 指標的欄位只適用於支援 GPM 的 GPU, 其餘格留白.
+    if (gpmFields.includes(field) && !g.gpm) {
+      return <td key={field} className="num" />;
+    }
     if (maxima === undefined) {
       return <td key={field} className="num" />;
     }

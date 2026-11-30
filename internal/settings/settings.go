@@ -70,24 +70,27 @@ type Curve string
 
 // 曲線的可用值.
 const (
-	CurveUtil     Curve = "util"
-	CurveMem      Curve = "mem"
-	CurveTemp     Curve = "temp"
-	CurveFan      Curve = "fan"
-	CurvePower    Curve = "power"
-	CurveClockGPU Curve = "clock_gpu"
-	CurveClockMem Curve = "clock_mem"
+	CurveUtil        Curve = "util"
+	CurveSMUtil      Curve = "sm_util"
+	CurveSMOccupancy Curve = "sm_occupancy"
+	CurveTensorUtil  Curve = "tensor_util"
+	CurveMem         Curve = "mem"
+	CurveTemp        Curve = "temp"
+	CurveFan         Curve = "fan"
+	CurvePower       Curve = "power"
+	CurveClockGPU    Curve = "clock_gpu"
+	CurveClockMem    Curve = "clock_mem"
 )
 
 // MaxCurves 為同一張圖的曲線數上限, 等於曲線顏色的數目.
-const MaxCurves = 7
+const MaxCurves = 10
 
 // 各項可選值的完整清單. 呼叫端不得修改回傳的切片, 故以函數提供副本.
 
 // AllCurves 回傳所有可選的曲線.
 func AllCurves() []Curve {
-	return []Curve{CurveUtil, CurveMem, CurveTemp, CurveFan, CurvePower,
-		CurveClockGPU, CurveClockMem}
+	return []Curve{CurveUtil, CurveSMUtil, CurveSMOccupancy, CurveTensorUtil, CurveMem,
+		CurveTemp, CurveFan, CurvePower, CurveClockGPU, CurveClockMem}
 }
 
 // DefaultCurves 回傳預設的曲線, 為使用率與記憶體佔比.

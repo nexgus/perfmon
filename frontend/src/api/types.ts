@@ -6,9 +6,22 @@ export type HostState = "disconnected" | "connecting" | "connected" | "reconnect
 export type Appearance = "system" | "light" | "dark";
 export type Language = "en" | "zh-TW";
 export type SizeUnits = "binary" | "decimal";
-export type Curve = "util" | "mem" | "temp" | "fan" | "power" | "clock_gpu" | "clock_mem";
+export type Curve =
+  | "util"
+  | "sm_util"
+  | "sm_occupancy"
+  | "tensor_util"
+  | "mem"
+  | "temp"
+  | "fan"
+  | "power"
+  | "clock_gpu"
+  | "clock_mem";
 export type Field =
   | "util"
+  | "sm_util"
+  | "sm_occupancy"
+  | "tensor_util"
   | "mem_used"
   | "temp"
   | "power_w"
@@ -81,6 +94,8 @@ export interface Device {
   power_max_w?: number | null;
   clock_gpu_max?: number | null;
   clock_mem_max?: number | null;
+  // gpm 為該 GPU 是否支援 GPM; 缺少, null 或 false 皆視為不支援.
+  gpm?: boolean | null;
   pci_vendor: string;
   pci_device: string;
   pci_subsys_vendor: string;
@@ -103,6 +118,9 @@ export interface LiveGPU {
   power_w: number | null;
   clock_gpu: number | null;
   clock_mem: number | null;
+  sm_util: number | null;
+  sm_occupancy: number | null;
+  tensor_util: number | null;
   fan: number | null;
   enc: number | null;
   dec: number | null;
@@ -304,6 +322,9 @@ export interface SampleGPU {
   power_w: number | null;
   clock_gpu: number | null;
   clock_mem: number | null;
+  sm_util: number | null;
+  sm_occupancy: number | null;
+  tensor_util: number | null;
 }
 
 // RecordedSample 為記錄檔中的一筆取樣; time 為該筆的時刻 (Unix 微秒).

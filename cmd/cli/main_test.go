@@ -125,6 +125,13 @@ func TestValidate(t *testing.T) {
 	if len(fs.list()) != 0 {
 		t.Errorf("empty fields = %v", fs.list())
 	}
+	a, b, c, u := 1, 2, 3, 4
+	fs, _ = validateFields([]string{"util", "sm_occupancy"})
+	g := protocol.GPUSample{Util: &u, SMUtil: &a, SMOccupancy: &b, TensorUtil: &c}
+	fs.apply(&g)
+	if g.Util == nil || g.SMUtil != nil || g.SMOccupancy == nil || g.TensorUtil != nil {
+		t.Errorf("apply kept %+v", g)
+	}
 }
 
 func TestParseArgs(t *testing.T) {

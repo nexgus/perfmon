@@ -18,6 +18,9 @@
   --err-text: #ffffff;
   --off: #5a6472;
   --curve-util: #1f6feb;
+  --curve-sm-util: #14532d;
+  --curve-sm-occ: #7a4a24;
+  --curve-tensor: #2b2f36;
   --curve-mem: #b85c00;
   --curve-temp: #a3122d;
   --curve-fan: #0f766e;
@@ -52,6 +55,9 @@ html.dark {
   --err-text: #1a0b0a;
   --off: #939dab;
   --curve-util: #58a6ff;
+  --curve-sm-util: #007733;
+  --curve-sm-occ: #995500;
+  --curve-tensor: #ffffff;
   --curve-mem: #ffb454;
   --curve-temp: #ff6b6b;
   --curve-fan: #2dd4bf;

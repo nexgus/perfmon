@@ -1,8 +1,8 @@
 import type { Field, LiveGPU, QueryResult, RecordedSample, SeriesData } from "../api/types";
 
 // historyFields 為歷史畫面查詢的欄位. 文字讀數顯示全部數值, 與曲線選單的選擇無關,
-// 故一律查詢讀數用到的七個欄位.
-export const historyFields: Field[] = ["util", "mem_used", "temp", "power_w", "clock_gpu", "clock_mem", "fan"];
+// 故一律查詢讀數用到的欄位.
+export const historyFields: Field[] = ["util", "sm_util", "sm_occupancy", "tensor_util", "mem_used", "temp", "power_w", "clock_gpu", "clock_mem", "fan"];
 
 function pointTime(res: QueryResult, i: number): number {
   if (res.binned && res.width > 0) {
@@ -60,6 +60,9 @@ export function liveAt(res: QueryResult | null, gpuID: number, t: number): LiveG
     power_w: rounded(f.power_w, best),
     clock_gpu: rounded(f.clock_gpu, best),
     clock_mem: rounded(f.clock_mem, best),
+    sm_util: rounded(f.sm_util, best),
+    sm_occupancy: rounded(f.sm_occupancy, best),
+    tensor_util: rounded(f.tensor_util, best),
     fan: rounded(f.fan, best),
     enc: null,
     dec: null,
@@ -86,6 +89,9 @@ export function sampleGPU(s: RecordedSample | null, gpuID: number): LiveGPU | un
     power_w: round(g.power_w),
     clock_gpu: round(g.clock_gpu),
     clock_mem: round(g.clock_mem),
+    sm_util: round(g.sm_util),
+    sm_occupancy: round(g.sm_occupancy),
+    tensor_util: round(g.tensor_util),
     fan: round(g.fan),
     enc: null,
     dec: null,

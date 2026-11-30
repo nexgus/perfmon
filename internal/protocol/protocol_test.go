@@ -33,6 +33,30 @@ func TestDeviceOmitsMissingFields(t *testing.T) {
 	}
 }
 
+func TestDeviceGPM(t *testing.T) {
+	got := mustJSON(t, Device{ID: 0, Vendor: VendorNVIDIA, Name: "H100", GPM: true})
+	want := `{"id":0,"vendor":"nvidia","name":"H100","gpm":true,"pci_vendor":"","pci_device":"","pci_subsys_vendor":"","pci_subsys_device":""}`
+	if got != want {
+		t.Errorf("got %s\nwant %s", got, want)
+	}
+	var d Device
+	if err := json.Unmarshal([]byte(`{"id":1,"vendor":"nvidia","name":"x"}`), &d); err != nil || d.GPM {
+		t.Errorf("device without gpm: GPM = %v, err %v", d.GPM, err)
+	}
+}
+
+func TestSampleGPMFields(t *testing.T) {
+	a, b, c := 12, 34, 5
+	got := mustJSON(t, GPUSample{ID: 0, SMUtil: &a, SMOccupancy: &b, TensorUtil: &c})
+	want := `{"id":0,"sm_util":12,"sm_occupancy":34,"tensor_util":5}`
+	if got != want {
+		t.Errorf("got %s\nwant %s", got, want)
+	}
+	if got := mustJSON(t, GPUSample{ID: 1}); got != `{"id":1}` {
+		t.Errorf("missing GPM fields not omitted: %s", got)
+	}
+}
+
 func TestSampleProcsNilVersusEmpty(t *testing.T) {
 	zero := 0
 	s := Sample{Type: TypeSample, TS: 1730700000.123, GPUs: []GPUSample{
@@ -130,7 +154,7 @@ func TestMessageTypeIgnoresUnknownFields(t *testing.T) {
 }
 
 func TestSampleFields(t *testing.T) {
-	if strings.Join(SampleFields, ",") != "util,mem_used,temp,power_w,clock_gpu,clock_mem,fan,enc,dec,procs" {
+	if strings.Join(SampleFields, ",") != "util,sm_util,sm_occupancy,tensor_util,mem_used,temp,power_w,clock_gpu,clock_mem,fan,enc,dec,procs" {
 		t.Errorf("unexpected SampleFields %v", SampleFields)
 	}
 	if !IsSampleField("procs") || IsSampleField("id") || IsSampleField("bogus") {

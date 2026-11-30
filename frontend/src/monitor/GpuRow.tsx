@@ -68,6 +68,14 @@ const Readouts = memo(function Readouts({ device, gpu }: { device: Device; gpu: 
     [t("readout.clockGpu"), cg === null ? null : t("unit.mhz", { value: cg })],
     [t("readout.clockMem"), cm === null ? null : t("unit.mhz", { value: cm })],
   ];
+  // GPM 指標的橫條只列於支援 GPM 的 GPU.
+  const gpmBars: [string, number | null | undefined, string][] = device.gpm
+    ? [
+        [t("readout.smUtil"), gpu?.sm_util, "--curve-sm-util"],
+        [t("readout.smOcc"), gpu?.sm_occupancy, "--curve-sm-occ"],
+        [t("readout.tensor"), gpu?.tensor_util, "--curve-tensor"],
+      ]
+    : [];
   return (
     <>
       <div className="readout-main">
@@ -77,6 +85,18 @@ const Readouts = memo(function Readouts({ device, gpu }: { device: Device; gpu: 
         </div>
         <Bar pct={util ?? 0} color="--curve-util" />
       </div>
+      {gpmBars.map(([label, raw, color]) => {
+        const pct = v(raw);
+        return (
+          <div key={label} className="readout-main">
+            <div className="readout-line">
+              <span className="readout-label">{label}</span>
+              <Value big text={pct === null ? null : t("unit.percent", { value: pct })} />
+            </div>
+            <Bar pct={pct ?? 0} color={color} />
+          </div>
+        );
+      })}
       <div className="readout-main">
         <div className="readout-line">
           <span className="readout-label">{t("readout.mem")}</span>

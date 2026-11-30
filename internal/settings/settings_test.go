@@ -45,6 +45,11 @@ func TestDefaults(t *testing.T) {
 	if len(AllCurves()) != MaxCurves {
 		t.Errorf("option counts wrong")
 	}
+	want := []Curve{"util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power",
+		"clock_gpu", "clock_mem"}
+	if !reflect.DeepEqual(AllCurves(), want) {
+		t.Errorf("AllCurves = %v, want %v", AllCurves(), want)
+	}
 	if _, err := os.Stat(s.Path()); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("Open must not create the file: %v", err)
 	}
@@ -281,7 +286,11 @@ func TestSetterRanges(t *testing.T) {
 		t.Error("unknown curve accepted")
 	}
 	if err := s.SetCurves(AllCurves()); err != nil {
-		t.Errorf("all 7 curves: %v", err)
+		t.Errorf("all %d curves: %v", MaxCurves, err)
+	}
+	if err := s.SetCurves([]Curve{CurveTensorUtil, CurveSMUtil, CurveSMOccupancy}); err != nil ||
+		!reflect.DeepEqual(s.Snapshot().Curves, []Curve{CurveTensorUtil, CurveSMUtil, CurveSMOccupancy}) {
+		t.Errorf("GPM curves: %v, %v", err, s.Snapshot().Curves)
 	}
 	if err := s.SetCurves(nil); err != nil || len(s.Snapshot().Curves) != 0 {
 		t.Errorf("empty curves: %v", err)

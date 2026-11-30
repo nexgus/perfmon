@@ -50,7 +50,7 @@ function fail(code: string, message: string): Error {
   return Object.assign(new Error(message), { cause: { code, message } });
 }
 
-function nvidia(id: number, name: string, mem: number, power: number, cg: number, cm: number): Device {
+function nvidia(id: number, name: string, mem: number, power: number, cg: number, cm: number, gpm = false): Device {
   return {
     id,
     vendor: "nvidia",
@@ -59,6 +59,7 @@ function nvidia(id: number, name: string, mem: number, power: number, cg: number
     power_max_w: power,
     clock_gpu_max: cg,
     clock_mem_max: cm,
+    ...(gpm ? { gpm: true } : {}),
     pci_vendor: "10de",
     pci_device: "2bb1",
     pci_subsys_vendor: "10de",
@@ -121,7 +122,7 @@ function initialHosts(): MockHost[] {
     {
       status: status("sweetener@10.90.20.55", "10.90.20.55", "sweetener", "connected"),
       devices: devices("ai-x-dev", [
-        nvidia(0, "NVIDIA RTX PRO 6000 Blackwell", 95.6 * GiB, 600, 2850, 10501),
+        nvidia(0, "NVIDIA RTX PRO 6000 Blackwell", 95.6 * GiB, 600, 2850, 10501, true),
         nvidia(1, "NVIDIA RTX PRO 6000 Blackwell", 95.6 * GiB, 600, 2850, 10501),
         intel,
       ]),
@@ -194,8 +195,8 @@ const settings: SettingsData = {
 };
 
 const choices: Choices = {
-  curves: ["util", "mem", "temp", "fan", "power", "clock_gpu", "clock_mem"],
-  max_curves: 7,
+  curves: ["util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu", "clock_mem"],
+  max_curves: 10,
   min_span_ms: 60_000,
   max_monitor_span_ms: 86_400_000,
 };
@@ -224,7 +225,16 @@ function value(h: MockHost, gpu: Device, f: Field, t: number): number | null {
   }
   const busy = gpu.id === 0 ? 0.85 : 0.35;
   const w = wave(t, k, 25);
+  if ((f === "sm_util" || f === "sm_occupancy" || f === "tensor_util") && !gpu.gpm) {
+    return null;
+  }
   switch (f) {
+    case "sm_util":
+      return Math.max(0, Math.min(100, Math.round(busy * 100 * (0.7 + 0.35 * wave(t, k + 5, 25)))));
+    case "sm_occupancy":
+      return Math.max(0, Math.min(100, Math.round(busy * 70 * (0.6 + 0.5 * wave(t, k + 6, 30)))));
+    case "tensor_util":
+      return Math.max(0, Math.min(100, Math.round(busy * 90 * (0.2 + 0.8 * wave(t, k + 7, 35)))));
     case "util":
       return Math.max(0, Math.min(100, Math.round(busy * 100 * (0.75 + 0.4 * w))));
     case "mem_used":
@@ -282,7 +292,7 @@ const mockConnStart = Math.floor(now() / step) * step;
 // 規則逐筆累計該記錄檔 (含最新的取樣) 每張 GPU 每個欄位的最大值, 每次查詢只累計上次之後
 // 的新取樣; next 為下一次累計的起點.
 const mockFileStart = mockConnStart - 3600e6;
-const fileMaxFields: Field[] = ["util", "mem_used", "temp", "fan", "power_w", "clock_gpu", "clock_mem"];
+const fileMaxFields: Field[] = ["util", "sm_util", "sm_occupancy", "tensor_util", "mem_used", "temp", "fan", "power_w", "clock_gpu", "clock_mem"];
 const fileMaxState = new Map<string, { next: number; gpus: GPUFileMax[] }>();
 
 function liveFileMax(h: MockHost): GPUFileMax[] | undefined {
@@ -323,6 +333,9 @@ function makeLive(h: MockHost): Live {
     power_w: value(h, g, "power_w", t),
     clock_gpu: value(h, g, "clock_gpu", t),
     clock_mem: value(h, g, "clock_mem", t),
+    sm_util: value(h, g, "sm_util", t),
+    sm_occupancy: value(h, g, "sm_occupancy", t),
+    tensor_util: value(h, g, "tensor_util", t),
     fan: value(h, g, "fan", t),
     enc: 0,
     dec: 0,
@@ -571,7 +584,7 @@ function recordingQuery(r: MockRecording, from: number, to: number, width: numbe
   return query(hostOfRecording(r), from, to, width, fields, false, recordingTimes(r, from, to), r.gaps);
 }
 
-const maximaFields: Field[] = ["util", "mem_used", "temp", "fan", "power_w", "clock_gpu", "clock_mem"];
+const maximaFields: Field[] = ["util", "sm_util", "sm_occupancy", "tensor_util", "mem_used", "temp", "fan", "power_w", "clock_gpu", "clock_mem"];
 
 // recordingMaxima 依 internal/history 的規則求整個記錄檔的最大值: 出現處為數值等於最大值
 // 的連續取樣, 中間隔著無資料時段即分為兩處.
@@ -630,6 +643,9 @@ function recordingSample(r: MockRecording, t: number): RecordedSample | null {
       power_w: value(h, g, "power_w", at),
       clock_gpu: value(h, g, "clock_gpu", at),
       clock_mem: value(h, g, "clock_mem", at),
+      sm_util: value(h, g, "sm_util", at),
+      sm_occupancy: value(h, g, "sm_occupancy", at),
+      tensor_util: value(h, g, "tensor_util", at),
     })),
   };
 }

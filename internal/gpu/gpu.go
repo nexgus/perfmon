@@ -90,9 +90,12 @@ func (c *Collector) Sample(withProcs bool) []protocol.GPUSample {
 	return out
 }
 
-// Close 於有載入 NVML 時呼叫 nvmlShutdown.
+// Close 於有載入 NVML 時先釋放 GPM 取樣緩衝區, 再呼叫 nvmlShutdown.
 func (c *Collector) Close() {
 	if c.nvml != nil {
+		for _, g := range c.nvidia {
+			g.closeGPM()
+		}
 		c.nvml.shutdown()
 		c.nvml = nil
 	}

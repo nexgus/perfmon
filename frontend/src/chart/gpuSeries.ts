@@ -5,10 +5,13 @@ import { memGiga, memGigaKey } from "../format";
 import type { ChartData, ChartGap, ChartSeries } from "./Chart";
 
 // allCurves 為曲線選單的順序, 亦為圖例與曲線的繪製順序.
-export const allCurves: Curve[] = ["util", "mem", "temp", "fan", "power", "clock_gpu", "clock_mem"];
+export const allCurves: Curve[] = ["util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu", "clock_mem"];
 
 export const curveColor: Record<Curve, string> = {
   util: "--curve-util",
+  sm_util: "--curve-sm-util",
+  sm_occupancy: "--curve-sm-occ",
+  tensor_util: "--curve-tensor",
   mem: "--curve-mem",
   temp: "--curve-temp",
   fan: "--curve-fan",
@@ -19,6 +22,9 @@ export const curveColor: Record<Curve, string> = {
 
 export const curveField: Record<Curve, Field> = {
   util: "util",
+  sm_util: "sm_util",
+  sm_occupancy: "sm_occupancy",
+  tensor_util: "tensor_util",
   mem: "mem_used",
   temp: "temp",
   fan: "fan",
@@ -90,7 +96,8 @@ function round(v: number | null | undefined): number | null {
 export type FileMaxValues = Partial<Record<Field, number>>;
 
 // gpuSeries 回傳一張 GPU 的曲線. 使用率與記憶體佔比以 0 至 100 為縱軸; 加選的曲線依
-// 規格 6.2 的滿刻度規則換算: 溫度以 100 度, 風扇轉速以 100%, 功耗與時脈以 devices
+// 規格 6.2 的滿刻度規則換算 (SM 使用率, SM 佔用率與 tensor 使用率同為百分比, 與使用率
+// 相同直接對應 0 至 100, 但顯示範圍內沒有值時不畫): 溫度以 100 度, 風扇轉速以 100%, 功耗與時脈以 devices
 // 訊息的上限為滿刻度; 整檔最大值超過上限, 或取不到上限時, 改以整檔最大值為滿刻度,
 // 圖例標示該值. 滿刻度因此不隨顯示範圍改變.
 //
@@ -118,7 +125,10 @@ export function gpuSeries(
     const d = g?.fields[curveField[c]] ?? null;
     const avg = d?.avg ?? res.times.map(() => null);
     const base = { key: c, color: curveColor[c], label: t(`legend.${c}`) };
-    if (c === "util") {
+    if (c === "util" || c === "sm_util" || c === "sm_occupancy" || c === "tensor_util") {
+      if (c !== "util" && !hasValue(d)) {
+        continue;
+      }
       out.push({
         ...base,
         avg,

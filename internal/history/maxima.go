@@ -9,7 +9,8 @@ import (
 
 // maximaFields 為整個記錄檔最大值所涵蓋的欄位.
 var maximaFields = []Field{
-	FieldUtil, FieldMemUsed, FieldTemp, FieldFan, FieldPowerW, FieldClockGPU, FieldClockMem,
+	FieldUtil, FieldSMUtil, FieldSMOccupancy, FieldTensorUtil, FieldMemUsed, FieldTemp, FieldFan,
+	FieldPowerW, FieldClockGPU, FieldClockMem,
 }
 
 // maximaMetrics 為 maximaFields 各欄位對應的記錄檔數值欄位.
@@ -194,14 +195,17 @@ func (m *MaxTracker) Result() []GPUFileMax {
 
 // SampleGPU 為單筆取樣中單張 GPU 的數值, 無值的欄位為 nil.
 type SampleGPU struct {
-	ID       int     `json:"id"`
-	Util     *int64  `json:"util"`
-	MemUsed  *uint64 `json:"mem_used"`
-	Temp     *int64  `json:"temp"`
-	Fan      *int64  `json:"fan"`
-	PowerW   *int64  `json:"power_w"`
-	ClockGPU *int64  `json:"clock_gpu"`
-	ClockMem *int64  `json:"clock_mem"`
+	ID          int     `json:"id"`
+	Util        *int64  `json:"util"`
+	SMUtil      *int64  `json:"sm_util"`
+	SMOccupancy *int64  `json:"sm_occupancy"`
+	TensorUtil  *int64  `json:"tensor_util"`
+	MemUsed     *uint64 `json:"mem_used"`
+	Temp        *int64  `json:"temp"`
+	Fan         *int64  `json:"fan"`
+	PowerW      *int64  `json:"power_w"`
+	ClockGPU    *int64  `json:"clock_gpu"`
+	ClockMem    *int64  `json:"clock_mem"`
 }
 
 // SampleAtResult 為 SampleAt 選到的取樣.
@@ -244,13 +248,16 @@ func sampleResult(rec *recording.Record, t int64) *SampleAtResult {
 	for i := range rec.GPUs {
 		g := &rec.GPUs[i]
 		res.GPUs[i] = SampleGPU{
-			ID:       g.ID,
-			Util:     g.Int(recording.MetricUtil),
-			Temp:     g.Int(recording.MetricTemp),
-			Fan:      g.Int(recording.MetricFan),
-			PowerW:   g.Int(recording.MetricPowerW),
-			ClockGPU: g.Int(recording.MetricClockGPU),
-			ClockMem: g.Int(recording.MetricClockMem),
+			ID:          g.ID,
+			Util:        g.Int(recording.MetricUtil),
+			SMUtil:      g.Int(recording.MetricSMUtil),
+			SMOccupancy: g.Int(recording.MetricSMOccupancy),
+			TensorUtil:  g.Int(recording.MetricTensorUtil),
+			Temp:        g.Int(recording.MetricTemp),
+			Fan:         g.Int(recording.MetricFan),
+			PowerW:      g.Int(recording.MetricPowerW),
+			ClockGPU:    g.Int(recording.MetricClockGPU),
+			ClockMem:    g.Int(recording.MetricClockMem),
 		}
 		if g.Has&(1<<recording.MetricMemUsed) != 0 {
 			mem := g.MemUsed

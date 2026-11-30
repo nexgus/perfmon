@@ -90,6 +90,52 @@ type nvmlProcessUtilizationSample struct {
 // nvmlDevice 對應 nvmlDevice_t, 為不透明指標.
 type nvmlDevice uintptr
 
+// GPM 結構的版本與指標 ID, 依 nvml.h 的 NVML_GPM_SUPPORT_VERSION,
+// NVML_GPM_METRICS_GET_VERSION 與 nvmlGpmMetricId_t.
+const (
+	nvmlGpmSupportVersion    = 1
+	nvmlGpmMetricsGetVersion = 1
+
+	nvmlGpmMetricSMUtil        = 2
+	nvmlGpmMetricSMOccupancy   = 3
+	nvmlGpmMetricAnyTensorUtil = 5
+)
+
+// nvmlGpmMetricMax 對應 NVML_GPM_METRIC_MAX, 為 nvmlGpmMetricsGet_t 內 metrics 陣列的
+// 長度, 取自 NVIDIA go-nvml main 分支的 nvml.h (NVML_API_VERSION 13). 此值於舊版標頭檔
+// 為 98 或 210, NVML_GPM_METRICS_GET_VERSION 則始終為 1; 本程式只使用陣列前 3 個元素,
+// 宣告的結構不小於任何一版的定義.
+const nvmlGpmMetricMax = 477
+
+// nvmlGpmSample 對應 nvmlGpmSample_t, 為 nvmlGpmSampleAlloc 配置的不透明指標.
+type nvmlGpmSample uintptr
+
+// nvmlGpmSupport 對應 nvmlGpmSupport_t.
+type nvmlGpmSupport struct {
+	Version           uint32
+	IsSupportedDevice uint32
+}
+
+// nvmlGpmMetric 對應 nvmlGpmMetric_t. 名稱與單位為 NVML 內部的 C 字串, 本程式不讀取.
+type nvmlGpmMetric struct {
+	MetricID   uint32
+	NVMLReturn nvmlReturn
+	Value      float64
+	ShortName  uintptr
+	LongName   uintptr
+	Unit       uintptr
+}
+
+// nvmlGpmMetricsGet 對應 nvmlGpmMetricsGet_t. Sample1 為較早的一筆取樣, Sample2 為
+// 較晚的一筆, 與 NVIDIA DCGM 的用法相同.
+type nvmlGpmMetricsGet struct {
+	Version    uint32
+	NumMetrics uint32
+	Sample1    nvmlGpmSample
+	Sample2    nvmlGpmSample
+	Metrics    [nvmlGpmMetricMax]nvmlGpmMetric
+}
+
 // nvmlLib 為已載入的 NVML 函數. 非必要的函數於函式庫中不存在時為 nil, 對應
 // 的欄位視為取不到.
 type nvmlLib struct {
@@ -115,6 +161,18 @@ type nvmlLib struct {
 	getComputeProcs  func(dev nvmlDevice, count *uint32, infos *nvmlProcessInfo) nvmlReturn
 	getGraphicsProcs func(dev nvmlDevice, count *uint32, infos *nvmlProcessInfo) nvmlReturn
 	getProcessUtil   func(dev nvmlDevice, samples *nvmlProcessUtilizationSample, count *uint32, lastSeen uint64) nvmlReturn
+
+	gpmQuerySupport func(dev nvmlDevice, support *nvmlGpmSupport) nvmlReturn
+	gpmSampleAlloc  func(sample *nvmlGpmSample) nvmlReturn
+	gpmSampleFree   func(sample nvmlGpmSample) nvmlReturn
+	gpmSampleGet    func(dev nvmlDevice, sample nvmlGpmSample) nvmlReturn
+	gpmMetricsGet   func(req *nvmlGpmMetricsGet) nvmlReturn
+}
+
+// hasGPM 回報函式庫是否具備 GPM 所需的全部函數.
+func (l *nvmlLib) hasGPM() bool {
+	return l.gpmQuerySupport != nil && l.gpmSampleAlloc != nil && l.gpmSampleFree != nil &&
+		l.gpmSampleGet != nil && l.gpmMetricsGet != nil
 }
 
 // errNVMLNotFound 表示主機上沒有 NVML 函式庫, 即沒有 NVIDIA 驅動.
@@ -164,6 +222,11 @@ func loadNVML() (*nvmlLib, error) {
 		{&l.getComputeProcs, "nvmlDeviceGetComputeRunningProcesses_v3"},
 		{&l.getGraphicsProcs, "nvmlDeviceGetGraphicsRunningProcesses_v3"},
 		{&l.getProcessUtil, "nvmlDeviceGetProcessUtilization"},
+		{&l.gpmQuerySupport, "nvmlGpmQueryDeviceSupport"},
+		{&l.gpmSampleAlloc, "nvmlGpmSampleAlloc"},
+		{&l.gpmSampleFree, "nvmlGpmSampleFree"},
+		{&l.gpmSampleGet, "nvmlGpmSampleGet"},
+		{&l.gpmMetricsGet, "nvmlGpmMetricsGet"},
 	}
 	for _, f := range optional {
 		if sym, err := purego.Dlsym(h, f.name); err == nil {

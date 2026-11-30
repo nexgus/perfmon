@@ -17,7 +17,7 @@ const shorthandHelp = `Commands (JSON lines starting with '{', or shorthand star
   /sample_now               {"cmd":"sample_now"}              take a sample immediately
   /ping                     {"cmd":"ping"}                    reply with pong
   /help                     print this help to stderr (shorthand only)
-Fields: util mem_used temp power_w clock_gpu clock_mem fan enc dec procs
+Fields: util sm_util sm_occupancy tensor_util mem_used temp power_w clock_gpu clock_mem fan enc dec procs
 `
 
 // errBlank 表示該行為空白行, 不視為指令也不回應錯誤.
@@ -160,6 +160,15 @@ func (s fieldSet) list() []string {
 func (s fieldSet) apply(g *protocol.GPUSample) {
 	if !s[protocol.FieldUtil] {
 		g.Util = nil
+	}
+	if !s[protocol.FieldSMUtil] {
+		g.SMUtil = nil
+	}
+	if !s[protocol.FieldSMOccupancy] {
+		g.SMOccupancy = nil
+	}
+	if !s[protocol.FieldTensorUtil] {
+		g.TensorUtil = nil
 	}
 	if !s[protocol.FieldMemUsed] {
 		g.MemUsed = nil

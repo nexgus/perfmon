@@ -54,6 +54,9 @@
   "zoom.inTipWin": "放大（Ctrl + 滾輪，或在觸控板上兩指捏合）",
 
   "curve.util": "使用率",
+  "curve.sm_util": "SM 使用率",
+  "curve.sm_occupancy": "SM 佔用率",
+  "curve.tensor_util": "Tensor 使用率",
   "curve.mem": "記憶體",
   "curve.temp": "溫度",
   "curve.fan": "風扇轉速",
@@ -62,6 +65,9 @@
   "curve.clock_mem": "記憶體時脈",
 
   "legend.util": "使用率",
+  "legend.sm_util": "SM 使用率",
+  "legend.sm_occupancy": "SM 佔用率",
+  "legend.tensor_util": "Tensor 使用率",
   "legend.mem": "記憶體",
   "legend.temp": "溫度",
   "legend.fan": "風扇",
@@ -71,6 +77,9 @@
   "legend.maxInRecording": "{value}，記錄檔內的最大值",
 
   "readout.util": "使用率",
+  "readout.smUtil": "SM 使用率",
+  "readout.smOcc": "SM 佔用率",
+  "readout.tensor": "Tensor 使用率",
   "readout.mem": "記憶體",
   "readout.temp": "溫度",
   "readout.fan": "風扇",

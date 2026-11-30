@@ -57,6 +57,9 @@
   "zoom.inTipWin": "Zoom in (Ctrl + scroll wheel, or pinch on the touchpad)",
 
   "curve.util": "Utilization",
+  "curve.sm_util": "SM utilization",
+  "curve.sm_occupancy": "SM occupancy",
+  "curve.tensor_util": "Tensor utilization",
   "curve.mem": "Memory",
   "curve.temp": "Temperature",
   "curve.fan": "Fan speed",
@@ -65,6 +68,9 @@
   "curve.clock_mem": "Memory clock",
 
   "legend.util": "Util",
+  "legend.sm_util": "SM util",
+  "legend.sm_occupancy": "SM occ",
+  "legend.tensor_util": "Tensor",
   "legend.mem": "Mem",
   "legend.temp": "Temp",
   "legend.fan": "Fan",
@@ -74,6 +80,9 @@
   "legend.maxInRecording": "{value} max in recording",
 
   "readout.util": "UTIL",
+  "readout.smUtil": "SM UTIL",
+  "readout.smOcc": "SM OCC",
+  "readout.tensor": "TENSOR",
   "readout.mem": "MEM",
   "readout.temp": "TEMP",
   "readout.fan": "FAN",

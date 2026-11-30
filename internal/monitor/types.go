@@ -222,16 +222,19 @@ type KeySetupResult struct {
 
 // LiveGPU 為一張 GPU 最新一筆取樣的數值. 取不到的數值為 nil.
 type LiveGPU struct {
-	ID       int     `json:"id"`
-	Util     *int    `json:"util"`
-	MemUsed  *uint64 `json:"mem_used"`
-	Temp     *int    `json:"temp"`
-	PowerW   *int    `json:"power_w"`
-	ClockGPU *int    `json:"clock_gpu"`
-	ClockMem *int    `json:"clock_mem"`
-	Fan      *int    `json:"fan"`
-	Enc      *int    `json:"enc"`
-	Dec      *int    `json:"dec"`
+	ID          int     `json:"id"`
+	Util        *int    `json:"util"`
+	SMUtil      *int    `json:"sm_util"`
+	SMOccupancy *int    `json:"sm_occupancy"`
+	TensorUtil  *int    `json:"tensor_util"`
+	MemUsed     *uint64 `json:"mem_used"`
+	Temp        *int    `json:"temp"`
+	PowerW      *int    `json:"power_w"`
+	ClockGPU    *int    `json:"clock_gpu"`
+	ClockMem    *int    `json:"clock_mem"`
+	Fan         *int    `json:"fan"`
+	Enc         *int    `json:"enc"`
+	Dec         *int    `json:"dec"`
 	// UtilComputed 表示 Util 由本機以各程序的累計值算出 (Intel).
 	UtilComputed bool `json:"util_computed"`
 }

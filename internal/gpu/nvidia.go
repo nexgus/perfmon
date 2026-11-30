@@ -2,6 +2,7 @@ package gpu
 
 import (
 	"fmt"
+	"math"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -16,7 +17,23 @@ type nvidiaGPU struct {
 	lib  *nvmlLib
 	dev  nvmlDevice
 	info *procInfo
+	// gpm 於此 GPU 支援 GPM 時為非 nil.
+	gpm *gpmState
 }
+
+// gpmState 為一張支援 GPM 的 GPU 取得 GPM 指標所需的狀態. 兩個取樣緩衝區輪替使用,
+// 每次取樣寫入 cur, 與 prev 計算指標後互換, 使這一筆成為下一次計算的 prev.
+type gpmState struct {
+	prev, cur nvmlGpmSample
+	// hasPrev 為 prev 是否存有上一次取樣的有效內容.
+	hasPrev bool
+	// req 為重複使用的 nvmlGpmMetricsGet 參數, 約 19 KB, 故不於每次取樣重新配置.
+	req *nvmlGpmMetricsGet
+}
+
+// gpmMetricIDs 為計算時列出的三項 GPM 指標, 依序對應 SM 使用率, SM 佔用率與
+// tensor 使用率.
+var gpmMetricIDs = [3]uint32{nvmlGpmMetricSMUtil, nvmlGpmMetricSMOccupancy, nvmlGpmMetricAnyTensorUtil}
 
 // procUtilWindow 為查詢程序使用率時回溯的時間長度. 驅動程式每 200 ms 記錄一次,
 // 每次只記在一個程序名下, 回報的數值為各程序於回溯期間內的平均使用率. 回溯期間
@@ -40,10 +57,79 @@ func openNVIDIA(lib *nvmlLib, sysRoot string, info *procInfo) ([]*nvidiaGPU, []p
 			continue
 		}
 		g := &nvidiaGPU{lib: lib, dev: h, info: info}
+		g.gpm = openGPM(lib, h)
 		gpus = append(gpus, g)
-		devs = append(devs, g.device(sysRoot))
+		d := g.device(sysRoot)
+		d.GPM = g.gpm != nil
+		devs = append(devs, d)
 	}
 	return gpus, devs, nil
+}
+
+// openGPM 以 nvmlGpmQueryDeviceSupport 查詢此 GPU 是否支援 GPM, 支援時配置兩個取樣
+// 緩衝區. 函式庫缺少任一 GPM 函數, 查詢失敗, 回報不支援, 或緩衝區配置失敗時回傳 nil,
+// 視為不支援.
+func openGPM(lib *nvmlLib, dev nvmlDevice) *gpmState {
+	if !lib.hasGPM() {
+		return nil
+	}
+	sup := nvmlGpmSupport{Version: nvmlGpmSupportVersion}
+	if lib.gpmQuerySupport(dev, &sup) != nvmlSuccess || sup.IsSupportedDevice == 0 {
+		return nil
+	}
+	st := &gpmState{req: &nvmlGpmMetricsGet{}}
+	if lib.gpmSampleAlloc(&st.prev) != nvmlSuccess {
+		return nil
+	}
+	if lib.gpmSampleAlloc(&st.cur) != nvmlSuccess {
+		lib.gpmSampleFree(st.prev)
+		return nil
+	}
+	return st
+}
+
+// gpmSample 取一筆 GPM 取樣並與上一筆計算三項 GPM 指標, 結果四捨五入為整數後填入 s.
+// 沒有上一筆, 取樣失敗或計算失敗時三項皆不填; 個別指標失敗時只省略該項. 取樣失敗時
+// 下一次取樣視同第一筆, 使每次計算的範圍皆為相鄰兩次取樣之間.
+func (g *nvidiaGPU) gpmSample(s *protocol.GPUSample) {
+	st, l := g.gpm, g.lib
+	if l.gpmSampleGet(g.dev, st.cur) != nvmlSuccess {
+		st.hasPrev = false
+		return
+	}
+	if st.hasPrev {
+		req := st.req
+		*req = nvmlGpmMetricsGet{Version: nvmlGpmMetricsGetVersion, NumMetrics: uint32(len(gpmMetricIDs)),
+			Sample1: st.prev, Sample2: st.cur}
+		for i, id := range gpmMetricIDs {
+			req.Metrics[i].MetricID = id
+		}
+		if l.gpmMetricsGet(req) == nvmlSuccess {
+			s.SMUtil = gpmValue(&req.Metrics[0])
+			s.SMOccupancy = gpmValue(&req.Metrics[1])
+			s.TensorUtil = gpmValue(&req.Metrics[2])
+		}
+	}
+	st.prev, st.cur = st.cur, st.prev
+	st.hasPrev = true
+}
+
+// gpmValue 回傳一項 GPM 指標四捨五入後的整數值, 該項失敗或數值不是有限數時為 nil.
+func gpmValue(m *nvmlGpmMetric) *int {
+	if m.NVMLReturn != nvmlSuccess || math.IsNaN(m.Value) || math.IsInf(m.Value, 0) {
+		return nil
+	}
+	return intPtr(int(math.Round(m.Value)))
+}
+
+// closeGPM 釋放 GPM 取樣緩衝區, 須於 nvmlShutdown 之前呼叫.
+func (g *nvidiaGPU) closeGPM() {
+	if g.gpm == nil {
+		return
+	}
+	g.lib.gpmSampleFree(g.gpm.prev)
+	g.lib.gpmSampleFree(g.gpm.cur)
+	g.gpm = nil
 }
 
 // device 取得此 GPU 的靜態資訊, ID 由呼叫端填入.
@@ -158,6 +244,9 @@ func (g *nvidiaGPU) sample(withProcs bool) protocol.GPUSample {
 	}
 	if l.getDecoderUtil != nil && l.getDecoderUtil(g.dev, &v, &period) == nvmlSuccess {
 		s.Dec = intPtr(int(v))
+	}
+	if g.gpm != nil {
+		g.gpmSample(&s)
 	}
 	if withProcs {
 		s.Procs = g.procs()

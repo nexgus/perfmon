@@ -80,9 +80,13 @@ type GPUSample struct {
 	ClockGPU *int64
 	ClockMem *int64
 	MemUsed  *uint64
+	// SMUtil, SMOccupancy 與 TensorUtil 為 GPM 指標, 只有支援 GPM 的 NVIDIA GPU 有值.
+	SMUtil      *int64
+	SMOccupancy *int64
+	TensorUtil  *int64
 }
 
-// Metric 為取樣記錄中單張 GPU 的數值欄位.
+// Metric 為取樣記錄中單張 GPU 的數值欄位, 其值加 1 即為 GPUValues 訊息的欄位編號.
 type Metric uint8
 
 const (
@@ -95,6 +99,9 @@ const (
 	MetricClockGPU
 	MetricClockMem
 	MetricMemUsed
+	MetricSMUtil
+	MetricSMOccupancy
+	MetricTensorUtil
 	numMetrics
 )
 
@@ -112,6 +119,10 @@ type GPUValues struct {
 	ClockGPU int64
 	ClockMem int64
 	MemUsed  uint64
+	// SMUtil, SMOccupancy 與 TensorUtil 為 GPM 指標.
+	SMUtil      int64
+	SMOccupancy int64
+	TensorUtil  int64
 }
 
 // Value 回傳欄位 m 的數值與是否有值.
@@ -138,6 +149,12 @@ func (g *GPUValues) Value(m Metric) (float64, bool) {
 		return float64(g.ClockMem), true
 	case MetricMemUsed:
 		return float64(g.MemUsed), true
+	case MetricSMUtil:
+		return float64(g.SMUtil), true
+	case MetricSMOccupancy:
+		return float64(g.SMOccupancy), true
+	case MetricTensorUtil:
+		return float64(g.TensorUtil), true
 	}
 	return 0, false
 }
@@ -165,6 +182,12 @@ func (g *GPUValues) Int(m Metric) *int64 {
 		v = g.ClockGPU
 	case MetricClockMem:
 		v = g.ClockMem
+	case MetricSMUtil:
+		v = g.SMUtil
+	case MetricSMOccupancy:
+		v = g.SMOccupancy
+	case MetricTensorUtil:
+		v = g.TensorUtil
 	default:
 		return nil
 	}
@@ -192,6 +215,12 @@ func (g *GPUValues) set(m Metric, v int64) {
 		g.ClockMem = v
 	case MetricMemUsed:
 		g.MemUsed = uint64(v)
+	case MetricSMUtil:
+		g.SMUtil = v
+	case MetricSMOccupancy:
+		g.SMOccupancy = v
+	case MetricTensorUtil:
+		g.TensorUtil = v
 	}
 }
 
@@ -211,9 +240,17 @@ func SampleValues(ids []int, gpus []GPUSample) []GPUValues {
 		if g == nil {
 			continue
 		}
-		for m, p := range []*int64{g.Util, g.Fan, g.Enc, g.Dec, g.Temp, g.PowerW, g.ClockGPU, g.ClockMem} {
-			if p != nil {
-				out[i].set(Metric(m), *p)
+		for _, mv := range []struct {
+			m Metric
+			p *int64
+		}{
+			{MetricUtil, g.Util}, {MetricFan, g.Fan}, {MetricEnc, g.Enc}, {MetricDec, g.Dec},
+			{MetricTemp, g.Temp}, {MetricPowerW, g.PowerW}, {MetricClockGPU, g.ClockGPU},
+			{MetricClockMem, g.ClockMem}, {MetricSMUtil, g.SMUtil},
+			{MetricSMOccupancy, g.SMOccupancy}, {MetricTensorUtil, g.TensorUtil},
+		} {
+			if mv.p != nil {
+				out[i].set(mv.m, *mv.p)
 			}
 		}
 		if g.MemUsed != nil {

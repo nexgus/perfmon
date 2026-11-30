@@ -50,22 +50,26 @@ const WatchdogTimeout = 15 * time.Second
 
 // sample 訊息內每張 GPU 可由 set_fields 選取的欄位名稱.
 const (
-	FieldUtil     = "util"
-	FieldMemUsed  = "mem_used"
-	FieldTemp     = "temp"
-	FieldPowerW   = "power_w"
-	FieldClockGPU = "clock_gpu"
-	FieldClockMem = "clock_mem"
-	FieldFan      = "fan"
-	FieldEnc      = "enc"
-	FieldDec      = "dec"
-	FieldProcs    = "procs"
+	FieldUtil        = "util"
+	FieldSMUtil      = "sm_util"
+	FieldSMOccupancy = "sm_occupancy"
+	FieldTensorUtil  = "tensor_util"
+	FieldMemUsed     = "mem_used"
+	FieldTemp        = "temp"
+	FieldPowerW      = "power_w"
+	FieldClockGPU    = "clock_gpu"
+	FieldClockMem    = "clock_mem"
+	FieldFan         = "fan"
+	FieldEnc         = "enc"
+	FieldDec         = "dec"
+	FieldProcs       = "procs"
 )
 
 // SampleFields 依協定所列順序列出所有可選取的欄位名稱. id 恆會輸出, 不在此列.
 var SampleFields = []string{
-	FieldUtil, FieldMemUsed, FieldTemp, FieldPowerW, FieldClockGPU,
-	FieldClockMem, FieldFan, FieldEnc, FieldDec, FieldProcs,
+	FieldUtil, FieldSMUtil, FieldSMOccupancy, FieldTensorUtil, FieldMemUsed,
+	FieldTemp, FieldPowerW, FieldClockGPU, FieldClockMem, FieldFan, FieldEnc,
+	FieldDec, FieldProcs,
 }
 
 // IsSampleField 回報 name 是否為可由 set_fields 選取的欄位名稱.
@@ -132,6 +136,8 @@ type Device struct {
 	// ClockGPUMax 與 ClockMemMax 為時脈上限, 單位為 MHz.
 	ClockGPUMax *int `json:"clock_gpu_max,omitempty"`
 	ClockMemMax *int `json:"clock_mem_max,omitempty"`
+	// GPM 為此 GPU 是否支援 GPM, 只有支援 GPM 的 NVIDIA GPU 為 true; 不支援時省略.
+	GPM bool `json:"gpm,omitempty"`
 	// 以下四者為 PCI 代碼, 4 位小寫十六進位數字, 不含 0x 前綴; 讀不到時為
 	// 空字串, 不省略.
 	PCIVendor       string `json:"pci_vendor"`
@@ -150,13 +156,18 @@ type Sample struct {
 // GPUSample 為一張 GPU 的一筆取樣. 數值欄位取不到, 或未被 set_fields 選取時
 // 為 nil, 自物件中省略.
 type GPUSample struct {
-	ID       int     `json:"id"`
-	Util     *int    `json:"util,omitempty"`
-	MemUsed  *uint64 `json:"mem_used,omitempty"`
-	Temp     *int    `json:"temp,omitempty"`
-	PowerW   *int    `json:"power_w,omitempty"`
-	ClockGPU *int    `json:"clock_gpu,omitempty"`
-	ClockMem *int    `json:"clock_mem,omitempty"`
+	ID   int  `json:"id"`
+	Util *int `json:"util,omitempty"`
+	// SMUtil, SMOccupancy 與 TensorUtil 依序為 GPM 的 SM 使用率, SM 佔用率與 tensor
+	// 使用率, 只有支援 GPM 的 NVIDIA GPU 提供.
+	SMUtil      *int    `json:"sm_util,omitempty"`
+	SMOccupancy *int    `json:"sm_occupancy,omitempty"`
+	TensorUtil  *int    `json:"tensor_util,omitempty"`
+	MemUsed     *uint64 `json:"mem_used,omitempty"`
+	Temp        *int    `json:"temp,omitempty"`
+	PowerW      *int    `json:"power_w,omitempty"`
+	ClockGPU    *int    `json:"clock_gpu,omitempty"`
+	ClockMem    *int    `json:"clock_mem,omitempty"`
 	// Fan 為 NVIDIA 驅動設定的目標轉速百分比時可能超過 100, 照原值回傳.
 	Fan *int `json:"fan,omitempty"`
 	Enc *int `json:"enc,omitempty"`

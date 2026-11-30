@@ -90,16 +90,19 @@ func TestMaximaAllFields(t *testing.T) {
 	w := newRec(t, t.TempDir(), "a@b", 0, 0)
 	mem := func(v uint64) *uint64 { return &v }
 	w.AddSample(ts0, 1000, []recording.GPUSample{{ID: 0, Util: iv(1), MemUsed: mem(900), Temp: iv(-5),
-		Fan: iv(30), PowerW: iv(100), ClockGPU: iv(2000), ClockMem: iv(9000)}}, nil)
+		Fan: iv(30), PowerW: iv(100), ClockGPU: iv(2000), ClockMem: iv(9000),
+		SMUtil: iv(40), SMOccupancy: iv(25), TensorUtil: iv(0)}}, nil)
 	w.AddSample(ts0+1, 1000, []recording.GPUSample{{ID: 0, Util: iv(2), MemUsed: mem(800), Temp: iv(-4),
-		Fan: iv(30), PowerW: iv(90), ClockGPU: iv(2100), ClockMem: iv(9000)}}, nil)
+		Fan: iv(30), PowerW: iv(90), ClockGPU: iv(2100), ClockMem: iv(9000),
+		SMUtil: iv(35), SMOccupancy: iv(60), TensorUtil: iv(0)}}, nil)
 	flush(t, w)
 	r, err := Maxima(w.Path())
 	if err != nil {
 		t.Fatal(err)
 	}
 	cases := map[Field]float64{FieldUtil: 2, FieldMemUsed: 900, FieldTemp: -4, FieldFan: 30,
-		FieldPowerW: 100, FieldClockGPU: 2100, FieldClockMem: 9000}
+		FieldPowerW: 100, FieldClockGPU: 2100, FieldClockMem: 9000,
+		FieldSMUtil: 40, FieldSMOccupancy: 60, FieldTensorUtil: 0}
 	for f, v := range cases {
 		if m := fieldOf(t, r, 0, f); m == nil || m.Value != v {
 			t.Fatalf("%s = %+v, want %v", f, m, v)
@@ -107,6 +110,12 @@ func TestMaximaAllFields(t *testing.T) {
 	}
 	if m := fieldOf(t, r, 0, FieldFan); !reflect.DeepEqual(m.Runs, runsOf(0, 1)) {
 		t.Fatalf("fan runs = %v", m.Runs)
+	}
+	if m := fieldOf(t, r, 0, FieldSMUtil); !reflect.DeepEqual(m.Runs, runsOf(0, 0)) {
+		t.Fatalf("sm_util runs = %v", m.Runs)
+	}
+	if len(r.GPUs[0].Fields) != len(maximaFields) {
+		t.Fatalf("fields = %v", r.GPUs[0].Fields)
 	}
 }
 
@@ -129,7 +138,8 @@ func TestSampleAt(t *testing.T) {
 	w := newRec(t, t.TempDir(), "a@b", 0, 0, 1)
 	mem := func(v uint64) *uint64 { return &v }
 	w.AddSample(ts0, 1000, []recording.GPUSample{
-		{ID: 0, Util: iv(95), MemUsed: mem(88691000000), Temp: iv(58), Fan: iv(34), PowerW: iv(160), ClockGPU: iv(2872), ClockMem: iv(13365)},
+		{ID: 0, Util: iv(95), MemUsed: mem(88691000000), Temp: iv(58), Fan: iv(34), PowerW: iv(160), ClockGPU: iv(2872), ClockMem: iv(13365),
+			SMUtil: iv(80), SMOccupancy: iv(45), TensorUtil: iv(30)},
 		{ID: 1, Util: iv(3)},
 	}, nil)
 	w.AddSample(ts0+1, 1000, []recording.GPUSample{utilOnly(0, 10), utilOnly(1, 20)}, nil)
@@ -151,12 +161,14 @@ func TestSampleAt(t *testing.T) {
 	}
 	g := r.GPUs[0]
 	if *g.Util != 95 || *g.MemUsed != 88691000000 || *g.Temp != 58 || *g.Fan != 34 ||
-		*g.PowerW != 160 || *g.ClockGPU != 2872 || *g.ClockMem != 13365 {
+		*g.PowerW != 160 || *g.ClockGPU != 2872 || *g.ClockMem != 13365 ||
+		*g.SMUtil != 80 || *g.SMOccupancy != 45 || *g.TensorUtil != 30 {
 		t.Fatalf("gpu0 = %+v", g)
 	}
 	g1 := r.GPUs[1]
 	if g1.ID != 1 || *g1.Util != 3 || g1.MemUsed != nil || g1.Temp != nil || g1.Fan != nil ||
-		g1.PowerW != nil || g1.ClockGPU != nil || g1.ClockMem != nil {
+		g1.PowerW != nil || g1.ClockGPU != nil || g1.ClockMem != nil ||
+		g1.SMUtil != nil || g1.SMOccupancy != nil || g1.TensorUtil != nil {
 		t.Fatalf("gpu1 = %+v", g1)
 	}
 	if r := at(twall + 500000); r == nil || r.Time != twall {

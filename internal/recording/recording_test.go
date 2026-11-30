@@ -148,6 +148,43 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+// TestGPMMetrics 確認三項 GPM 指標以欄位編號 10 至 12 寫入並讀回, 沒有這三個欄位的取樣
+// (含加入 GPM 之前寫入的記錄檔) 讀出為無值.
+func TestGPMMetrics(t *testing.T) {
+	w, _ := newWriter(t, 2)
+	gpm := GPUSample{ID: 0, Util: i64(40), SMUtil: i64(12), SMOccupancy: i64(0), TensorUtil: i64(100)}
+	addSample(t, w, 0.5, []GPUSample{gpm, {ID: 1, Util: i64(7)}})
+	flush(t, w)
+	recs := readAll(t, open(t, w.Path()))
+	g := recs[0].GPUs[0]
+	for _, c := range []struct {
+		m    Metric
+		want int64
+	}{{MetricSMUtil, 12}, {MetricSMOccupancy, 0}, {MetricTensorUtil, 100}, {MetricUtil, 40}} {
+		if p := g.Int(c.m); p == nil || *p != c.want {
+			t.Errorf("metric %d = %v, want %d", c.m, p, c.want)
+		}
+		if v, ok := g.Value(c.m); !ok || v != float64(c.want) {
+			t.Errorf("Value(%d) = %v %v", c.m, v, ok)
+		}
+	}
+	old := recs[0].GPUs[1]
+	for _, m := range []Metric{MetricSMUtil, MetricSMOccupancy, MetricTensorUtil} {
+		if _, ok := old.Value(m); ok || old.Int(m) != nil {
+			t.Errorf("metric %d has a value without the field", m)
+		}
+	}
+
+	only := SampleValues([]int{0}, []GPUSample{{ID: 0, SMUtil: i64(1), SMOccupancy: i64(2), TensorUtil: i64(3)}})
+	if b, want := encodeGPUValues(&only[0]), []byte{0x50, 0x01, 0x58, 0x02, 0x60, 0x03}; !bytes.Equal(b, want) {
+		t.Errorf("encoded %x, want %x", b, want)
+	}
+	var back GPUValues
+	if err := decodeGPUValues([]byte{0x08, 0x05}, &back); err != nil || back.Has != 1<<MetricUtil {
+		t.Errorf("old GPUValues decoded as %+v, %v", back, err)
+	}
+}
+
 // TestConformanceBytes 以依規格書手算的位元組比對寫入結果.
 func TestConformanceBytes(t *testing.T) {
 	if got := crc32.Checksum([]byte("123456789"), castagnoli); got != 0xE3069283 {

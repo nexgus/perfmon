@@ -2,10 +2,12 @@ package gpu
 
 import (
 	"bufio"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"perfmon/internal/protocol"
 )
@@ -309,5 +311,193 @@ func TestParseDPMMax(t *testing.T) {
 	}
 	if parseDPMMax(bufio.NewScanner(strings.NewReader("garbage\n"))) != nil {
 		t.Error("expected nil")
+	}
+}
+
+// GPM 結構的配置須與 nvml.h 在 64 位元 Linux 下的 C 結構一致.
+func TestGPMStructLayout(t *testing.T) {
+	var sup nvmlGpmSupport
+	if unsafe.Sizeof(sup) != 8 || unsafe.Offsetof(sup.IsSupportedDevice) != 4 {
+		t.Errorf("nvmlGpmSupport size %d, isSupportedDevice at %d", unsafe.Sizeof(sup), unsafe.Offsetof(sup.IsSupportedDevice))
+	}
+	var m nvmlGpmMetric
+	for _, c := range []struct {
+		name      string
+		got, want uintptr
+	}{
+		{"metric size", unsafe.Sizeof(m), 40},
+		{"metricId", unsafe.Offsetof(m.MetricID), 0},
+		{"nvmlReturn", unsafe.Offsetof(m.NVMLReturn), 4},
+		{"value", unsafe.Offsetof(m.Value), 8},
+		{"metricInfo.shortName", unsafe.Offsetof(m.ShortName), 16},
+		{"metricInfo.longName", unsafe.Offsetof(m.LongName), 24},
+		{"metricInfo.unit", unsafe.Offsetof(m.Unit), 32},
+	} {
+		if c.got != c.want {
+			t.Errorf("nvmlGpmMetric %s = %d, want %d", c.name, c.got, c.want)
+		}
+	}
+	var g nvmlGpmMetricsGet
+	for _, c := range []struct {
+		name      string
+		got, want uintptr
+	}{
+		{"version", unsafe.Offsetof(g.Version), 0},
+		{"numMetrics", unsafe.Offsetof(g.NumMetrics), 4},
+		{"sample1", unsafe.Offsetof(g.Sample1), 8},
+		{"sample2", unsafe.Offsetof(g.Sample2), 16},
+		{"metrics", unsafe.Offsetof(g.Metrics), 24},
+		{"size", unsafe.Sizeof(g), 24 + 40*477},
+	} {
+		if c.got != c.want {
+			t.Errorf("nvmlGpmMetricsGet %s = %d, want %d", c.name, c.got, c.want)
+		}
+	}
+}
+
+// fakeGPM 模擬 NVML 的 GPM 函數. 取樣緩衝區以 1 起的整數代表.
+type fakeGPM struct {
+	supported uint32
+	// getFail 為 nvmlGpmSampleGet 回傳失敗的呼叫次序 (1 起).
+	getFail map[int]bool
+	gets    int
+	// written 為每個緩衝區最後一次寫入時的取樣次序.
+	written map[nvmlGpmSample]int
+	// results 為依序供 nvmlGpmMetricsGet 回傳的結果, 每筆三項.
+	results []fakeMetrics
+	// pairs 為每次 nvmlGpmMetricsGet 的 sample1 與 sample2 所含的取樣次序.
+	pairs [][2]int
+	calls []string
+	next  nvmlGpmSample
+}
+
+type fakeMetrics struct {
+	ret    nvmlReturn
+	values [3]float64
+	rets   [3]nvmlReturn
+}
+
+func (f *fakeGPM) lib() *nvmlLib {
+	f.written = map[nvmlGpmSample]int{}
+	return &nvmlLib{
+		shutdown:    func() nvmlReturn { f.calls = append(f.calls, "shutdown"); return nvmlSuccess },
+		errorString: func(nvmlReturn) string { return "err" },
+		getCount:    func(c *uint32) nvmlReturn { *c = 1; return nvmlSuccess },
+		getHandle:   func(i uint32, d *nvmlDevice) nvmlReturn { *d = nvmlDevice(i + 100); return nvmlSuccess },
+		gpmQuerySupport: func(dev nvmlDevice, s *nvmlGpmSupport) nvmlReturn {
+			if s.Version != nvmlGpmSupportVersion {
+				return nvmlErrNotSupported
+			}
+			s.IsSupportedDevice = f.supported
+			return nvmlSuccess
+		},
+		gpmSampleAlloc: func(s *nvmlGpmSample) nvmlReturn {
+			f.next++
+			*s = f.next
+			f.calls = append(f.calls, "alloc")
+			return nvmlSuccess
+		},
+		gpmSampleFree: func(s nvmlGpmSample) nvmlReturn {
+			f.calls = append(f.calls, "free")
+			return nvmlSuccess
+		},
+		gpmSampleGet: func(dev nvmlDevice, s nvmlGpmSample) nvmlReturn {
+			f.gets++
+			if f.getFail[f.gets] {
+				return nvmlErrGPUIsLost
+			}
+			f.written[s] = f.gets
+			return nvmlSuccess
+		},
+		gpmMetricsGet: func(req *nvmlGpmMetricsGet) nvmlReturn {
+			if req.Version != nvmlGpmMetricsGetVersion || req.NumMetrics != 3 ||
+				req.Metrics[0].MetricID != 2 || req.Metrics[1].MetricID != 3 || req.Metrics[2].MetricID != 5 {
+				return nvmlErrNotSupported
+			}
+			f.pairs = append(f.pairs, [2]int{f.written[req.Sample1], f.written[req.Sample2]})
+			r := f.results[0]
+			f.results = f.results[1:]
+			for i := range 3 {
+				req.Metrics[i].NVMLReturn = r.rets[i]
+				req.Metrics[i].Value = r.values[i]
+			}
+			return r.ret
+		},
+	}
+}
+
+func gpmTriple(s protocol.GPUSample) [3]*int {
+	return [3]*int{s.SMUtil, s.SMOccupancy, s.TensorUtil}
+}
+
+func TestGPMSampling(t *testing.T) {
+	f := &fakeGPM{supported: 1, getFail: map[int]bool{5: true}}
+	f.results = []fakeMetrics{
+		{values: [3]float64{12.4, 50.5, 99.6}},
+		{values: [3]float64{1, 2, 3}, rets: [3]nvmlReturn{0, nvmlErrNotSupported, 0}},
+		{ret: nvmlErrGPUIsLost},
+		{values: [3]float64{7, math.NaN(), 9}},
+	}
+	lib := f.lib()
+	gpus, devs, err := openNVIDIA(lib, t.TempDir(), newProcInfo(t.TempDir()))
+	if err != nil || len(gpus) != 1 || !devs[0].GPM {
+		t.Fatalf("openNVIDIA: %v, devs %+v", err, devs)
+	}
+	g := gpus[0]
+	type want struct {
+		vals [3]int
+		has  [3]bool
+	}
+	steps := []want{
+		{}, // 第一筆沒有上一筆.
+		{vals: [3]int{12, 51, 100}, has: [3]bool{true, true, true}}, // 四捨五入.
+		{vals: [3]int{1, 0, 3}, has: [3]bool{true, false, true}},    // 單項失敗只省略該項.
+		{}, // 整個呼叫失敗.
+		{}, // 取樣失敗.
+		{}, // 取樣失敗後視同第一筆.
+		{vals: [3]int{7, 0, 9}, has: [3]bool{true, false, true}}, // 非有限數省略.
+	}
+	for i, w := range steps {
+		got := gpmTriple(g.sample(false))
+		for k := range 3 {
+			if (got[k] != nil) != w.has[k] || (got[k] != nil && *got[k] != w.vals[k]) {
+				t.Errorf("sample %d metric %d = %v, want %v (has %v)", i+1, k, got[k], w.vals[k], w.has[k])
+			}
+		}
+	}
+	wantPairs := [][2]int{{1, 2}, {2, 3}, {3, 4}, {6, 7}}
+	if len(f.pairs) != len(wantPairs) {
+		t.Fatalf("metrics calls %v, want %v", f.pairs, wantPairs)
+	}
+	for i := range wantPairs {
+		if f.pairs[i] != wantPairs[i] {
+			t.Errorf("metrics call %d used samples %v, want %v", i, f.pairs[i], wantPairs[i])
+		}
+	}
+
+	c := &Collector{nvml: lib, nvidia: gpus}
+	c.Close()
+	if strings.Join(f.calls, ",") != "alloc,alloc,free,free,shutdown" {
+		t.Errorf("calls = %v", f.calls)
+	}
+}
+
+func TestGPMUnsupported(t *testing.T) {
+	f := &fakeGPM{supported: 0}
+	lib := f.lib()
+	gpus, devs, _ := openNVIDIA(lib, t.TempDir(), newProcInfo(t.TempDir()))
+	if devs[0].GPM || gpus[0].gpm != nil || len(f.calls) != 0 {
+		t.Errorf("unsupported GPU: gpm %v, calls %v", devs[0].GPM, f.calls)
+	}
+	if s := gpus[0].sample(false); s.SMUtil != nil || f.gets != 0 {
+		t.Errorf("unsupported GPU sampled GPM")
+	}
+
+	f = &fakeGPM{supported: 1}
+	lib = f.lib()
+	lib.gpmMetricsGet = nil
+	_, devs, _ = openNVIDIA(lib, t.TempDir(), newProcInfo(t.TempDir()))
+	if devs[0].GPM {
+		t.Error("GPM reported without nvmlGpmMetricsGet")
 	}
 }

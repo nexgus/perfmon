@@ -376,15 +376,18 @@ func (e *engine) checkGap(rec *recording.Record) bool {
 
 // fieldMetric 為各欄位對應的記錄檔數值欄位.
 var fieldMetric = map[Field]recording.Metric{
-	FieldUtil:     recording.MetricUtil,
-	FieldMemUsed:  recording.MetricMemUsed,
-	FieldTemp:     recording.MetricTemp,
-	FieldPowerW:   recording.MetricPowerW,
-	FieldClockGPU: recording.MetricClockGPU,
-	FieldClockMem: recording.MetricClockMem,
-	FieldFan:      recording.MetricFan,
-	FieldEnc:      recording.MetricEnc,
-	FieldDec:      recording.MetricDec,
+	FieldUtil:        recording.MetricUtil,
+	FieldSMUtil:      recording.MetricSMUtil,
+	FieldSMOccupancy: recording.MetricSMOccupancy,
+	FieldTensorUtil:  recording.MetricTensorUtil,
+	FieldMemUsed:     recording.MetricMemUsed,
+	FieldTemp:        recording.MetricTemp,
+	FieldPowerW:      recording.MetricPowerW,
+	FieldClockGPU:    recording.MetricClockGPU,
+	FieldClockMem:    recording.MetricClockMem,
+	FieldFan:         recording.MetricFan,
+	FieldEnc:         recording.MetricEnc,
+	FieldDec:         recording.MetricDec,
 }
 
 func metricsOf(fields []Field) []recording.Metric {
