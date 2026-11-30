@@ -44,6 +44,8 @@ type connStart struct {
 	host       string
 	devicesRaw json.RawMessage
 	gpuIDs     []int
+	// topo 為 devices 訊息中 CPU 與記憶體的組成.
+	topo recording.Topology
 	// tBase 與 tsBase 為該次連線的時間基準.
 	tBase  int64
 	tsBase float64
@@ -54,8 +56,9 @@ type connStart struct {
 	discReason  string
 }
 
-// begin 於一次連線收到第一筆取樣時呼叫, 決定接續原記錄檔或建立新檔. GPU 張數為
-// 0 時不建立記錄檔.
+// begin 於一次連線收到第一筆取樣時呼叫, 決定接續原記錄檔或建立新檔. 自動重新連線而 GPU 的
+// 組成, 邏輯 CPU 的組成及其所屬的實體 CPU 皆與原記錄檔相同, 且時刻不早於原記錄檔最後一筆
+// 記錄時接續原記錄檔. 沒有可記錄的裝置 (沒有 GPU 的協定版本 1 遠端程式) 時不建立記錄檔.
 func (r *recorder) begin(cs connStart) {
 	r.flushMu.Lock()
 	defer r.flushMu.Unlock()
@@ -63,7 +66,8 @@ func (r *recorder) begin(cs connStart) {
 	defer r.mu.Unlock()
 	if r.w != nil {
 		last, hasLast := r.w.LastTime()
-		if cs.reconnected && slices.Equal(r.w.GPUIDs(), cs.gpuIDs) && (!hasLast || cs.tBase >= last) {
+		if cs.reconnected && slices.Equal(r.w.GPUIDs(), cs.gpuIDs) && r.w.Topology().SameDevices(cs.topo) &&
+			(!hasLast || cs.tBase >= last) {
 			t := r.w.AddDisconnect(cs.discTime, cs.discReason)
 			r.pending = append(r.pending, recording.Record{Kind: recording.KindDisconnect, Time: t, Text: cs.discReason})
 			r.w.BeginConnection(cs.tBase, cs.tsBase)
@@ -71,14 +75,11 @@ func (r *recorder) begin(cs connStart) {
 		}
 		r.closeLocked()
 	}
-	if len(cs.gpuIDs) == 0 {
-		return
-	}
 	w, err := recording.Create(r.dataDir, recording.Header{
 		Host: cs.host, TWall0: cs.tBase, TS0: cs.tsBase, Devices: cs.devicesRaw,
 	})
 	if err != nil {
-		if !errors.Is(err, recording.ErrNoGPU) {
+		if !errors.Is(err, recording.ErrNoDevices) {
 			r.log.Error("cannot create recording file", "host", cs.host, "err", err)
 		}
 		return
@@ -87,9 +88,10 @@ func (r *recorder) begin(cs connStart) {
 	r.peaks = history.NewMaxTracker(w.GPUIDs())
 }
 
-// addSample 加入一筆取樣, 程序列表有變動時另加一筆程序變動記錄, 回傳記錄檔所用的時刻;
-// 沒有記錄檔時 ok 為假. procs 為各 GPU 的程序原文.
-func (r *recorder) addSample(ts float64, intervalMS int, gpus []protocol.GPUSample, procs []recording.GPUProcs) (t int64, ok bool) {
+// addSample 加入一筆取樣, 程序列表有變動時另加程序變動記錄, 回傳記錄檔所用的時刻; 沒有
+// 記錄檔時 ok 為假. s 的 GPUs 不必填寫, 由 gpus 換算; s.Host.LogicalUtil 須依本次連線 devices
+// 訊息的組成排列, 與記錄檔相同 (見 begin).
+func (r *recorder) addSample(s recording.Sample, gpus []protocol.GPUSample) (t int64, ok bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.w == nil {
@@ -104,13 +106,14 @@ func (r *recorder) addSample(ts float64, intervalMS int, gpus []protocol.GPUSamp
 			SMUtil: i64(g.SMUtil), SMOccupancy: i64(g.SMOccupancy), TensorUtil: i64(g.TensorUtil),
 		}
 	}
-	t, err := r.w.AddSample(ts, intervalMS, rs, procs)
+	s.GPUs = rs
+	t, err := r.w.Add(s)
 	if err != nil {
 		r.log.Warn("cannot record processes", "err", err)
 	}
 	r.pending = append(r.pending, recording.Record{
-		Kind: recording.KindSample, Time: t, IntervalMS: uint32(min(max(intervalMS, 0), math.MaxUint32)),
-		GPUs: recording.SampleValues(r.w.GPUIDs(), rs),
+		Kind: recording.KindSample, Time: t, IntervalMS: uint32(min(max(s.IntervalMS, 0), math.MaxUint32)),
+		GPUs: recording.SampleValues(r.w.GPUIDs(), rs), Host: s.Host,
 	})
 	r.peaks.Add(&r.pending[len(r.pending)-1])
 	return t, true

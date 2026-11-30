@@ -1,0 +1,267 @@
+package host
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+
+	"perfmon/internal/protocol"
+)
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestParseStat(t *testing.T) {
+	in := "cpu  100 0 0 0 0 0 0 0 0 0\n" +
+		"cpu0 10 20 30 40 50 60 70 80 90 100\n" +
+		"cpu3 1 2 3 4\n" +
+		"intr 1 2 3\n" +
+		"cpu1 x 2 3\n"
+	got := parseStat([]byte(in))
+	want := []protocol.LogicalCPU{
+		// total = 10+20+30+40+50+60+70+80 = 360, guest 不計入.
+		{ID: 0, Busy: 360 - 40 - 50, Total: 360},
+		// 欄位不足八欄時缺的以 0 計.
+		{ID: 3, Busy: 6, Total: 10},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestParseMeminfo(t *testing.T) {
+	in := "MemTotal:       16384 kB\nMemFree: 100 kB\nMemAvailable:    4096 kB\nSwapTotal:  2048 kB\nSwapFree:  512 kB\n"
+	got := parseMeminfo([]byte(in))
+	want := &protocol.Memory{Total: 16384 * 1024, Used: 12288 * 1024, SwapTotal: 2048 * 1024, SwapUsed: 1536 * 1024}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if parseMeminfo([]byte("MemTotal: 1 kB\n")) != nil {
+		t.Error("meminfo without MemAvailable accepted")
+	}
+}
+
+func TestParseLoadAvg(t *testing.T) {
+	l := parseLoadAvg([]byte("0.70 0.05 12.34 1/234 5678\n"))
+	if l == nil {
+		t.Fatal("nil")
+	}
+	b, err := json.Marshal(l)
+	if err != nil || string(b) != "[0.70,0.05,12.34]" {
+		t.Errorf("got %s, %v", b, err)
+	}
+	if parseLoadAvg([]byte("0.1 0.2")) != nil || parseLoadAvg([]byte("a b c")) != nil {
+		t.Error("bad loadavg accepted")
+	}
+}
+
+func TestParseProcStat(t *testing.T) {
+	// comm 含空白與括號; ppid 為 4, utime 為 14, stime 為 15, starttime 為 22.
+	line := "42 (a b) c(d) S 7 1 1 0 -1 4194560 100 0 0 0 250 50 0 0 20 0 1 0 9876 1000 10 18446744073709551615\n"
+	st, ok := parseProcStat([]byte(line))
+	if !ok || st.comm != "a b) c(d" || st.startTime != 9876 || !st.hasPPID || st.ppid != 7 || !st.hasCPUTime || st.cpuTicks != 300 {
+		t.Errorf("got %+v, %v", st, ok)
+	}
+	if _, ok := parseProcStat([]byte("42 (short) S 1 2\n")); ok {
+		t.Error("short stat accepted")
+	}
+	if _, ok := parseProcStat([]byte("garbage")); ok {
+		t.Error("garbage accepted")
+	}
+}
+
+func TestParseList(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []int
+		ok   bool
+	}{
+		{"0-3,8-11\n", []int{0, 1, 2, 3, 8, 9, 10, 11}, true},
+		{"5", []int{5}, true},
+		{"0-1,1-2", []int{0, 1, 2}, true},
+		{"", nil, true},
+		{"3-1", nil, false},
+		{"a", nil, false},
+	}
+	for _, c := range cases {
+		got, ok := parseList(c.in)
+		if ok != c.ok || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("parseList(%q) = %v, %v", c.in, got, ok)
+		}
+	}
+}
+
+func TestParseClockTick(t *testing.T) {
+	word := strconv.IntSize / 8
+	enc := func(vals ...uint64) []byte {
+		var b []byte
+		for _, v := range vals {
+			w := make([]byte, word)
+			if word == 4 {
+				binary.NativeEndian.PutUint32(w, uint32(v))
+			} else {
+				binary.NativeEndian.PutUint64(w, v)
+			}
+			b = append(b, w...)
+		}
+		return b
+	}
+	if hz, ok := parseClockTick(enc(6, 4096, 17, 250, 0, 0)); !ok || hz != 250 {
+		t.Errorf("got %d, %v", hz, ok)
+	}
+	if _, ok := parseClockTick(enc(6, 4096, 0, 0)); ok {
+		t.Error("auxv without AT_CLKTCK accepted")
+	}
+	if _, ok := parseClockTick(enc(17, 0)); ok {
+		t.Error("zero tick accepted")
+	}
+}
+
+func TestTicksToMs(t *testing.T) {
+	if got := ticksToMs(300, 100); got != 3000 {
+		t.Errorf("got %d", got)
+	}
+	if got := ticksToMs(1, 250); got != 4 {
+		t.Errorf("got %d", got)
+	}
+	if got := ticksToMs(1<<50+3, 100); got != (1<<50)*10+30 {
+		t.Errorf("got %d", got)
+	}
+}
+
+func fakeRoots(t *testing.T) (proc, sys string) {
+	root := t.TempDir()
+	return filepath.Join(root, "proc"), filepath.Join(root, "sys")
+}
+
+func TestCPUsMultiSocketHybrid(t *testing.T) {
+	proc, sys := fakeRoots(t)
+	write(t, filepath.Join(proc, "stat"), "cpu 1 1 1 1\ncpu0 1 1 1 1\ncpu1 1 1 1 1\ncpu2 1 1 1 1\ncpu3 1 1 1 1\n")
+	pkgs := map[int]string{0: "0", 1: "0", 2: "1", 3: "1"}
+	for id, pkg := range pkgs {
+		write(t, filepath.Join(sys, "devices/system/cpu/cpu"+strconv.Itoa(id)+"/topology/physical_package_id"), pkg+"\n")
+	}
+	write(t, filepath.Join(proc, "cpuinfo"),
+		"processor\t: 0\nmodel name\t: CPU A\nphysical id\t: 0\n\n"+
+			"processor\t: 1\nmodel name\t: CPU A\nphysical id\t: 0\n\n"+
+			"processor\t: 2\nmodel name\t: CPU B\nphysical id\t: 1\n\n")
+	write(t, filepath.Join(sys, "devices/cpu_core/cpus"), "0-1,3\n")
+	write(t, filepath.Join(sys, "devices/cpu_atom/cpus"), "2\n")
+	got := readCPUs(proc, sys)
+	want := []protocol.CPU{
+		{ID: 0, Name: "CPU A", LogicalCPUs: []int{0, 1}, PCores: []int{0, 1}},
+		{ID: 1, Name: "CPU B", LogicalCPUs: []int{2, 3}, PCores: []int{3}, ECores: []int{2}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	b, _ := json.Marshal(got[0])
+	if string(b) != `{"id":0,"name":"CPU A","logical_cpus":[0,1],"p_cores":[0,1]}` {
+		t.Errorf("json %s", b)
+	}
+}
+
+func TestCPUsNoTopology(t *testing.T) {
+	proc, sys := fakeRoots(t)
+	write(t, filepath.Join(proc, "stat"), "cpu 1\ncpu0 1\ncpu1 1\n")
+	got := readCPUs(proc, sys)
+	want := []protocol.CPU{{ID: 0, LogicalCPUs: []int{0, 1}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	c := New(proc, sys)
+	if !reflect.DeepEqual(c.CPUs(), want) {
+		t.Errorf("CPUs = %+v", c.CPUs())
+	}
+	if readCPUs(filepath.Join(proc, "none"), sys) != nil {
+		t.Error("missing /proc/stat gave CPUs")
+	}
+}
+
+func TestSample(t *testing.T) {
+	proc, sys := fakeRoots(t)
+	write(t, filepath.Join(proc, "stat"), "cpu 4 0 0 0\ncpu0 4 0 0 0\n")
+	write(t, filepath.Join(proc, "meminfo"), "MemTotal: 10 kB\nMemAvailable: 4 kB\n")
+	write(t, filepath.Join(proc, "loadavg"), "1.00 2.00 3.00 1/1 1\n")
+	write(t, filepath.Join(proc, "self/auxv"), "")
+	// 一般程序.
+	write(t, filepath.Join(proc, "100/stat"), "100 (py thon) S 1 0 0 0 0 0 0 0 0 0 200 100 0 0 0 0 0 0 555 0\n")
+	write(t, filepath.Join(proc, "100/cmdline"), "python\x00train.py\x00")
+	write(t, filepath.Join(proc, "100/status"), "Uid:\t4242424\t0\t0\t0\nVmRSS:\t10 kB\n")
+	// 核心執行緒: cmdline 為空, 沒有 VmRSS.
+	write(t, filepath.Join(proc, "2/stat"), "2 (kthreadd) S 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 7 0\n")
+	write(t, filepath.Join(proc, "2/cmdline"), "")
+	write(t, filepath.Join(proc, "2/status"), "Uid:\t4242424\t0\t0\t0\n")
+	// 已結束 (沒有 stat) 與非程序目錄.
+	write(t, filepath.Join(proc, "300/cmdline"), "gone")
+	write(t, filepath.Join(proc, "sys/x"), "")
+
+	c := New(proc, sys)
+	if c.clkTck != 100 {
+		t.Errorf("clkTck = %d", c.clkTck)
+	}
+	if s := c.Sample(Want{}); s.LogicalCPUs != nil || s.Memory != nil || s.LoadAvg != nil || s.CPUProcs != nil {
+		t.Errorf("unrequested members read: %+v", s)
+	}
+	s := c.Sample(Want{LogicalCPUs: true, Memory: true, LoadAvg: true, CPUProcs: true})
+	if len(s.LogicalCPUs) != 1 || s.Memory == nil || s.Memory.Used != 6*1024 || s.LoadAvg == nil || s.LoadAvg[2] != 3 {
+		t.Errorf("sample %+v", s)
+	}
+	if len(s.CPUProcs) != 2 {
+		t.Fatalf("procs %+v", s.CPUProcs)
+	}
+	byPID := map[int]protocol.CPUProcess{}
+	for _, p := range s.CPUProcs {
+		byPID[p.PID] = p
+	}
+	p := byPID[100]
+	if p.StartTime != 555 || p.PPID == nil || *p.PPID != 1 || p.User != "4242424" || p.Cmd != "python train.py" ||
+		p.CPUTimeMs == nil || *p.CPUTimeMs != 3000 || p.Mem == nil || *p.Mem != 10*1024 {
+		t.Errorf("proc 100 = %+v", p)
+	}
+	k := byPID[2]
+	if k.Cmd != "[kthreadd]" || k.Mem != nil || k.PPID == nil || *k.PPID != 0 {
+		t.Errorf("proc 2 = %+v", k)
+	}
+	b, _ := json.Marshal(k)
+	if !strings.Contains(string(b), `"ppid":0`) || strings.Contains(string(b), `"mem"`) {
+		t.Errorf("json %s", b)
+	}
+}
+
+func TestSampleMissingFiles(t *testing.T) {
+	proc, sys := fakeRoots(t)
+	s := New(proc, sys).Sample(Want{LogicalCPUs: true, Memory: true, LoadAvg: true, CPUProcs: true})
+	if s.LogicalCPUs != nil || s.Memory != nil || s.LoadAvg != nil || s.CPUProcs != nil {
+		t.Errorf("sample %+v", s)
+	}
+}
+
+func TestNewClockTickFromAuxv(t *testing.T) {
+	proc, sys := fakeRoots(t)
+	word := strconv.IntSize / 8
+	b := make([]byte, 4*word)
+	if word == 8 {
+		binary.NativeEndian.PutUint64(b, 17)
+		binary.NativeEndian.PutUint64(b[8:], 1000)
+	} else {
+		binary.NativeEndian.PutUint32(b, 17)
+		binary.NativeEndian.PutUint32(b[4:], 1000)
+	}
+	write(t, filepath.Join(proc, "self/auxv"), string(b))
+	if c := New(proc, sys); c.clkTck != 1000 {
+		t.Errorf("clkTck = %d", c.clkTck)
+	}
+}

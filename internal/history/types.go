@@ -89,6 +89,37 @@ type GPUCurves struct {
 	Fields map[Field]*Curve `json:"fields"`
 }
 
+// CPUCurves 為一顆實體 CPU 的曲線. Util 為 UTIL (見 CPUUtil) 的曲線, 單位為百分比.
+type CPUCurves struct {
+	ID   int    `json:"id"`
+	Util *Curve `json:"util"`
+}
+
+// MemoryCurves 為記憶體裝置的曲線. RAM 為記憶體的佔比 (見 RAMPercent), 單位為百分比, 每筆取樣
+// 先四捨五入為整數再降採樣.
+type MemoryCurves struct {
+	RAM *Curve `json:"ram"`
+}
+
+// ReadingSeries 為歷史畫面文字讀數用的序列, 只有平均值, 長度與點的對應方式與 Result.Times 相同,
+// 留空的點無值. 查詢條件的 Readings 為真時才回傳.
+//
+// LogicalCPUs 為與範圍重疊的檔案所列的全部邏輯 CPU 的使用率 (整數, 單位為百分比), 以全域編號為
+// 鍵. 其餘為記憶體與主機整體的數值, 只於有記憶體的資料時提供: 用量與總量的單位為位元組, 各自
+// 平均; SwapPercent 為 swap 的佔比, 每筆取樣先四捨五入為整數再平均, 算法與 MemoryCurves.RAM
+// 相同; Load1, Load5 與 Load15 為平均負載的原值 (兩位小數). RAM 的佔比讀數取 Memory.RAM 的平均.
+type ReadingSeries struct {
+	LogicalCPUs map[int]Values `json:"logical_cpus"`
+	MemTotal    Values         `json:"mem_total,omitempty"`
+	MemUsed     Values         `json:"mem_used,omitempty"`
+	SwapTotal   Values         `json:"swap_total,omitempty"`
+	SwapUsed    Values         `json:"swap_used,omitempty"`
+	SwapPercent Values         `json:"swap_percent,omitempty"`
+	Load1       Values         `json:"load1,omitempty"`
+	Load5       Values         `json:"load5,omitempty"`
+	Load15      Values         `json:"load15,omitempty"`
+}
+
 // GapReason 為無資料時段的原因種類, 供畫面依語言設定顯示.
 type GapReason string
 
@@ -126,19 +157,27 @@ type Gap struct {
 //
 // FileMax 只於監看畫面的查詢提供, 為寫入中的記錄檔 (含尚未存檔的取樣) 每張 GPU 每個欄位
 // 至查詢當下的最大值, 不受查詢範圍與欄位限制; 其餘查詢為 nil.
+//
+// CPUs 為與範圍重疊的檔案所列的各實體 CPU, 依編號遞增. LogicalCPUs 以邏輯 CPU 的全域編號為鍵,
+// 只含查詢條件 LogicalCPUs 所列且存在於這些檔案者. Memory 於這些檔案皆沒有記憶體的資料時為
+// nil. 三者的點與 Times 的對應方式與 GPUs 相同. Readings 只於查詢條件的 Readings 為真時提供.
 type Result struct {
-	From    int64        `json:"from"`
-	To      int64        `json:"to"`
-	Width   int          `json:"width"`
-	Binned  bool         `json:"binned"`
-	Samples int          `json:"samples"`
-	Last    int64        `json:"last"`
-	Counts  []uint32     `json:"counts,omitempty"`
-	Times   []int64      `json:"times"`
-	Breaks  []int        `json:"breaks"`
-	GPUs    []GPUCurves  `json:"gpus"`
-	Gaps    []Gap        `json:"gaps"`
-	FileMax []GPUFileMax `json:"file_max,omitempty"`
+	From        int64          `json:"from"`
+	To          int64          `json:"to"`
+	Width       int            `json:"width"`
+	Binned      bool           `json:"binned"`
+	Samples     int            `json:"samples"`
+	Last        int64          `json:"last"`
+	Counts      []uint32       `json:"counts,omitempty"`
+	Times       []int64        `json:"times"`
+	Breaks      []int          `json:"breaks"`
+	GPUs        []GPUCurves    `json:"gpus"`
+	CPUs        []CPUCurves    `json:"cpus"`
+	LogicalCPUs map[int]*Curve `json:"logical_cpus"`
+	Memory      *MemoryCurves  `json:"memory"`
+	Readings    *ReadingSeries `json:"readings,omitempty"`
+	Gaps        []Gap          `json:"gaps"`
+	FileMax     []GPUFileMax   `json:"file_max,omitempty"`
 }
 
 func validateFields(fields []Field) ([]Field, error) {

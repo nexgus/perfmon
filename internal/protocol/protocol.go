@@ -11,11 +11,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"time"
 )
 
-// Version 為協定版本, 以十進位整數表示, 協定有不相容變更時遞增.
-const Version = 1
+// Version 為協定版本, 以十進位整數表示, 協定有不相容變更時遞增. 版本 2 新增
+// CPU 與記憶體的資料, 並把 GPU 程序列表由 procs 改名為 gpu_procs.
+const Version = 2
 
 // 遠端送往本機的訊息種類, 即訊息的 type 欄位.
 const (
@@ -48,7 +50,8 @@ const HeartbeatInterval = 5 * time.Second
 // 同一時間.
 const WatchdogTimeout = 15 * time.Second
 
-// sample 訊息內每張 GPU 可由 set_fields 選取的欄位名稱.
+// sample 訊息內可由 set_fields 選取的欄位名稱. 前段為每張 GPU 的欄位, 後四者
+// 為主機整體的成員, 以整個成員為單位選取.
 const (
 	FieldUtil        = "util"
 	FieldSMUtil      = "sm_util"
@@ -62,14 +65,19 @@ const (
 	FieldFan         = "fan"
 	FieldEnc         = "enc"
 	FieldDec         = "dec"
-	FieldProcs       = "procs"
+	FieldGPUProcs    = "gpu_procs"
+	FieldLogicalCPUs = "logical_cpus"
+	FieldMemory      = "memory"
+	FieldLoadAvg     = "load_avg"
+	FieldCPUProcs    = "cpu_procs"
 )
 
 // SampleFields 依協定所列順序列出所有可選取的欄位名稱. id 恆會輸出, 不在此列.
 var SampleFields = []string{
 	FieldUtil, FieldSMUtil, FieldSMOccupancy, FieldTensorUtil, FieldMemUsed,
 	FieldTemp, FieldPowerW, FieldClockGPU, FieldClockMem, FieldFan, FieldEnc,
-	FieldDec, FieldProcs,
+	FieldDec, FieldGPUProcs, FieldLogicalCPUs, FieldMemory, FieldLoadAvg,
+	FieldCPUProcs,
 }
 
 // IsSampleField 回報 name 是否為可由 set_fields 選取的欄位名稱.
@@ -112,15 +120,30 @@ func (t Timestamp) Time() time.Time {
 	return time.UnixMilli(int64(math.Round(float64(t) * 1000)))
 }
 
-// Devices 為遠端程式啟動後輸出的第一行訊息, 列出所有偵測到的 GPU.
+// Devices 為遠端程式啟動後輸出的第一行訊息, 列出所有偵測到的實體 CPU 與 GPU.
 type Devices struct {
 	Type     string `json:"type"`
 	Protocol int    `json:"protocol"`
 	// Version 為遠端程式的程式版號, 不含 commit 與 dirty 字樣.
 	Version  string `json:"version"`
 	Hostname string `json:"hostname"`
+	// CPUs 為實體 CPU 列表, 依編號遞增. 讀不到 /proc/stat 時為 nil, 自訊息中省略.
+	CPUs []CPU `json:"cpus,omitzero"`
 	// GPUs 於找不到任何 GPU 時為空陣列, 編碼為 [] 而非 null.
 	GPUs []Device `json:"gpus"`
+}
+
+// CPU 為 devices 訊息內一顆實體 CPU 的靜態資訊.
+type CPU struct {
+	ID int `json:"id"`
+	// Name 為型號名稱, 取不到時省略.
+	Name string `json:"name,omitempty"`
+	// LogicalCPUs 為所含邏輯 CPU 的全域編號, 遞增.
+	LogicalCPUs []int `json:"logical_cpus"`
+	// PCores 與 ECores 為所含效能核心與節能核心的邏輯 CPU 編號; 沒有核心類型
+	// 的資訊時皆省略.
+	PCores []int `json:"p_cores,omitempty"`
+	ECores []int `json:"e_cores,omitempty"`
 }
 
 // Device 為 devices 訊息內一張 GPU 的靜態資訊. 指標欄位取不到時為 nil, 自
@@ -147,10 +170,67 @@ type Device struct {
 }
 
 // Sample 為每個取樣週期輸出一行的訊息.
+//
+// 主機整體的四個成員取不到或未被 set_fields 選取時為 nil, 自訊息中省略.
 type Sample struct {
-	Type string      `json:"type"`
-	TS   Timestamp   `json:"ts"`
-	GPUs []GPUSample `json:"gpus"`
+	Type string    `json:"type"`
+	TS   Timestamp `json:"ts"`
+	// LogicalCPUs 為各邏輯 CPU 的累計值, 由本機相減算出使用率.
+	LogicalCPUs []LogicalCPU `json:"logical_cpus,omitzero"`
+	Memory      *Memory      `json:"memory,omitempty"`
+	LoadAvg     *LoadAvg     `json:"load_avg,omitempty"`
+	// CPUProcs 為主機上所有程序; 取得但沒有程序時為非 nil 的空 slice.
+	CPUProcs []CPUProcess `json:"cpu_procs,omitzero"`
+	GPUs     []GPUSample  `json:"gpus"`
+}
+
+// LogicalCPU 為一個邏輯 CPU 的累計時間, 單位為 /proc/stat 的原值 (USER_HZ
+// 的 tick). Total 為前八欄之和, Busy 為 Total 減去 idle 與 iowait.
+type LogicalCPU struct {
+	ID    int    `json:"id"`
+	Busy  uint64 `json:"busy"`
+	Total uint64 `json:"total"`
+}
+
+// Memory 為記憶體與 swap 的用量, 單位為位元組.
+type Memory struct {
+	Total     uint64 `json:"total"`
+	Used      uint64 `json:"used"`
+	SwapTotal uint64 `json:"swap_total"`
+	SwapUsed  uint64 `json:"swap_used"`
+}
+
+// LoadAvg 為 1, 5, 15 分鐘的平均負載.
+type LoadAvg [3]float64
+
+// MarshalJSON 以固定 2 位小數輸出, 與 /proc/loadavg 的寫法一致.
+func (l LoadAvg) MarshalJSON() ([]byte, error) {
+	b := []byte{'['}
+	for i, v := range l {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return nil, fmt.Errorf("protocol: invalid load average %v", v)
+		}
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = strconv.AppendFloat(b, v, 'f', 2, 64)
+	}
+	return append(b, ']'), nil
+}
+
+// CPUProcess 為主機上的一個程序. PID 與 StartTime 一律提供, 其餘取不到的成員
+// 省略.
+type CPUProcess struct {
+	PID int `json:"pid"`
+	// StartTime 為 /proc/<pid>/stat 的 starttime 原值, 與 PID 一起識別程序.
+	StartTime uint64 `json:"start_time"`
+	PPID      *int   `json:"ppid,omitempty"`
+	User      string `json:"user,omitempty"`
+	Cmd       string `json:"cmd,omitempty"`
+	// CPUTimeMs 為 utime 與 stime 之和, 單位為毫秒.
+	CPUTimeMs *uint64 `json:"cpu_time_ms,omitempty"`
+	// Mem 為常駐記憶體, 單位為位元組.
+	Mem *uint64 `json:"mem,omitempty"`
 }
 
 // GPUSample 為一張 GPU 的一筆取樣. 數值欄位取不到, 或未被 set_fields 選取時
@@ -172,9 +252,26 @@ type GPUSample struct {
 	Fan *int `json:"fan,omitempty"`
 	Enc *int `json:"enc,omitempty"`
 	Dec *int `json:"dec,omitempty"`
-	// Procs 為程序列表. nil 表示取不到或未被選取, 自物件中省略; 取得但沒有
+	// GPUProcs 為程序列表. nil 表示取不到或未被選取, 自物件中省略; 取得但沒有
 	// 程序時為非 nil 的空 slice, 編碼為 [].
-	Procs []Process `json:"procs,omitzero"`
+	GPUProcs []Process `json:"gpu_procs,omitzero"`
+}
+
+// UnmarshalJSON 解碼 GPU 的取樣. 協定版本 1 的程序列表名稱為 procs, 物件沒有
+// gpu_procs 而有 procs 時, 以 procs 作為程序列表.
+func (g *GPUSample) UnmarshalJSON(b []byte) error {
+	type plain GPUSample
+	aux := struct {
+		*plain
+		LegacyProcs []Process `json:"procs"`
+	}{plain: (*plain)(g)}
+	if err := json.Unmarshal(b, &aux); err != nil {
+		return err
+	}
+	if g.GPUProcs == nil && aux.LegacyProcs != nil {
+		g.GPUProcs = aux.LegacyProcs
+	}
+	return nil
 }
 
 // Process 為使用某張 GPU 的一個程序. 取不到的欄位自物件中省略.

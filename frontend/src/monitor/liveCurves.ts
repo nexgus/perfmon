@@ -37,16 +37,45 @@ interface Series {
   count: number[];
 }
 
+// curveKey 為一條曲線於查詢結果中的位置: GPU 為 "g:<編號>:<欄位>", 實體 CPU 的 UTIL 為
+// "c:<編號>", 邏輯 CPU 為 "l:<全域編號>", 記憶體的 RAM 為 "m".
+type CurveKey = string;
+
+// curvesOf 依固定的順序列出查詢結果中的所有曲線: 各 GPU 依 fields 的順序, 各實體 CPU,
+// 各邏輯 CPU (依編號遞增) 與記憶體. 缺少的曲線不列出.
+function curvesOf(res: QueryResult, fields: Field[]): { key: CurveKey; data: SeriesData | null | undefined }[] {
+  const out: { key: CurveKey; data: SeriesData | null | undefined }[] = [];
+  for (const g of res.gpus ?? []) {
+    for (const f of fields) {
+      out.push({ key: `g:${g.id}:${f}`, data: g.fields[f] });
+    }
+  }
+  for (const c of res.cpus ?? []) {
+    out.push({ key: `c:${c.id}`, data: c.util });
+  }
+  const logical = Object.keys(res.logical_cpus ?? {})
+    .map(Number)
+    .sort((a, b) => a - b);
+  for (const id of logical) {
+    out.push({ key: `l:${id}`, data: res.logical_cpus?.[String(id)] });
+  }
+  if (res.memory) {
+    out.push({ key: "m", data: res.memory.ram });
+  }
+  return out;
+}
+
 // LiveState 為降採樣結果的可併入形式. 陣列皆以像素範圍 first 起算; breaks 為絕對編號.
+// keys 與 series 一一對應, 為各條曲線.
 export interface LiveState {
   grid: Grid;
   fields: Field[];
-  ids: number[];
+  keys: CurveKey[];
   samples: number;
   // last 為已併入的最後一筆取樣的時刻.
   last: number;
   counts: number[];
-  series: Series[][];
+  series: Series[];
   breaks: number[];
   gaps: Gap[];
   // fileMax 為最近一次查詢結果所附的整檔最大值, 每次併入新取樣時以該次查詢的結果取代.
@@ -64,28 +93,24 @@ export function fromResult(res: QueryResult, grid: Grid, fields: Field[]): LiveS
   if (!res.binned || !res.counts || res.counts.length !== n) {
     return null;
   }
-  const series: Series[][] = [];
-  for (const g of res.gpus ?? []) {
-    const row: Series[] = [];
-    for (const f of fields) {
-      const d = g.fields[f];
-      if (!d || !d.sum || !d.count || d.count.length !== n) {
-        return null;
-      }
-      row.push({
-        avg: d.avg.map(num),
-        min: (d.min ?? []).map(num),
-        max: (d.max ?? []).map(num),
-        sum: d.sum.map((v) => v ?? 0),
-        count: d.count.slice(),
-      });
+  const curves = curvesOf(res, fields);
+  const series: Series[] = [];
+  for (const { data: d } of curves) {
+    if (!d || !d.sum || !d.count || d.count.length !== n) {
+      return null;
     }
-    series.push(row);
+    series.push({
+      avg: d.avg.map(num),
+      min: (d.min ?? []).map(num),
+      max: (d.max ?? []).map(num),
+      sum: d.sum.map((v) => v ?? 0),
+      count: d.count.slice(),
+    });
   }
   return {
     grid: { ...grid },
     fields,
-    ids: (res.gpus ?? []).map((g) => g.id),
+    keys: curves.map((c) => c.key),
     samples: res.samples,
     last: res.last,
     counts: res.counts.slice(),
@@ -117,31 +142,28 @@ export function merge(st: LiveState, tail: QueryResult | null, next: Grid): bool
   if (tail && tail.binned) {
     return false;
   }
-  const nf = st.fields.length;
-  // tail 的各 GPU 對應至 st.series 的位置; tail 有新的 GPU 時, 重新查詢才能得到正確的
-  // GPU 清單.
-  const tailGPUs: { at: number; g: GPUCurves }[] = [];
+  // tail 的各曲線對應至 st.series 的位置; tail 有新的曲線 (例如新的 GPU) 時, 重新查詢才能
+  // 得到正確的曲線清單.
+  const tailCurves: { at: number; data: SeriesData | null | undefined }[] = [];
   if (tail && tail.samples > 0) {
-    for (const tg of tail.gpus ?? []) {
-      const at = st.ids.indexOf(tg.id);
+    for (const c of curvesOf(tail, st.fields)) {
+      const at = st.keys.indexOf(c.key);
       if (at < 0) {
         return false;
       }
-      tailGPUs.push({ at, g: tg });
+      tailCurves.push({ at, data: c.data });
     }
   }
 
   // 延伸至 next 的最後一個像素範圍.
   for (let k = g.last + 1; k <= next.last; k++) {
     st.counts.push(0);
-    for (const row of st.series) {
-      for (const s of row) {
-        s.avg.push(null);
-        s.min.push(null);
-        s.max.push(null);
-        s.sum.push(0);
-        s.count.push(0);
-      }
+    for (const s of st.series) {
+      s.avg.push(null);
+      s.min.push(null);
+      s.max.push(null);
+      s.sum.push(0);
+      s.count.push(0);
     }
   }
   g.last = next.last;
@@ -157,7 +179,6 @@ export function merge(st: LiveState, tail: QueryResult | null, next: Grid): bool
     }
     let prev = st.last;
     let prevBin = Math.floor(prev / g.bin);
-    const values: (SeriesData | null | undefined)[][] = tailGPUs.map(({ g: tg }) => st.fields.map((f) => tg.fields[f]));
     for (let i = 0; i < tail.times.length; i++) {
       const t = tail.times[i];
       const b = Math.floor(t / g.bin);
@@ -171,25 +192,22 @@ export function merge(st: LiveState, tail: QueryResult | null, next: Grid): bool
       const k = b - g.first;
       st.counts[k]++;
       st.samples++;
-      for (let u = 0; u < tailGPUs.length; u++) {
-        const row = st.series[tailGPUs[u].at];
-        for (let fi = 0; fi < nf; fi++) {
-          const v = values[u][fi]?.avg[i];
-          if (v === null || v === undefined) {
-            continue;
-          }
-          const s = row[fi];
-          if (s.count[k] === 0) {
-            s.min[k] = v;
-            s.max[k] = v;
-          } else {
-            s.min[k] = Math.min(s.min[k] as number, v);
-            s.max[k] = Math.max(s.max[k] as number, v);
-          }
-          s.sum[k] += v;
-          s.count[k]++;
-          s.avg[k] = s.sum[k] / s.count[k];
+      for (const { at, data } of tailCurves) {
+        const v = data?.avg[i];
+        if (v === null || v === undefined) {
+          continue;
         }
+        const s = st.series[at];
+        if (s.count[k] === 0) {
+          s.min[k] = v;
+          s.max[k] = v;
+        } else {
+          s.min[k] = Math.min(s.min[k] as number, v);
+          s.max[k] = Math.max(s.max[k] as number, v);
+        }
+        s.sum[k] += v;
+        s.count[k]++;
+        s.avg[k] = s.sum[k] / s.count[k];
       }
       prev = t;
       prevBin = b;
@@ -208,14 +226,12 @@ export function merge(st: LiveState, tail: QueryResult | null, next: Grid): bool
       st.samples -= st.counts[k];
     }
     st.counts.splice(0, drop);
-    for (const row of st.series) {
-      for (const s of row) {
-        s.avg.splice(0, drop);
-        s.min.splice(0, drop);
-        s.max.splice(0, drop);
-        s.sum.splice(0, drop);
-        s.count.splice(0, drop);
-      }
+    for (const s of st.series) {
+      s.avg.splice(0, drop);
+      s.min.splice(0, drop);
+      s.max.splice(0, drop);
+      s.sum.splice(0, drop);
+      s.count.splice(0, drop);
     }
     g.first = next.first;
     st.breaks = st.breaks.filter((b) => b >= g.first);
@@ -234,6 +250,30 @@ export function toResult(st: LiveState): QueryResult {
   for (let k = 0; k < width; k++) {
     times[k] = from + k * st.grid.bin;
   }
+  const gpus: GPUCurves[] = [];
+  const cpus: { id: number; util: SeriesData }[] = [];
+  const logical: Record<string, SeriesData> = {};
+  let ram: SeriesData | null = null;
+  st.keys.forEach((key, u) => {
+    const s = st.series[u];
+    const d: SeriesData = { avg: s.avg.slice(), min: s.min.slice(), max: s.max.slice() };
+    const [kind, a, b] = key.split(":");
+    if (kind === "g") {
+      const id = Number(a);
+      let g = gpus.find((x) => x.id === id);
+      if (!g) {
+        g = { id, fields: {} };
+        gpus.push(g);
+      }
+      g.fields[b as Field] = d;
+    } else if (kind === "c") {
+      cpus.push({ id: Number(a), util: d });
+    } else if (kind === "l") {
+      logical[a] = d;
+    } else {
+      ram = d;
+    }
+  });
   return {
     from,
     to,
@@ -243,14 +283,10 @@ export function toResult(st: LiveState): QueryResult {
     last: st.last,
     times,
     breaks: st.breaks.map((b) => b - st.grid.first),
-    gpus: st.ids.map((id, u) => {
-      const fields: GPUCurves["fields"] = {};
-      st.fields.forEach((f, fi) => {
-        const s = st.series[u][fi];
-        fields[f] = { avg: s.avg.slice(), min: s.min.slice(), max: s.max.slice() };
-      });
-      return { id, fields };
-    }),
+    gpus,
+    cpus,
+    logical_cpus: logical,
+    memory: st.keys.includes("m") ? { ram } : null,
     gaps: st.gaps.slice(),
     file_max: st.fileMax,
   };

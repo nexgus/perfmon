@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"perfmon/internal/history"
 	"perfmon/internal/protocol"
 	"perfmon/internal/settings"
 )
@@ -239,18 +240,6 @@ type LiveGPU struct {
 	UtilComputed bool `json:"util_computed"`
 }
 
-// LiveProcess 為程序列表的一列.
-type LiveProcess struct {
-	GPU  int     `json:"gpu"`
-	PID  int     `json:"pid"`
-	User string  `json:"user"`
-	Mem  *uint64 `json:"mem"`
-	// Util 為程序的 GPU 使用率; NVIDIA 取自遠端, AMD 與 Intel 由本機以累計值
-	// 算出, 取不到時為 nil.
-	Util *int   `json:"util"`
-	Cmd  string `json:"cmd"`
-}
-
 // Live 為一台主機的即時資料, 即最新一筆取樣與程序列表.
 type Live struct {
 	Host string `json:"host"`
@@ -264,9 +253,14 @@ type Live struct {
 	// Time 為最新一筆取樣的取樣時刻, 依 6.2 的時間基準換算, 單位為 Unix 微秒.
 	Time int64 `json:"time"`
 	// IntervalMS 為該筆取樣所附的取樣間隔.
-	IntervalMS int           `json:"interval_ms"`
-	GPUs       []LiveGPU     `json:"gpus"`
-	Procs      []LiveProcess `json:"procs"`
+	IntervalMS int       `json:"interval_ms"`
+	GPUs       []LiveGPU `json:"gpus"`
+	// HostReading 為實體 CPU, 記憶體與平均負載的讀數, JSON 成員為 cpus, memory 與 load_avg,
+	// 算法與歷史畫面的 SampleAt 相同.
+	history.HostReading
+	// Processes 為程序卡片的各列, 由 CPU 與 GPU 程序列表合併而成, 見 history.MergeProcesses.
+	// GPU 程序的使用率, NVIDIA 取自遠端, AMD 與 Intel 由本機以累計值算出.
+	Processes []history.Process `json:"processes"`
 }
 
 // DevicesEvent 為收到 devices 訊息的通知內容.

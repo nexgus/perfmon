@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"slices"
 	"sort"
 
 	"perfmon/internal/recording"
@@ -34,6 +35,12 @@ type Query struct {
 	// NotBefore 不為 0 時, 時刻早於它的記錄一律視為不存在, 不計入曲線, 也不參與無資料時段
 	// 的判定. 像素範圍仍依 From 與 To 劃分.
 	NotBefore int64
+	// LogicalCPUs 為要回傳使用率曲線的邏輯 CPU 全域編號. 各實體 CPU 的 UTIL 與記憶體的佔比
+	// 一律回傳, 不受此項與 Fields 限制.
+	LogicalCPUs []int
+	// Readings 為真時, 結果另附 Result.Readings, 即歷史畫面文字讀數用的序列. 監看畫面的讀數取
+	// 最新一筆取樣, 不需要這些序列, 故預設不回傳.
+	Readings bool
 }
 
 type queryFile struct {
@@ -42,6 +49,13 @@ type queryFile struct {
 	first, last int64
 	overlap     bool
 	gpuMap      []int
+	topo        recording.Topology
+	// cpuMap 的第 u 個元素為結果中第 u 顆實體 CPU 於本檔案的邏輯 CPU 索引, 本檔案沒有該實體
+	// CPU 時為 nil. logMap 的第 k 個元素為結果中第 k 個邏輯 CPU 於本檔案的索引, 沒有時為 -1.
+	cpuMap [][]int
+	logMap []int
+	// rlogMap 的第 k 個元素為讀數序列中第 k 個邏輯 CPU 於本檔案的索引, 沒有時為 -1.
+	rlogMap []int
 }
 
 type prevSample struct {
@@ -61,6 +75,21 @@ type engine struct {
 	nGPU    int
 	nSer    int
 	gpuIDs  []int
+	// cpuIDs, logIDs 與 hasMem 為結果中的實體 CPU, 邏輯 CPU 與是否有記憶體; 其序列依序接在
+	// GPU 的序列之後, 起點為 cpuBase, logBase 與 memSer.
+	cpuIDs  []int
+	logIDs  []int
+	hasMem  bool
+	cpuBase int
+	logBase int
+	memSer  int
+	// nCurve 為曲線序列 (GPU, 實體 CPU, 邏輯 CPU 與記憶體佔比) 的數目, 只有這些序列記錄最小值
+	// 與最大值. 其後為讀數序列, 只記錄平均值: 先是全部邏輯 CPU 的使用率 (rlogIDs, 起點 rlogBase),
+	// 再是主機整體的數值 (hostRead, 起點 rhostBase, 沒有記憶體時為 -1).
+	nCurve    int
+	rlogIDs   []int
+	rlogBase  int
+	rhostBase int
 
 	cur *queryFile
 
@@ -122,7 +151,7 @@ func QueryRangePending(ctx context.Context, paths []string, pending []Pending, q
 	if err != nil {
 		return nil, err
 	}
-	e := &engine{q: q, span: span, fields: fields, metrics: metricsOf(fields), rawOK: true}
+	e := &engine{q: q, span: span, fields: fields, metrics: metricsOf(fields), rawOK: true, memSer: -1}
 	e.setup(files)
 	for _, qf := range files {
 		if e.done {
@@ -160,7 +189,7 @@ func openFiles(paths []string, pending []Pending, q Query) ([]*queryFile, error)
 			f.Close()
 			continue
 		}
-		all = append(all, &queryFile{f: f, first: first, last: last,
+		all = append(all, &queryFile{f: f, first: first, last: last, topo: f.Topology(),
 			overlap: last >= q.From && first <= q.To})
 	}
 	if firstErr != nil {
@@ -210,16 +239,88 @@ func (e *engine) setup(files []*queryFile) {
 		}
 	}
 	e.nGPU = len(ids)
-	e.nSer = e.nGPU * len(e.fields)
+	e.gpuIDs = ids
+	e.setupHost(files)
 	n := e.nSer * e.q.Width
 	e.sum = make([]float64, n)
-	e.mn = make([]float64, n)
-	e.mx = make([]float64, n)
+	e.mn = make([]float64, e.nCurve*e.q.Width)
+	e.mx = make([]float64, e.nCurve*e.q.Width)
 	e.cnt = make([]uint32, n)
 	if e.q.Stats {
 		e.binSamples = make([]uint32, e.q.Width)
 	}
-	e.gpuIDs = ids
+}
+
+// setupHost 決定結果中的實體 CPU (與範圍重疊的檔案所列者, 依編號遞增), 所查詢的邏輯 CPU 中
+// 存在於這些檔案者, 以及是否有記憶體, 並建立各檔案的對應.
+func (e *engine) setupHost(files []*queryFile) {
+	cpuSet, logSet := map[int]bool{}, map[int]bool{}
+	for _, qf := range files {
+		if !qf.overlap {
+			continue
+		}
+		e.hasMem = e.hasMem || qf.topo.HostMetrics
+		for _, c := range qf.topo.CPUs {
+			cpuSet[c.ID] = true
+		}
+		for _, l := range qf.topo.Logical {
+			logSet[l] = true
+		}
+	}
+	for id := range cpuSet {
+		e.cpuIDs = append(e.cpuIDs, id)
+	}
+	slices.Sort(e.cpuIDs)
+	for _, l := range e.q.LogicalCPUs {
+		if logSet[l] && !slices.Contains(e.logIDs, l) {
+			e.logIDs = append(e.logIDs, l)
+		}
+	}
+	e.cpuBase = e.nGPU * len(e.fields)
+	e.logBase = e.cpuBase + len(e.cpuIDs)
+	e.nSer = e.logBase + len(e.logIDs)
+	if e.hasMem {
+		e.memSer = e.nSer
+		e.nSer++
+	}
+	e.nCurve = e.nSer
+	e.rhostBase = -1
+	if e.q.Readings {
+		for l := range logSet {
+			e.rlogIDs = append(e.rlogIDs, l)
+		}
+		slices.Sort(e.rlogIDs)
+		e.rlogBase = e.nSer
+		e.nSer += len(e.rlogIDs)
+		if e.hasMem {
+			e.rhostBase = e.nSer
+			e.nSer += len(hostRead)
+		}
+	}
+	for _, qf := range files {
+		qf.cpuMap = make([][]int, len(e.cpuIDs))
+		for u, id := range e.cpuIDs {
+			for _, c := range qf.topo.CPUs {
+				if c.ID == id {
+					qf.cpuMap[u] = c.Logical
+				}
+			}
+		}
+		qf.logMap = make([]int, len(e.logIDs))
+		for k, l := range e.logIDs {
+			qf.logMap[k] = -1
+			if i, ok := slices.BinarySearch(qf.topo.Logical, l); ok {
+				qf.logMap[k] = i
+			}
+		}
+		qf.rlogMap = make([]int, len(e.rlogIDs))
+		for k, l := range e.rlogIDs {
+			qf.rlogMap[k] = -1
+			if i, ok := slices.BinarySearch(qf.topo.Logical, l); ok {
+				qf.rlogMap[k] = i
+			}
+		}
+	}
 }
 
 func (e *engine) binOf(t int64) int {
@@ -374,6 +475,16 @@ func (e *engine) checkGap(rec *recording.Record) bool {
 	return true
 }
 
+// hostRead 為讀數序列中主機整體的數值, 依序列的先後. 平均負載於記錄檔為乘以 100 的整數, 讀數
+// 還原為原值 (兩位小數) 再平均; 其後另有 swap 佔比的序列, 每筆取樣先四捨五入為整數再平均.
+var hostRead = []recording.HostMetric{
+	recording.HostMemTotal, recording.HostMemUsed, recording.HostSwapTotal, recording.HostSwapUsed,
+	recording.HostLoad1, recording.HostLoad5, recording.HostLoad15, swapPercentSeries,
+}
+
+// swapPercentSeries 為 hostRead 中 swap 佔比序列的標記, 不是記錄檔的欄位.
+const swapPercentSeries = recording.HostMetric(255)
+
 // fieldMetric 為各欄位對應的記錄檔數值欄位.
 var fieldMetric = map[Field]recording.Metric{
 	FieldUtil:        recording.MetricUtil,
@@ -417,32 +528,91 @@ func (e *engine) addSample(rec *recording.Record, bin int) {
 		}
 	}
 	nf := len(e.fields)
-	w := e.q.Width
 	for i := range rec.GPUs {
 		u := e.cur.gpuMap[i]
 		if u < 0 {
 			continue
 		}
 		for fi, m := range e.metrics {
-			v, ok := rec.GPUs[i].Value(m)
-			if !ok {
-				continue
+			if v, ok := rec.GPUs[i].Value(m); ok {
+				e.put(rowStart, u*nf+fi, bin, v)
 			}
-			s := u*nf + fi
-			if e.rawOK {
-				e.rows[rowStart+s] = v
-			}
-			k := s*w + bin
-			if e.cnt[k] == 0 {
-				e.mn[k], e.mx[k] = v, v
-			} else {
-				e.mn[k] = math.Min(e.mn[k], v)
-				e.mx[k] = math.Max(e.mx[k], v)
-			}
-			e.sum[k] += v
-			e.cnt[k]++
 		}
 	}
+	h := &rec.Host
+	for u, logical := range e.cur.cpuMap {
+		if logical == nil {
+			continue
+		}
+		if v, ok := CPUUtil(h.LogicalUtil, logical); ok {
+			e.put(rowStart, e.cpuBase+u, bin, float64(v))
+		}
+	}
+	for k, i := range e.cur.logMap {
+		if v, ok := h.Util(i); ok {
+			e.put(rowStart, e.logBase+k, bin, float64(v))
+		}
+	}
+	if e.memSer >= 0 {
+		used, okU := h.Value(recording.HostMemUsed)
+		total, okT := h.Value(recording.HostMemTotal)
+		if v, ok := RAMPercent(used, total); ok && okU && okT {
+			e.put(rowStart, e.memSer, bin, float64(v))
+		}
+	}
+	if e.q.Readings {
+		for k, i := range e.cur.rlogMap {
+			if v, ok := h.Util(i); ok {
+				e.put(rowStart, e.rlogBase+k, bin, float64(v))
+			}
+		}
+		if e.rhostBase >= 0 {
+			for j, m := range hostRead {
+				var x float64
+				switch m {
+				case swapPercentSeries:
+					used, okU := h.Value(recording.HostSwapUsed)
+					total, okT := h.Value(recording.HostSwapTotal)
+					v, ok := RAMPercent(used, total)
+					if !ok || !okU || !okT {
+						continue
+					}
+					x = float64(v)
+				case recording.HostLoad1, recording.HostLoad5, recording.HostLoad15:
+					v, ok := h.Value(m)
+					if !ok {
+						continue
+					}
+					x = float64(v) / 100
+				default:
+					v, ok := h.Value(m)
+					if !ok {
+						continue
+					}
+					x = float64(v)
+				}
+				e.put(rowStart, e.rhostBase+j, bin, x)
+			}
+		}
+	}
+}
+
+// put 把序列 s 的一個數值計入目前的原始取樣列 (起點 rowStart) 與像素範圍 bin.
+func (e *engine) put(rowStart, s, bin int, v float64) {
+	if e.rawOK {
+		e.rows[rowStart+s] = v
+	}
+	k := s*e.q.Width + bin
+	if s < e.nCurve {
+		if e.cnt[k] == 0 {
+			e.mn[k], e.mx[k] = v, v
+		} else {
+			e.mn[k] = math.Min(e.mn[k], v)
+			e.mx[k] = math.Max(e.mx[k], v)
+		}
+	}
+	e.sum[k] += v
+	e.cnt[k]++
 }
 
 func (e *engine) result(files []*queryFile) *Result {
@@ -453,41 +623,47 @@ func (e *engine) result(files []*queryFile) *Result {
 	if res.Gaps == nil {
 		res.Gaps = []Gap{}
 	}
-	nf := len(e.fields)
-	for u := range res.GPUs {
-		res.GPUs[u] = GPUCurves{ID: e.gpuIDs[u], Fields: make(map[Field]*Curve, nf)}
-	}
+	var curve func(s int) *Curve
+	var avg func(s int) Values
+	w := e.q.Width
 	if e.rawOK {
 		res.Times = append([]int64{}, e.times...)
 		if e.rawBrk != nil {
 			res.Breaks = e.rawBrk
 		}
 		k := len(e.times)
-		for u := 0; u < e.nGPU; u++ {
-			for fi, f := range e.fields {
-				avg := make(Values, k)
-				for r := 0; r < k; r++ {
-					avg[r] = e.rows[r*e.nSer+u*nf+fi]
-				}
-				res.GPUs[u].Fields[f] = &Curve{Avg: avg}
+		avg = func(s int) Values {
+			out := make(Values, k)
+			for r := 0; r < k; r++ {
+				out[r] = e.rows[r*e.nSer+s]
 			}
+			return out
 		}
-		return res
-	}
-	w := e.q.Width
-	res.Times = make([]int64, w)
-	for i := range res.Times {
-		res.Times[i] = e.binStart(i)
-	}
-	if e.binBrk != nil {
-		res.Breaks = e.binBrk
-	}
-	if e.q.Stats {
-		res.Counts = e.binSamples
-	}
-	for u := 0; u < e.nGPU; u++ {
-		for fi, f := range e.fields {
-			s := u*nf + fi
+		curve = func(s int) *Curve { return &Curve{Avg: avg(s)} }
+	} else {
+		res.Times = make([]int64, w)
+		for i := range res.Times {
+			res.Times[i] = e.binStart(i)
+		}
+		if e.binBrk != nil {
+			res.Breaks = e.binBrk
+		}
+		if e.q.Stats {
+			res.Counts = e.binSamples
+		}
+		avg = func(s int) Values {
+			out := make(Values, w)
+			for i := range out {
+				k := s*w + i
+				if e.cnt[k] == 0 {
+					out[i] = math.NaN()
+				} else {
+					out[i] = e.sum[k] / float64(e.cnt[k])
+				}
+			}
+			return out
+		}
+		curve = func(s int) *Curve {
 			c := &Curve{Avg: make(Values, w), Min: make(Values, w), Max: make(Values, w)}
 			if e.q.Stats {
 				c.Sum = Values(e.sum[s*w : (s+1)*w])
@@ -502,8 +678,38 @@ func (e *engine) result(files []*queryFile) *Result {
 				c.Avg[i] = e.sum[k] / float64(e.cnt[k])
 				c.Min[i], c.Max[i] = e.mn[k], e.mx[k]
 			}
-			res.GPUs[u].Fields[f] = c
+			return c
 		}
+	}
+	nf := len(e.fields)
+	for u := range res.GPUs {
+		res.GPUs[u] = GPUCurves{ID: e.gpuIDs[u], Fields: make(map[Field]*Curve, nf)}
+		for fi, f := range e.fields {
+			res.GPUs[u].Fields[f] = curve(u*nf + fi)
+		}
+	}
+	res.CPUs = make([]CPUCurves, len(e.cpuIDs))
+	for u, id := range e.cpuIDs {
+		res.CPUs[u] = CPUCurves{ID: id, Util: curve(e.cpuBase + u)}
+	}
+	res.LogicalCPUs = make(map[int]*Curve, len(e.logIDs))
+	for k, l := range e.logIDs {
+		res.LogicalCPUs[l] = curve(e.logBase + k)
+	}
+	if e.hasMem {
+		res.Memory = &MemoryCurves{RAM: curve(e.memSer)}
+	}
+	if e.q.Readings {
+		r := &ReadingSeries{LogicalCPUs: make(map[int]Values, len(e.rlogIDs))}
+		for k, l := range e.rlogIDs {
+			r.LogicalCPUs[l] = avg(e.rlogBase + k)
+		}
+		if e.rhostBase >= 0 {
+			at := func(j int) Values { return avg(e.rhostBase + j) }
+			r.MemTotal, r.MemUsed, r.SwapTotal, r.SwapUsed = at(0), at(1), at(2), at(3)
+			r.Load1, r.Load5, r.Load15, r.SwapPercent = at(4), at(5), at(6), at(7)
+		}
+		res.Readings = r
 	}
 	return res
 }

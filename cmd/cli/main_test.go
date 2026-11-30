@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"perfmon/internal/host"
 	"perfmon/internal/protocol"
 )
 
@@ -114,12 +115,15 @@ func TestValidate(t *testing.T) {
 	if err != nil || len(fs.list()) != len(protocol.SampleFields) {
 		t.Errorf("all fields = %v, %v", fs.list(), err)
 	}
-	fs, err = validateFields([]string{"procs", "util"})
-	if err != nil || strings.Join(fs.list(), ",") != "util,procs" {
+	fs, err = validateFields([]string{"cpu_procs", "load_avg", "gpu_procs", "util", "logical_cpus", "memory"})
+	if err != nil || strings.Join(fs.list(), ",") != "util,gpu_procs,logical_cpus,memory,load_avg,cpu_procs" {
 		t.Errorf("fields = %v, %v", fs.list(), err)
 	}
 	if _, err := validateFields([]string{"util", "id"}); err == nil {
 		t.Error("unknown field accepted")
+	}
+	if _, err := validateFields([]string{"procs"}); err == nil {
+		t.Error("protocol version 1 name procs accepted")
 	}
 	fs, _ = validateFields([]string{})
 	if len(fs.list()) != 0 {
@@ -210,7 +214,7 @@ func (f *fakeCollector) Sample(withProcs bool) []protocol.GPUSample {
 	u, m := 5, uint64(100)
 	s := protocol.GPUSample{ID: 0, Util: &u, MemUsed: &m, Temp: &u}
 	if withProcs {
-		s.Procs = []protocol.Process{}
+		s.GPUProcs = []protocol.Process{}
 	}
 	return []protocol.GPUSample{s}
 }
@@ -219,6 +223,36 @@ func (f *fakeCollector) Close() {
 	f.mu.Lock()
 	f.closed = true
 	f.mu.Unlock()
+}
+
+// fakeHost 以固定內容模擬主機取樣, 並記錄每次要求的成員.
+type fakeHost struct {
+	mu    sync.Mutex
+	wants []host.Want
+}
+
+func (f *fakeHost) CPUs() []protocol.CPU {
+	return []protocol.CPU{{ID: 0, Name: "Fake CPU", LogicalCPUs: []int{0, 1}}}
+}
+
+func (f *fakeHost) Sample(w host.Want) host.Sample {
+	f.mu.Lock()
+	f.wants = append(f.wants, w)
+	f.mu.Unlock()
+	var s host.Sample
+	if w.LogicalCPUs {
+		s.LogicalCPUs = []protocol.LogicalCPU{{ID: 0, Busy: 1, Total: 2}}
+	}
+	if w.Memory {
+		s.Memory = &protocol.Memory{Total: 10, Used: 4}
+	}
+	if w.LoadAvg {
+		s.LoadAvg = &protocol.LoadAvg{0.7, 0.5, 0.25}
+	}
+	if w.CPUProcs {
+		s.CPUProcs = []protocol.CPUProcess{{PID: 1, StartTime: 5}}
+	}
+	return s
 }
 
 // syncBuffer 為可同時讀寫的 bytes.Buffer.
@@ -262,7 +296,7 @@ func TestRunLoopSteps(t *testing.T) {
 		t.Fatalf("exit %d, stderr %s", code, errOut.String())
 	}
 	msgs := messages(t, out.String())
-	if len(msgs) != 4 || msgs[0]["type"] != "devices" || msgs[0]["protocol"] != float64(1) || msgs[0]["hostname"] != "h" {
+	if len(msgs) != 4 || msgs[0]["type"] != "devices" || msgs[0]["protocol"] != float64(2) || msgs[0]["hostname"] != "h" {
 		t.Fatalf("output %s", out.String())
 	}
 	var prev float64
@@ -276,6 +310,67 @@ func TestRunLoopSteps(t *testing.T) {
 	if !col.closed {
 		t.Error("collector not closed")
 	}
+}
+
+func TestRunLoopHost(t *testing.T) {
+	col := &fakeCollector{}
+	hc := &fakeHost{}
+	pr, pw := io.Pipe()
+	var out, errOut syncBuffer
+	done := make(chan int)
+	go func() {
+		done <- runLoop(loopConfig{intervalMs: 10000, stdin: pr, watchdog: time.Hour, host: hc}, col, &out, &errOut, "h", "0.1.0")
+	}()
+	time.Sleep(100 * time.Millisecond)
+	io.WriteString(pw, `{"cmd":"set_fields","fields":["memory","load_avg","gpu_procs"]}`+"\n")
+	time.Sleep(50 * time.Millisecond)
+	io.WriteString(pw, "/sample_now\n")
+	time.Sleep(100 * time.Millisecond)
+	pw.Close()
+	<-done
+	msgs := messages(t, out.String())
+	if len(msgs) != 4 {
+		t.Fatalf("output %s", out.String())
+	}
+	cpus := msgs[0]["cpus"].([]any)
+	if len(cpus) != 1 || cpus[0].(map[string]any)["name"] != "Fake CPU" {
+		t.Errorf("devices %v", msgs[0])
+	}
+	for _, k := range []string{"logical_cpus", "memory", "load_avg", "cpu_procs"} {
+		if _, ok := msgs[1][k]; !ok {
+			t.Errorf("first sample lacks %s: %v", k, msgs[1])
+		}
+	}
+	if msgs[2]["type"] != "ack" || strings.Join(toStrings(msgs[2]["fields"].([]any)), ",") != "gpu_procs,memory,load_avg" {
+		t.Errorf("ack %v", msgs[2])
+	}
+	last := msgs[3]
+	if _, ok := last["logical_cpus"]; ok {
+		t.Errorf("unselected logical_cpus present: %v", last)
+	}
+	if _, ok := last["cpu_procs"]; ok {
+		t.Errorf("unselected cpu_procs present: %v", last)
+	}
+	if la := last["load_avg"].([]any); len(la) != 3 || la[0] != 0.7 {
+		t.Errorf("load_avg %v", la)
+	}
+	if g := last["gpus"].([]any)[0].(map[string]any); g["gpu_procs"] == nil {
+		t.Errorf("gpu_procs missing: %v", g)
+	}
+	hc.mu.Lock()
+	w := hc.wants[len(hc.wants)-1]
+	hc.mu.Unlock()
+	if w.LogicalCPUs || w.CPUProcs || !w.Memory || !w.LoadAvg {
+		t.Errorf("last want %+v", w)
+	}
+}
+
+func toStrings(a []any) []string {
+	out := make([]string, len(a))
+	for i, v := range a {
+		out[i] = v.(string)
+	}
+	return out
 }
 
 func TestRunLoopCommands(t *testing.T) {

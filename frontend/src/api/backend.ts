@@ -2,7 +2,7 @@
 // Vite 設定 (vite.preview.config.ts) 把本檔案換成以假資料實作的版本.
 import { Browser, Clipboard, Events } from "@wailsio/runtime";
 import { AppService, HostService, RecordingService, SettingsService } from "../../bindings/perfmon/cmd/gui/backend";
-import type { Backend, BackendEvents } from "./types";
+import type { Backend, BackendEvents, FieldMax, Process } from "./types";
 
 // 以 any 轉接 bindings 的列舉與類別型別; 兩者的 JSON 結構與 api/types.ts 相同.
 const host = HostService as any;
@@ -13,6 +13,29 @@ const app = AppService as any;
 // 後端以 JSON 解析參數, 帶小數的數值無法解析為整數型別而使呼叫失敗. 縮放, 平移與點選
 // 曲線圖算出的時刻 (Unix 微秒) 與寬度可能帶小數, 送出前一律四捨五入.
 const int = Math.round;
+
+// fieldMax 取出一項最大值; 沒有出現處者視為整個記錄檔沒有數值, 回傳 null.
+function fieldMax(v: any): FieldMax | null {
+  if (!v || !(v.runs?.length > 0)) {
+    return null;
+  }
+  return v.total === undefined ? { value: v.value, runs: v.runs } : { value: v.value, runs: v.runs, total: v.total };
+}
+
+// process 為缺少的成員補上預設值.
+function process(x: any): Process {
+  return {
+    pid: x.pid ?? 0,
+    start_time: x.start_time ?? null,
+    user: x.user ?? "",
+    cmd: x.cmd ?? "",
+    cpu_util: x.cpu_util ?? null,
+    cpu_mem: x.cpu_mem ?? null,
+    gpus: x.gpus ?? [],
+    gpu_util: x.gpu_util ?? null,
+    gpu_mem: x.gpu_mem ?? null,
+  };
+}
 
 export const backend: Backend = {
   hosts: () => host.Hosts(),
@@ -28,7 +51,8 @@ export const backend: Backend = {
   confirmUpload: (id) => host.ConfirmUpload(id),
   liveAll: async () => (await host.LiveAll()) ?? [],
   live: (id) => host.Live(id),
-  query: (id, from, to, width, fields, stats) => host.Query(id, int(from), int(to), int(width), fields, stats),
+  query: (id, from, to, width, fields, logical, stats, readings) =>
+    host.Query(id, int(from), int(to), int(width), fields, logical, stats, readings),
   chooseKeyFile: (title) => host.ChooseKeyFile(title),
   sshConfigDefaults: (addr) => host.SSHConfigDefaults(addr),
 
@@ -38,39 +62,37 @@ export const backend: Backend = {
   },
   deleteRecordings: async (paths) => (await recording.Delete(paths)) ?? [],
   recordingInfo: (path) => recording.Info(path),
-  queryRecording: (path, from, to, width, fields) => recording.Query([path], int(from), int(to), int(width), fields),
+  queryRecording: (path, from, to, width, fields, logical, readings) =>
+    recording.Query([path], int(from), int(to), int(width), fields, logical, readings),
   processesAt: async (path, t) => {
     const p = await recording.ProcessesAt(path, int(t));
     if (!p) {
       return null;
     }
-    // 記錄內的程序以 omitempty 存放, 缺少的成員補上預設值.
-    const procs = ((p.procs ?? []) as any[]).map((x) => ({
-      gpu: x.gpu ?? 0,
-      pid: x.pid ?? 0,
-      user: x.user ?? "",
-      mem: x.mem ?? null,
-      util: x.util ?? null,
-      cmd: x.cmd ?? "",
-    }));
-    return { time: p.time, procs };
+    return { time: p.time, processes: ((p.processes ?? []) as any[]).map(process) };
   },
   maxima: async (path) => {
     const m = await recording.Maxima(path);
     const gpus = ((m?.gpus ?? []) as any[]).map((g) => {
-      const fields: Record<string, { value: number; runs: [number, number][] }> = {};
+      const fields: Record<string, FieldMax> = {};
       for (const [k, v] of Object.entries((g.fields ?? {}) as Record<string, any>)) {
-        if (v && v.runs?.length > 0) {
-          fields[k] = { value: v.value, runs: v.runs };
+        const x = fieldMax(v);
+        if (x) {
+          fields[k] = x;
         }
       }
       return { id: g.id, fields };
     });
-    return { gpus };
+    const cpus = ((m?.cpus ?? []) as any[]).map((c) => ({ id: c.id, util: fieldMax(c.util) }));
+    const mem = m?.memory;
+    const memory = mem ? { mem: fieldMax(mem.mem), swap: fieldMax(mem.swap), load: fieldMax(mem.load) } : null;
+    return { cpus, memory, gpus };
   },
   sampleAt: async (path, t) => {
     const s = await recording.SampleAt(path, int(t));
-    return s ? { time: s.time, gpus: s.gpus ?? [] } : null;
+    return s
+      ? { time: s.time, gpus: s.gpus ?? [], cpus: s.cpus ?? [], memory: s.memory ?? null, load_avg: s.load_avg ?? null }
+      : null;
   },
 
   getSettings: () => settings.Get(),
@@ -80,7 +102,9 @@ export const backend: Backend = {
   setSizeUnits: (v) => settings.SetSizeUnits(v),
   setMonitorSpan: (ms) => settings.SetMonitorSpan(ms),
   setCurves: (curves) => settings.SetCurves(curves),
-  setGPUCollapsed: (hostID, gpuID, collapsed) => settings.SetGPUCollapsed(hostID, gpuID, collapsed),
+  setChartsHidden: (hidden) => settings.SetChartsHidden(hidden),
+  setHiddenDevices: (hostID, hidden) => settings.SetHiddenDevices(hostID, hidden),
+  setLogicalCPUCurves: (hostID, ids) => settings.SetLogicalCPUCurves(hostID, ids),
   setProcessesCollapsed: (hostID, collapsed) => settings.SetProcessesCollapsed(hostID, collapsed),
   setMaximaCollapsed: (hostID, collapsed) => settings.SetMaximaCollapsed(hostID, collapsed),
   setProcessSort: (hostID, sort) => settings.SetProcessSort(hostID, sort),

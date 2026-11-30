@@ -2,10 +2,16 @@
 # 建置 perfmon 的遠端程式與本機 GUI "PerfMon", 傳入 --all 時另行打包安裝包.
 # 全部於 macOS 上建置, 可用 bash 或 zsh 執行.
 #
-# 用法: bash build.sh [-a|--all]
+# 用法: bash build.sh [-a|--all] [-d|--diag]
 #   不傳入選項時建置三個執行檔: 遠端程式 (linux/amd64), GUI (darwin/arm64) 與
 #   GUI (windows/amd64).
 #   -a, --all  另建置 macOS 的 .app 與 .pkg, 以及 Windows 的 .msi.
+#   -d, --diag 建置除錯版 GUI. 除錯版以 Go 建置標籤 diag 與 devtools 建置, 前端
+#              以 VITE_PERFMON_DIAG=1 建置, 執行時把原有日誌, 前端錯誤與使用者
+#              操作寫入日誌檔 diag.log. 日誌檔位於啟動時間命名的子目錄下, 根目錄
+#              在 macOS 為 ~/Library/Logs/PerfMon-diag/, 在 Windows 為
+#              %LocalAppData%\PerfMon\diag\. 兩個 GUI 執行檔的檔名在完整版本字串
+#              之後加上 -diag. 不得與 --all 並用, 以免做出含除錯記錄的安裝包.
 #
 # 建置順序為遠端程式, 前端與第三方授權清單, GUI 執行檔, 最後打包. GUI 以
 # go:embed 內嵌剛建好的遠端程式. 第三方授權清單每次建置皆重新產生, 寫入
@@ -18,6 +24,8 @@
 #   perfmon-<完整版本>-darwin-arm64.app    (--all)
 #   perfmon-<完整版本>-darwin-arm64.pkg    (--all)
 #   perfmon-<完整版本>-windows-amd64.msi   (--all)
+#   傳入 --diag 時, 兩個 GUI 執行檔改為 perfmon-<完整版本>-diag-darwin-arm64 與
+#   perfmon-<完整版本>-diag-windows-amd64.exe.
 #   perfmon                                指向本次 darwin 執行檔的符號連結
 # 建置前先將 bin/ 內的舊產出依版本段歸檔至 bin/archive/<版本>/.
 
@@ -59,14 +67,17 @@ ROOT_DIR=$(pwd)
 
 # usage 輸出用法說明.
 function usage {
-    echo "usage: build.sh [-a|--all]"
-    echo "  -a, --all  also build the .app, .pkg and .msi installers"
+    echo "usage: build.sh [-a|--all] [-d|--diag]"
+    echo "  -a, --all   also build the .app, .pkg and .msi installers"
+    echo "  -d, --diag  build the GUI with diagnostic logging (cannot be combined with --all)"
 }
 
 BUILD_ALL=0
+BUILD_DIAG=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         -a|--all) BUILD_ALL=1 ;;
+        -d|--diag) BUILD_DIAG=1 ;;
         *)
             echo "Error: unknown option: $1" >&2
             usage >&2
@@ -75,6 +86,22 @@ while [ "$#" -gt 0 ]; do
     esac
     shift
 done
+
+if [ "$BUILD_DIAG" = 1 ] && [ "$BUILD_ALL" = 1 ]; then
+    echo "Error: --diag cannot be combined with --all." >&2
+    usage >&2
+    exit 2
+fi
+
+# 除錯版的前端環境變數, Go 建置標籤與 GUI 檔名後綴; 一般建置三者皆維持原狀.
+DIAG_FRONTEND=""
+GUI_TAGS="production"
+DIAG_SUFFIX=""
+if [ "$BUILD_DIAG" = 1 ]; then
+    DIAG_FRONTEND=1
+    GUI_TAGS="production,devtools,diag"
+    DIAG_SUFFIX="-diag"
+fi
 
 OUT_DIR=bin
 APP_NAME="PerfMon"
@@ -117,8 +144,8 @@ BUILDDATE=$(date +%Y-%m-%dT%H:%M:%S%z | sed -E 's/([+-][0-9]{2})([0-9]{2})$/\1:\
 VERLD="-X perfmon/internal/version.GitCommitHash=${COMMIT} -X perfmon/internal/version.BuildDate=${BUILDDATE}"
 
 CLI_OUT="perfmon-${FULLVER}-linux-amd64.bin"
-MAC_OUT="perfmon-${FULLVER}-darwin-arm64"
-WIN_OUT="perfmon-${FULLVER}-windows-amd64.exe"
+MAC_OUT="perfmon-${FULLVER}${DIAG_SUFFIX}-darwin-arm64"
+WIN_OUT="perfmon-${FULLVER}${DIAG_SUFFIX}-windows-amd64.exe"
 APP_OUT="perfmon-${FULLVER}-darwin-arm64.app"
 PKG_OUT="perfmon-${FULLVER}-darwin-arm64.pkg"
 MSI_OUT="perfmon-${FULLVER}-windows-amd64.msi"
@@ -180,7 +207,7 @@ function archive_old_outputs {
 
 # build_frontend 以 Vite 建置前端, 並將實際打包進產出的 npm 套件寫入 $1.
 function build_frontend {
-    (cd frontend && PERFMON_NPM_PACKAGES="$1" npm run build)
+    (cd frontend && PERFMON_NPM_PACKAGES="$1" VITE_PERFMON_DIAG="$DIAG_FRONTEND" npm run build)
 }
 
 # build_app 組出 .app bundle. 圖示有兩份, CFBundleIconName 指向 assets/icon/Assets.car
@@ -307,7 +334,7 @@ echo "Building GUI (darwin/arm64)..."
 GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 \
     CGO_CFLAGS="-mmacosx-version-min=${MACOS_MIN}" \
     CGO_LDFLAGS="-mmacosx-version-min=${MACOS_MIN}" \
-    go build -trimpath -tags production \
+    go build -trimpath -tags "$GUI_TAGS" \
     -ldflags "-s -w -extldflags '-mmacosx-version-min=${MACOS_MIN}' ${VERLD}" \
     -o "$OUT_DIR/$MAC_OUT" ./cmd/gui
 # 以相對路徑建立指向本次 macOS 執行檔的符號連結, 供直接以 bin/perfmon 執行最新的
@@ -321,7 +348,7 @@ GOPROXY=off go -C scripts/syso run . -ico "$ROOT_DIR/assets/icon/perfmon.ico" \
     -out "$ROOT_DIR/cmd/gui/rsrc_windows_amd64.syso"
 
 echo "Building GUI (windows/amd64)..."
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -tags production \
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -tags "$GUI_TAGS" \
     -ldflags "-s -w -H windowsgui ${VERLD}" \
     -o "$OUT_DIR/$WIN_OUT" ./cmd/gui
 

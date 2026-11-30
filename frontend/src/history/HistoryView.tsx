@@ -19,6 +19,7 @@ import {
   type MaxSelection,
 } from "../state/app";
 import { useStore } from "../state/store";
+import { ChartsToggle } from "../monitor/controls";
 import { HistoryBlock } from "./HistoryBlock";
 
 // 捲動範圍長度的下限 (微秒), 避免所開啟的記錄檔只有一筆記錄時長度為零.
@@ -57,7 +58,7 @@ function baseName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
-// HistoryView 為歷史畫面: 頂端為工具列, 其下為開啟中記錄檔的 GPU 卡片與程序卡片.
+// HistoryView 為歷史畫面: 頂端為工具列, 其下為開啟中記錄檔的最大值卡片, 裝置區與程序卡片.
 // 時間捲動由曲線圖邊緣自動捲動與橫向滾動達成. 捲動範圍為該記錄檔的開始時刻到結束時刻.
 export function HistoryView() {
   const t = useT();
@@ -67,7 +68,7 @@ export function HistoryView() {
   const allState = useStore(historyStore, (h) => h.all);
   const minMS = useStore(choicesStore, (c) => c?.min_span_ms) ?? defaultMinMS;
   const curves = useStore(settingsStore, (s) => s?.curves) ?? defaultCurves;
-  const collapsed = useStore(settingsStore, (s) => s?.collapsed_gpus);
+  const compact = useStore(settingsStore, (s) => s?.charts_hidden ?? false);
   const collapsedProcs = useStore(settingsStore, (s) => s?.collapsed_procs);
   const collapsedMaxima = useStore(settingsStore, (s) => s?.collapsed_maxima);
   const pinned = useStore(historyStore, (h) => h.pinned);
@@ -360,6 +361,7 @@ export function HistoryView() {
             {t("history.showAll")}
           </button>
         )}
+        <ChartsToggle />
       </div>
       <div className="content">
         {loaded === null && <div className="empty-note">{t("history.loading")}</div>}
@@ -374,7 +376,7 @@ export function HistoryView() {
             from={left}
             to={to}
             curves={curves}
-            collapsedGPUs={collapsed?.[info.host]}
+            compact={compact}
             procsCollapsed={collapsedProcs?.includes(info.host) ?? false}
             maximaCollapsed={collapsedMaxima?.includes(info.host) ?? false}
             pinned={pinned}

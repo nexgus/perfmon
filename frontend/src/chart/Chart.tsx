@@ -22,6 +22,10 @@ export interface ChartSeries {
   max?: (number | null)[];
   // format 回傳第 i 點的實際數值與單位, 用於懸停讀數.
   format: (i: number) => string;
+  // onRemove 省略時圖例不可移除該曲線; 提供時圖例於名稱右側顯示 ✕ 按鍵, removeLabel 為其
+  // 滑鼠提示文字.
+  onRemove?: () => void;
+  removeLabel?: string;
 }
 
 export interface ChartGap {
@@ -116,12 +120,14 @@ export interface ChartEdge {
   rangeLabel: (from: number, to: number) => string;
 }
 
-// 時間軸的刻度數上限; 曲線圖較窄時減少, 使刻度文字不重疊, 至少保留兩端.
-const TICKS = 6;
-// TICK_TEXT 為一個 HH:MM:SS 刻度文字的寬度, TICK_GAP 為相鄰刻度文字之間的最小間距,
-// 單位皆為像素.
-const TICK_TEXT = 48;
+// TICK_CHAR 為刻度文字一個字元的寬度 (10px 等寬字型), TICK_GAP 為相鄰刻度文字之間的最小
+// 間距, 單位皆為像素.
+const TICK_CHAR = 6;
 const TICK_GAP = 16;
+// TICK_STEPS 為時間刻度可用的間隔, 單位為秒, 由小到大.
+const TICK_STEPS = [
+  1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800,
+];
 const EDGE_ZONE = 24;
 const EDGE_DWELL_MS = 300;
 // 按下後移動超過此距離 (像素) 才視為拖曳.
@@ -328,6 +334,13 @@ function draw(
     ctx.lineTo(width, y);
     ctx.stroke();
   }
+  for (const tick of timeTicks(from, to, width)) {
+    const x = Math.round(tick.x) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, height);
+    ctx.stroke();
+  }
   if (!data) {
     return;
   }
@@ -493,20 +506,52 @@ function nearestIndex(d: ChartData, series: ChartSeries[], t: number, maxDist: n
   return bestDist <= maxDist ? best : -1;
 }
 
-// ticks 回傳時間軸的刻度文字, 依繪圖區寬度 width 決定刻度數, 兩端分別為 from 與 to.
-function ticks(from: number, to: number, width: number): string[] {
+interface TimeTick {
+  // t 為刻度的時刻 (Unix 微秒), x 為其於繪圖區的水平位置 (像素).
+  t: number;
+  x: number;
+  label: string;
+}
+
+function formatDay(us: number): string {
+  const d = new Date(us / 1000);
+  return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// timeTicks 回傳時間軸的刻度. 刻度落在依本機時間對齊的整齊時刻, 間隔取 TICK_STEPS 中使刻度
+// 文字不互相重疊的最小者; 刻度隨顯示範圍移動, 同一刻度永遠代表同一時刻.
+function timeTicks(from: number, to: number, width: number): TimeTick[] {
   const span = to - from;
-  const fmt = span >= 3 * 3600e6 ? formatClockShort : formatClock;
-  const n = Math.min(TICKS, Math.max(2, Math.floor((width + TICK_GAP) / (TICK_TEXT + TICK_GAP))));
-  const out: string[] = [];
-  for (let i = 0; i < n; i++) {
-    out.push(fmt(from + (span * i) / (n - 1)));
+  if (span <= 0 || width <= 0) {
+    return [];
+  }
+  const step = TICK_STEPS.find((s) => {
+    const chars = s >= 60 ? 5 : 8;
+    return ((s * 1e6) / span) * width >= chars * TICK_CHAR + TICK_GAP;
+  });
+  if (step === undefined) {
+    return [];
+  }
+  const fmt = step >= 86400 ? formatDay : step >= 60 ? formatClockShort : formatClock;
+  const stepMs = step * 1000;
+  const out: TimeTick[] = [];
+  // 對齊以本機時間計算: 先加上時區偏移, 取整後再減回.
+  const offsetOf = (ms: number) => -new Date(ms).getTimezoneOffset() * 60000;
+  const fromMs = from / 1000;
+  let local = Math.ceil((fromMs + offsetOf(fromMs)) / stepMs) * stepMs;
+  for (let guard = 0; guard < 1000; guard++, local += stepMs) {
+    const ms = local - offsetOf(local);
+    const t = ms * 1000;
+    if (t > to) {
+      break;
+    }
+    out.push({ t, x: ((t - from) / span) * width, label: fmt(t) });
   }
   return out;
 }
 
-// ChartLegend 為曲線圖的圖例, 含各曲線的名稱與滿刻度說明. 圖例由呼叫端放置, 例如
-// GPU 卡片的標題列.
+// ChartLegend 為曲線圖的圖例, 含各曲線的名稱與滿刻度說明, 可移除的曲線另有 ✕ 按鍵. 圖例
+// 由呼叫端放置於繪圖區上方.
 export const ChartLegend = memo(function ChartLegend({ series, extra }: { series: ChartSeries[]; extra?: ChartLegendExtra | null }) {
   return (
     <div className="chart-legend">
@@ -515,6 +560,17 @@ export const ChartLegend = memo(function ChartLegend({ series, extra }: { series
           <span className="chart-legend-swatch" style={{ background: `var(${s.color})` }} />
           {s.label}
           {s.scaleLabel && <span className="chart-legend-scale"> {s.scaleLabel}</span>}
+          {s.onRemove && (
+            <button
+              type="button"
+              className="chart-legend-remove"
+              aria-label={s.removeLabel}
+              title={s.removeLabel}
+              onClick={s.onRemove}
+            >
+              ✕
+            </button>
+          )}
         </span>
       ))}
       {extra && (
@@ -798,6 +854,10 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
     };
   }, [hasEdge, hasZoom]);
 
+  // sizeRef 為最後一次交給 setSize 的值. 量得的大小與它比較, 而不在更新函數內與佇列中的
+  // 狀態比較: 佇列中可能留有尚未處理的更新, 更新函數收到的舊狀態因而可能不是畫面上的值,
+  // 比較結果永遠不同, 每次量測都產生新的狀態而無限重繪.
+  const sizeRef = useRef(size);
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box) {
@@ -806,7 +866,11 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
     const measure = () => {
       const w = Math.floor(box.clientWidth);
       const h = Math.floor(box.clientHeight);
-      setSize((old) => (old.width === w && old.height === h ? old : { width: w, height: h }));
+      const old = sizeRef.current;
+      if (old.width !== w || old.height !== h) {
+        sizeRef.current = { width: w, height: h };
+        setSize(sizeRef.current);
+      }
     };
     const ro = new ResizeObserver(measure);
     ro.observe(box);
@@ -1125,9 +1189,13 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
         )}
       </div>
       <div className="chart-xaxis">
-        {ticks(from, to, width).map((s, i) => (
-          <span key={i}>{s}</span>
-        ))}
+        {timeTicks(from, to, width)
+          .filter((tick) => tick.x - (tick.label.length * TICK_CHAR) / 2 >= 0 && tick.x + (tick.label.length * TICK_CHAR) / 2 <= width)
+          .map((tick) => (
+            <span key={tick.t} style={{ left: tick.x }}>
+              {tick.label}
+            </span>
+          ))}
       </div>
     </div>
   );

@@ -1,15 +1,16 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import type { Device, LiveProcess, ProcColumn, ProcFilter, ProcSort } from "../api/types";
+import type { Device, Process, ProcColumn, ProcFilter, ProcSort } from "../api/types";
+import { FloatTip } from "../components/FloatTip";
 import { ChevronDown, ChevronRight, CloseIcon, FilterIcon, SortIcon } from "../components/Icons";
 import { ProcessFilterDialog } from "../dialogs/ProcessFilterDialog";
-import { bytesUnit } from "../format";
+import { bytesUnit, memGiga, memGigaKey } from "../format";
 import { useT, type MessageKey } from "../i18n";
 import {
   defaultProcSort,
   pinsStore,
   procFilterEmpty,
-  refreshPinnedUsers,
+  refreshPinned,
   samePinned,
   setPinned,
   setProcessFilter,
@@ -20,15 +21,37 @@ import {
 } from "../state/app";
 import { useStore } from "../state/store";
 
-// columns 為表格的欄位, 依顯示順序排列. num 為數值欄, 靠右對齊.
-const columns: { id: ProcColumn; label: MessageKey; num?: boolean; className?: string }[] = [
-  { id: "gpu", label: "proc.gpu" },
+// Column 為表格中可排序的欄位, 依顯示順序排列. num 為數值欄, 靠右對齊; group 為所屬的組;
+// grpStart 為 GPU 組的第一欄, 其左側為兩組之間的分隔線.
+interface Column {
+  id: ProcColumn;
+  label: MessageKey;
+  num?: boolean;
+  group?: "cpu" | "gpu";
+  className?: string;
+}
+
+const columns: Column[] = [
   { id: "pid", label: "proc.pid", num: true },
   { id: "user", label: "proc.user" },
-  { id: "util", label: "proc.util", num: true },
-  { id: "mem", label: "proc.mem", num: true },
+  { id: "cpu_util", label: "proc.util", num: true, group: "cpu" },
+  { id: "cpu_mem", label: "proc.mem", num: true, group: "cpu" },
+  { id: "gpu_device", label: "proc.device", group: "gpu", className: "grp-start" },
+  { id: "gpu_util", label: "proc.util", num: true, group: "gpu" },
+  { id: "gpu_mem", label: "proc.mem", num: true, group: "gpu" },
   { id: "command", label: "proc.cmd", className: "col-cmd" },
 ];
+
+// usageColumns 為置頂而不在所示程序中的列合併為一格的欄位, 即 CPU 組的 UTIL 至 GPU 組的 MEM.
+const usageColumns: ProcColumn[] = ["cpu_util", "cpu_mem", "gpu_device", "gpu_util", "gpu_mem"];
+
+// Row 為表格的一列. pinned 為置頂的列; missing 為置頂而不在傳入的程序清單中的列, 其使用者,
+// 指令與所使用的 GPU 為置頂期間最後一次取得的內容, 沒有用量.
+interface Row extends Process {
+  key: string;
+  pinned: boolean;
+  missing: boolean;
+}
 
 function compareText(a: string, b: string): number {
   const x = a.toLowerCase();
@@ -36,50 +59,82 @@ function compareText(a: string, b: string): number {
   return x < y ? -1 : x > y ? 1 : 0;
 }
 
-// sortProcs 回傳依 sort 排序後的新陣列. 數值相同時依序以 GPU 編號, PID 遞增決定
-// 先後; GPU UTIL 沒有數值或 GPU MEM 為 N/A 的程序不論方向一律排在最後. USER 與 COMMAND 不分大小寫.
-function sortProcs<T extends LiveProcess>(procs: T[], sort: ProcSort): T[] {
+// nullsLast 比較兩個可能沒有數值的值: 沒有數值者不論方向排在最後, 其餘依 dir 的方向.
+function nullsLast(x: number | null, y: number | null, dir: number): number {
+  if (x === null || y === null) {
+    return x === y ? 0 : x === null ? 1 : -1;
+  }
+  return dir * (x - y);
+}
+
+// gpuRank 回傳依 GPU 組的欄位排序時的分組: 未使用 GPU 的程序不論方向排在最後.
+const gpuRank = (p: Process) => (p.gpus.length === 0 ? 1 : 0);
+
+// sortProcs 回傳依 sort 排序後的新陣列. 數值相同時依 PID 遞增, PID 亦相同時依啟動時刻遞增.
+// 沒有使用率與記憶體為 N/A 的程序於各自的排序欄位不論方向排在最後; 依 GPU 組的欄位排序時,
+// 未使用 GPU 的程序不論方向亦排在最後. DEVICE 欄依程序所使用的最小 GPU 編號排序. USER 與
+// COMMAND 不分大小寫.
+function sortProcs<T extends Process>(procs: T[], sort: ProcSort): T[] {
   const dir = sort.order === "desc" ? -1 : 1;
-  const primary = (a: LiveProcess, b: LiveProcess): number => {
+  const primary = (a: Process, b: Process): number => {
     switch (sort.column) {
-      case "gpu":
-        return dir * (a.gpu - b.gpu);
       case "pid":
         return dir * (a.pid - b.pid);
       case "user":
         return dir * compareText(a.user, b.user);
       case "command":
         return dir * compareText(a.cmd, b.cmd);
-      case "util": {
-        const x = a.util ?? null;
-        const y = b.util ?? null;
-        if (x === null || y === null) {
-          return x === y ? 0 : x === null ? 1 : -1;
-        }
-        return dir * (x - y);
-      }
-      case "mem":
-        if (a.mem === null || b.mem === null) {
-          return a.mem === b.mem ? 0 : a.mem === null ? 1 : -1;
-        }
-        return dir * (a.mem - b.mem);
+      case "cpu_util":
+        return nullsLast(a.cpu_util, b.cpu_util, dir);
+      case "cpu_mem":
+        return nullsLast(a.cpu_mem, b.cpu_mem, dir);
+      case "gpu_device":
+        return gpuRank(a) - gpuRank(b) || dir * ((a.gpus[0]?.gpu ?? 0) - (b.gpus[0]?.gpu ?? 0));
+      case "gpu_util":
+        return gpuRank(a) - gpuRank(b) || nullsLast(a.gpu_util, b.gpu_util, dir);
+      case "gpu_mem":
+        return gpuRank(a) - gpuRank(b) || nullsLast(a.gpu_mem, b.gpu_mem, dir);
     }
+    return 0;
   };
-  return [...procs].sort((a, b) => primary(a, b) || a.gpu - b.gpu || a.pid - b.pid);
+  const start = (p: Process) => p.start_time ?? Number.MAX_SAFE_INTEGER;
+  return [...procs].sort((a, b) => primary(a, b) || a.pid - b.pid || start(a) - start(b));
+}
+
+// GpuCondition 為實際套用的 GPU 條件: gpus 為勾選而屬於目前 GPU 的編號, noGPU 為 "No GPU"
+// 是否勾選.
+interface GpuCondition {
+  gpus: number[];
+  noGPU: boolean;
+}
+
+// gpuCondition 回傳實際套用的 GPU 條件. 主機沒有 GPU 時不套用; 已儲存的編號中不屬於目前
+// GPU 者捨棄, 捨棄後沒有任何勾選的項目時視為沒有 GPU 條件.
+function gpuCondition(f: ProcFilter | undefined, gpus: Device[]): GpuCondition | null {
+  if (!f || gpus.length === 0) {
+    return null;
+  }
+  const ids = new Set(gpus.map((g) => g.id));
+  const kept = [...new Set(f.gpus ?? [])].filter((id) => ids.has(id)).sort((a, b) => a - b);
+  if (kept.length === 0 && !f.no_gpu) {
+    return null;
+  }
+  return { gpus: kept, noGPU: f.no_gpu };
 }
 
 // filterProcs 回傳符合全部條件的程序. 未設定的條件不參與過濾; 文字條件為部分相符,
-// 不分大小寫.
-function filterProcs<T extends LiveProcess>(procs: T[], f: ProcFilter | undefined): T[] {
+// 不分大小寫. 程序使用的 GPU 中任一張被勾選, 或未使用 GPU 而 "No GPU" 被勾選, 即符合
+// GPU 條件.
+function filterProcs<T extends Process>(procs: T[], f: ProcFilter | undefined, cond: GpuCondition | null): T[] {
   if (procFilterEmpty(f) || !f) {
     return procs;
   }
-  const gpus = f.gpus && f.gpus.length > 0 ? new Set(f.gpus) : null;
+  const gpus = cond ? new Set(cond.gpus) : null;
   const user = f.user.toLowerCase();
   const command = f.command.toLowerCase();
   return procs.filter(
     (p) =>
-      (!gpus || gpus.has(p.gpu)) &&
+      (!cond || (p.gpus.length === 0 ? cond.noGPU : p.gpus.some((g) => gpus?.has(g.gpu)))) &&
       (user === "" || p.user.toLowerCase().includes(user)) &&
       (command === "" || p.cmd.toLowerCase().includes(command)),
   );
@@ -107,36 +162,40 @@ function FilterChip({ name, value, onRemove }: { name: string; value: string; on
   );
 }
 
-// Row 為表格的一列. pinned 為置頂的列; missing 為置頂而不在傳入的程序清單中的列, 其使用者與
-// 指令為置頂期間最後一次取得的內容, 沒有用量.
-interface Row extends LiveProcess {
-  key: string;
-  pinned: boolean;
-  missing: boolean;
-}
-
 const noPins: PinnedProc[] = [];
 
 // 方框的切換由所在的列處理 (含鍵盤操作時由方框送出的點擊事件), 方框本身不處理變更.
 const noop = () => {};
 
-function rowKey(p: { gpu: number; pid: number; cmd: string }): string {
-  return `${p.gpu}\u0000${p.pid}\u0000${p.cmd}`;
+function rowKey(p: { pid: number; start_time: number | null }): string {
+  return `${p.pid}:${p.start_time ?? "-"}`;
 }
 
 // buildRows 回傳過濾與排序後的列. 置頂的列在前, 未置頂的列在後, 兩者各自依 sort 排列;
-// 依 GPU UTIL 或 GPU MEM 排序時, 不在清單中的置頂列不論方向皆排在置頂的列的最後.
-function buildRows(procs: LiveProcess[], pins: PinnedProc[], filter: ProcFilter | undefined, sort: ProcSort): Row[] {
+// 依合併為一格的欄位排序時, 不在清單中的置頂列不論方向皆排在置頂的列的最後.
+function buildRows(procs: Process[], pins: PinnedProc[], filter: ProcFilter | undefined, cond: GpuCondition | null, sort: ProcSort): Row[] {
   const rows: Row[] = procs.map((p) => ({ ...p, key: rowKey(p), pinned: pins.some((x) => samePinned(x, p)), missing: false }));
   for (const x of pins) {
     if (!procs.some((p) => samePinned(x, p))) {
-      rows.push({ gpu: x.gpu, pid: x.pid, user: x.user, cmd: x.cmd, mem: null, util: null, key: rowKey(x), pinned: true, missing: true });
+      rows.push({
+        pid: x.pid,
+        start_time: x.start_time,
+        user: x.user,
+        cmd: x.cmd,
+        cpu_util: null,
+        cpu_mem: null,
+        gpus: x.gpus.map((gpu) => ({ gpu, util: null, mem: null })),
+        gpu_util: null,
+        gpu_mem: null,
+        key: rowKey(x),
+        pinned: true,
+        missing: true,
+      });
     }
   }
-  const shown = filterProcs(rows, filter);
+  const shown = filterProcs(rows, filter, cond);
   const pinned = shown.filter((r) => r.pinned);
-  const usage = sort.column === "util" || sort.column === "mem";
-  const top = usage
+  const top = usageColumns.includes(sort.column)
     ? [...sortProcs(pinned.filter((r) => !r.missing), sort), ...sortProcs(pinned.filter((r) => r.missing), sort)]
     : sortProcs(pinned, sort);
   return [...top, ...sortProcs(shown.filter((r) => !r.pinned), sort)];
@@ -238,14 +297,16 @@ const dragSlop = 4;
 const wheelLine = 16;
 
 // ProcessTable 為一台主機的程序卡片. hostID 為排序方式, 過濾條件與置頂所屬主機的識別字串,
-// gpus 為過濾視窗列出的 GPU. title 由呼叫端提供, 例如重新連線中時附上最後收到的
+// gpus 為該主機的 GPU, 供過濾視窗列出. title 由呼叫端提供, 例如重新連線中時附上最後收到的
 // 時刻. emptyText 為沒有程序時的說明, missingText 為置頂的程序不在 procs 中時的說明,
-// 兩者省略時皆用監看畫面的說明. 點選標題切換收合,
-// 收合後只留標題列, 標題列的過濾條件標籤與 "Filter" 按鍵照常可用. 按下欄位名稱
-// 依該欄排序, 再按一次反轉方向. 點擊列上任何位置 (含第一欄的方框) 切換該列的置頂, 置頂的列排在最前; 置頂的
-// 程序不在 procs 中時, 該列仍以記下的內容顯示 missingText. 表格內容區隨卡片伸縮,
-// 最小為 5.5 列高, 列數超出時於卡片內上下捲動. 指令超出欄寬時只有指令欄左右捲動,
-// 各列共用同一個捲動位置, 捲軸位於指令欄的正下方. 監看畫面與歷史畫面共用.
+// 兩者省略時皆用監看畫面的說明. 點選標題切換收合, 收合後只留標題列, 標題列的過濾條件標籤
+// 與 "Filter" 按鍵照常可用. 表頭分兩層, 上層為 CPU 與 GPU 兩組的組名, 兩組之間以直線分隔.
+// 按下欄位名稱依該欄排序, 再按一次反轉方向. 點擊列上任何位置 (含第一欄的方框) 切換該列的
+// 置頂, 置頂的列排在最前; 置頂的程序不在 procs 中時, 該列仍以記下的內容顯示 missingText.
+// 使用兩張以上 GPU 的程序, DEVICE 欄為 "N GPUs" 標籤, 滑鼠停留時以自行繪製的提示框列出
+// 各 GPU 的用量. 表格內容區隨卡片伸縮, 最小為 5.5 列高, 列數超出時於卡片內上下捲動. 指令
+// 超出欄寬時只有指令欄左右捲動, 各列共用同一個捲動位置, 捲軸位於指令欄的正下方. 監看畫面
+// 與歷史畫面共用.
 export const ProcessTable = memo(function ProcessTable({
   hostID,
   gpus,
@@ -259,7 +320,7 @@ export const ProcessTable = memo(function ProcessTable({
   hostID: string;
   gpus: Device[];
   title: string;
-  procs: LiveProcess[];
+  procs: Process[];
   emptyText?: string;
   missingText?: string;
   collapsed: boolean;
@@ -271,9 +332,10 @@ export const ProcessTable = memo(function ProcessTable({
   const pins = useStore(pinsStore, (s) => s[hostID]) ?? noPins;
   const units = useSizeUnits();
   const [filtering, setFiltering] = useState(false);
-  const shown = useMemo(() => buildRows(procs, pins, filter, sort), [procs, pins, filter, sort]);
+  const cond = useMemo(() => gpuCondition(filter, gpus), [filter, gpus]);
+  const shown = useMemo(() => buildRows(procs, pins, filter, cond, sort), [procs, pins, filter, cond, sort]);
 
-  useEffect(() => refreshPinnedUsers(hostID, procs), [hostID, procs, pins]);
+  useEffect(() => refreshPinned(hostID, procs), [hostID, procs, pins]);
 
   // 按下滑鼠時的位置; 放開時位移超過 dragSlop 像素視為拖曳反白文字, 不切換置頂.
   const downRef = useRef<{ x: number; y: number } | null>(null);
@@ -283,8 +345,31 @@ export const ProcessTable = memo(function ProcessTable({
     if (down && e.detail > 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) > dragSlop) {
       return;
     }
-    setPinned(hostID, p, !p.pinned);
+    setPinned(hostID, { pid: p.pid, start_time: p.start_time, user: p.user, cmd: p.cmd, gpus: p.gpus.map((g) => g.gpu) }, !p.pinned);
   };
+
+  // "N GPUs" 標籤的提示框. pointerRef 為游標於視窗內的位置, 游標不在表格上時為 null; tip 為
+  // 游標下的標籤所屬的列與提示框的位置. 滑鼠移動, 捲動與每次繪製後皆依游標位置重新判斷其下
+  // 的標籤, 使列因排序移動或內容隨取樣更新時, 提示框永遠描述游標下的列. 判斷結果與目前的
+  // 提示框相同時不更新狀態, 滑鼠移動不使表格重新繪製.
+  // tipRef 為最後一次交給 setTip 的值. 判斷結果與它比較, 而不在更新函數內與佇列中的狀態
+  // 比較: 佇列中可能留有尚未處理的更新, 更新函數收到的舊狀態因而可能不是畫面上的值, 比較
+  // 結果永遠不同, 每次繪製後都產生新的狀態而無限重繪.
+  const pointerRef = useRef<{ x: number; y: number } | null>(null);
+  const [tip, setTip] = useState<{ key: string; x: number; y: number } | null>(null);
+  const tipRef = useRef(tip);
+  const hitTest = useCallback(() => {
+    const p = pointerRef.current;
+    const el = p ? document.elementFromPoint(p.x, p.y) : null;
+    const key = el?.closest<HTMLElement>("[data-ngpus]")?.dataset.ngpus ?? null;
+    const old = tipRef.current;
+    const next = key === null || !p ? null : old && old.key === key && old.x === p.x && old.y === p.y ? old : { key, x: p.x, y: p.y };
+    if (next !== old) {
+      tipRef.current = next;
+      setTip(next);
+    }
+  }, []);
+  useLayoutEffect(hitTest);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const cmdHeadRef = useRef<HTMLTableCellElement>(null);
@@ -294,7 +379,9 @@ export const ProcessTable = memo(function ProcessTable({
   const [scrollX, setScrollX] = useState(0);
   const [fontEpoch, setFontEpoch] = useState(0);
 
-  // measure 讀取指令欄的位置, 寬度與字型; 沒有指令欄 (卡片收合) 時不變.
+  // measure 讀取指令欄的位置, 寬度與字型; 沒有指令欄 (卡片收合) 時不變. 量得的值與 geoRef
+  // (最後一次交給 setGeo 的值) 相同時不更新狀態, 理由同 tipRef.
+  const geoRef = useRef(geo);
   const measure = useCallback(() => {
     const scroll = scrollRef.current;
     const th = cmdHeadRef.current;
@@ -307,16 +394,18 @@ export const ProcessTable = memo(function ProcessTable({
     const td = scroll.querySelector("td.cmd");
     const cs = td ? getComputedStyle(td) : null;
     const font = cs ? `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}` : "";
-    setGeo((g) => {
-      // 沒有任何列時讀不到指令欄的字型, 沿用先前讀到的字型.
-      const next: Geo = {
-        left: hr.left - sr.left,
-        width: hr.width,
-        inner: Math.max(0, Math.floor(hr.width - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight)) - 1),
-        font: font || (g?.font ?? ""),
-      };
-      return sameGeo(g, next) ? g : next;
-    });
+    const old = geoRef.current;
+    // 沒有任何列時讀不到指令欄的字型, 沿用先前讀到的字型.
+    const next: Geo = {
+      left: hr.left - sr.left,
+      width: hr.width,
+      inner: Math.max(0, Math.floor(hr.width - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight)) - 1),
+      font: font || (old?.font ?? ""),
+    };
+    if (!sameGeo(old, next)) {
+      geoRef.current = next;
+      setGeo(next);
+    }
   }, []);
 
   useLayoutEffect(measure);
@@ -408,10 +497,11 @@ export const ProcessTable = memo(function ProcessTable({
     return () => scroll.removeEventListener("wheel", onWheel);
   }, [collapsed]);
 
-  const active = !procFilterEmpty(filter);
+  const active = cond !== null || !!filter?.user || !!filter?.command;
   const chips: { key: string; name: string; value: string; clear: Partial<ProcFilter> }[] = [];
-  if (filter && filter.gpus && filter.gpus.length > 0) {
-    chips.push({ key: "gpu", name: t("proc.gpu"), value: filter.gpus.join(", "), clear: { gpus: [] } });
+  if (cond) {
+    const value = [...cond.gpus.map(String), ...(cond.noGPU ? [t("filter.noGpuItem")] : [])].join(", ");
+    chips.push({ key: "gpu", name: t("proc.gpu"), value, clear: { gpus: [], no_gpu: false } });
   }
   if (filter?.user) {
     chips.push({ key: "user", name: t("proc.user"), value: filter.user, clear: { user: "" } });
@@ -475,13 +565,50 @@ export const ProcessTable = memo(function ProcessTable({
     );
   }
   const cols = columns.length + 1;
+  const usage = (n: number | null, mem: boolean) => {
+    if (n === null) {
+      return mem ? t("value.na") : "-";
+    }
+    if (!mem) {
+      return `${n}%`;
+    }
+    const b = bytesUnit(n, units);
+    return t(b.key, { value: b.value });
+  };
+  const tipRow = tip ? shown.find((r) => r.key === tip.key && r.gpus.length > 1) : undefined;
+  const pct = (v: number | null) => (v === null ? "-" : t("unit.percent", { value: v }));
+  const gib = (v: number | null) => (v === null ? t("value.na") : t(memGigaKey(units), { value: memGiga(v, units) }));
   return (
     <section className="card procs">
       {head}
-      <div className="procs-scroll" ref={scrollRef}>
+      <div
+        className="procs-scroll"
+        ref={scrollRef}
+        onMouseMove={(e) => {
+          pointerRef.current = { x: e.clientX, y: e.clientY };
+          hitTest();
+        }}
+        onMouseLeave={() => {
+          pointerRef.current = null;
+          hitTest();
+        }}
+        onScroll={hitTest}
+      >
         <table className="procs-table">
           <thead>
-            <tr>
+            <tr className="grp-row">
+              <th className="col-pin" aria-hidden="true" />
+              <th aria-hidden="true" />
+              <th aria-hidden="true" />
+              <th scope="colgroup" colSpan={2} className="grp-name">
+                {t("proc.groupCpu")}
+              </th>
+              <th scope="colgroup" colSpan={3} className="grp-name grp-start">
+                {t("proc.groupGpu")}
+              </th>
+              <th aria-hidden="true" />
+            </tr>
+            <tr className="col-row">
               <th scope="col" className="col-pin">
                 {t("proc.pin")}
               </th>
@@ -499,6 +626,7 @@ export const ProcessTable = memo(function ProcessTable({
                     <button
                       type="button"
                       className={`sort-btn${on ? " on" : ""}`}
+                      aria-label={c.group ? `${t(c.group === "cpu" ? "proc.groupCpu" : "proc.groupGpu")} ${t(c.label)}` : undefined}
                       onClick={() =>
                         void setProcessSort(hostID, {
                           column: c.id,
@@ -525,8 +653,10 @@ export const ProcessTable = memo(function ProcessTable({
               </tr>
             )}
             {shown.map((p, i) => {
-              const mem = p.mem === null ? null : bytesUnit(p.mem, units);
               const cls = ["row", p.pinned ? "pinned" : "", p.missing ? "missing" : ""].filter(Boolean).join(" ");
+              // 只出現於 GPU 程序列表的程序沒有 CPU 組的資料, 兩欄皆顯示 "-".
+              const gpuOnly = p.start_time === null;
+              const noGPU = p.gpus.length === 0;
               return (
                 <tr
                   key={p.key}
@@ -545,9 +675,6 @@ export const ProcessTable = memo(function ProcessTable({
                       onChange={noop}
                     />
                   </td>
-                  <td>
-                    <span className="gpu-badge">{t("monitor.gpu", { id: p.gpu })}</span>
-                  </td>
                   <td className="num">{p.pid}</td>
                   <td>
                     <span className="user" title={p.user}>
@@ -555,15 +682,27 @@ export const ProcessTable = memo(function ProcessTable({
                     </span>
                   </td>
                   {p.missing ? (
-                    <td colSpan={2} className="not-running">
+                    <td colSpan={usageColumns.length} className="not-running">
                       {missingText ?? t("monitor.processExited")}
                     </td>
                   ) : (
                     <>
-                      <td className={`num${p.util == null ? " na" : ""}`}>{p.util == null ? "-" : `${p.util}%`}</td>
-                      <td className={`num${mem ? "" : " na"}`}>
-                        {mem ? t(mem.key, { value: mem.value }) : t("value.na")}
+                      <td className={`num${gpuOnly || p.cpu_util === null ? " na" : ""}`}>
+                        {gpuOnly ? "-" : usage(p.cpu_util, false)}
                       </td>
+                      <td className={`num${gpuOnly || p.cpu_mem === null ? " na" : ""}`}>
+                        {gpuOnly ? "-" : usage(p.cpu_mem, true)}
+                      </td>
+                      <td className="grp-start">
+                        {p.gpus.length === 1 && <span className="gpu-badge">{t("monitor.gpu", { id: p.gpus[0].gpu })}</span>}
+                        {p.gpus.length > 1 && (
+                          <span className="ngpus" data-ngpus={p.key}>
+                            {t("proc.nGpus", { count: p.gpus.length })}
+                          </span>
+                        )}
+                      </td>
+                      <td className={`num${!noGPU && p.gpu_util === null ? " na" : ""}`}>{noGPU ? "" : usage(p.gpu_util, false)}</td>
+                      <td className={`num${!noGPU && p.gpu_mem === null ? " na" : ""}`}>{noGPU ? "" : usage(p.gpu_mem, true)}</td>
                     </>
                   )}
                   <td className="cmd" title={p.cmd}>
@@ -575,6 +714,19 @@ export const ProcessTable = memo(function ProcessTable({
           </tbody>
         </table>
       </div>
+      {tipRow && tip && (
+        <FloatTip x={tip.x} y={tip.y}>
+          <div className="ngpus-tip">
+            {tipRow.gpus.map((g) => (
+              <span key={g.gpu} className="ngpus-tip-row">
+                <span>{t("monitor.gpu", { id: g.gpu })}</span>
+                <span className="num">{pct(g.util)}</span>
+                <span className="num">{gib(g.mem)}</span>
+              </span>
+            ))}
+          </div>
+        </FloatTip>
+      )}
       <div
         className="procs-hbar"
         ref={barRef}

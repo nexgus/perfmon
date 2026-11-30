@@ -18,6 +18,7 @@ type File struct {
 	hdr     Header
 	ids     []int
 	n       int
+	topo    Topology
 	// base 為記錄區的起點.
 	base int64
 }
@@ -69,8 +70,9 @@ func openFile(f *os.File) (*File, error) {
 	if len(ids) != n {
 		return nil, fmt.Errorf("recording: GPU count %d does not match devices message (%d)", n, len(ids))
 	}
-	if n == 0 {
-		return nil, ErrNoGPU
+	topo, err := ParseTopology(hj.Devices)
+	if err != nil {
+		return nil, err
 	}
 	return &File{
 		f:       f,
@@ -78,6 +80,7 @@ func openFile(f *os.File) (*File, error) {
 		hdr:     Header{Host: hj.Host, TWall0: hj.TWall0, TS0: hj.TS0, Devices: hj.Devices},
 		ids:     ids,
 		n:       n,
+		topo:    topo,
 		base:    fixedSize + m,
 	}, nil
 }
@@ -96,6 +99,9 @@ func (rf *File) NumGPUs() int { return rf.n }
 
 // GPUIDs 回傳 devices.gpus 各元素的 id.
 func (rf *File) GPUIDs() []int { return append([]int(nil), rf.ids...) }
+
+// Topology 回傳說明區 devices 訊息中 CPU 與記憶體的組成. 呼叫端不得修改其內容.
+func (rf *File) Topology() Topology { return rf.topo }
 
 // areaSize 回傳目前記錄區的長度.
 func (rf *File) areaSize() (int64, error) {
@@ -318,14 +324,16 @@ func (rf *File) eachBackward(t int64, withProcs bool, fn func(rec *Record, loc r
 	}
 }
 
-// ProcessList 為某次取樣的 GPU 程序列表. Procs 為 JSON 陣列, 每個元素為 sample 訊息 procs 陣列的
-// 一個元素, 另加成員 gpu (該程序所在 GPU 的 id).
+// ProcessList 為某次取樣的程序列表. Procs 為 GPU 程序列表的 JSON 陣列, 每個元素為 sample 訊息
+// gpu_procs 陣列的一個元素, 另加成員 gpu (該程序所在 GPU 的 id). CPUProcs 為 CPU 程序列表, 依程序
+// 編號與啟動時刻排序, 各元素的 Ended 為假, Cleared 為空.
 type ProcessList struct {
-	Time  int64
-	Procs json.RawMessage
+	Time     int64
+	Procs    json.RawMessage
+	CPUProcs []CPUProc
 }
 
-// ProcessesAt 回傳時刻不晚於 t 的最近一次取樣的 GPU 程序列表 cur, 與其前一次取樣的列表 prev,
+// ProcessesAt 回傳時刻不晚於 t 的最近一次取樣的程序列表 cur, 與其前一次取樣的列表 prev,
 // 供換算使用率. 沒有這樣的取樣或該次取樣的列表無法還原時 cur 為 nil. 沒有前一次取樣, 兩者
 // 之間有斷線記錄, 或前一次取樣的列表無法還原時 prev 為 nil.
 //
@@ -361,11 +369,11 @@ func (rf *File) ProcessesAt(t int64) (cur, prev *ProcessList, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if lists[0] != nil {
-		cur = &ProcessList{Time: s.Time, Procs: lists[0]}
+	if lists[0].ok {
+		cur = &ProcessList{Time: s.Time, Procs: lists[0].gpu, CPUProcs: lists[0].cpu}
 	}
-	if p != nil && lists[1] != nil {
-		prev = &ProcessList{Time: p.Time, Procs: lists[1]}
+	if p != nil && lists[1].ok {
+		prev = &ProcessList{Time: p.Time, Procs: lists[1].gpu, CPUProcs: lists[1].cpu}
 	}
 	if cur == nil {
 		prev = nil
@@ -373,11 +381,18 @@ func (rf *File) ProcessesAt(t int64) (cur, prev *ProcessList, err error) {
 	return cur, prev, nil
 }
 
+// restored 為還原出的一次取樣的程序列表; ok 為假表示無法還原.
+type restored struct {
+	ok  bool
+	gpu json.RawMessage
+	cpu []CPUProc
+}
+
 // restore 自記錄區位移 start 的列表重設區塊起依序套用程序變動記錄, 回傳 targets 所列各次取樣
-// 的 GPU 程序列表; 無法還原者為 nil. 跨越列表重設區塊時列表重設為空, 中途遇到無效區塊時,
-// 直到下一個列表重設區塊之前的取樣皆無法還原.
-func (rf *File) restore(start int64, targets []recLoc) ([]json.RawMessage, error) {
-	out := make([]json.RawMessage, len(targets))
+// 的 GPU 與 CPU 程序列表. 跨越列表重設區塊時列表重設為空, 中途遇到無效區塊時, 直到下一個
+// 列表重設區塊之前的取樣皆無法還原.
+func (rf *File) restore(start int64, targets []recLoc) ([]restored, error) {
+	out := make([]restored, len(targets))
 	left := len(targets)
 	for _, tg := range targets {
 		if tg.blk.off < start {
@@ -394,7 +409,7 @@ func (rf *File) restore(start int64, targets []recLoc) ([]json.RawMessage, error
 	finish := func() {
 		if pending >= 0 {
 			if valid {
-				out[pending] = gl.json()
+				out[pending] = restored{ok: true, gpu: gl.json(), cpu: cl.list()}
 			}
 			pending = -1
 			left--

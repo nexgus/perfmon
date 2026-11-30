@@ -129,7 +129,7 @@ func TestLive(t *testing.T) {
 		}
 		t.Logf("gpu %d util %s computed %v", g.ID, util, g.UtilComputed)
 	}
-	t.Logf("processes: %d", len(lv.Procs))
+	t.Logf("processes: %d", len(lv.Processes))
 
 	path := state().Recording
 	if path == "" {

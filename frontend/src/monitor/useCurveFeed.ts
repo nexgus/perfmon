@@ -7,10 +7,11 @@ interface Params {
   to: number;
   width: number;
   fields: Field[];
+  logical: number[];
 }
 
 function key(p: Params): string {
-  return `${p.id}|${p.from}|${p.to}|${p.width}|${p.fields.join(",")}`;
+  return `${p.id}|${p.from}|${p.to}|${p.width}|${p.fields.join(",")}|${p.logical.join(",")}`;
 }
 
 // useCurveFeed 以 fetcher 查詢 id 於 [from, to] 的曲線資料, 參數變更時重新查詢. 同一時間
@@ -24,7 +25,8 @@ export function useCurveFeed(
   to: number,
   width: number,
   fields: Field[],
-  fetcher: (id: string, from: number, to: number, width: number, fields: Field[]) => Promise<QueryResult | null>,
+  logical: number[],
+  fetcher: (id: string, from: number, to: number, width: number, fields: Field[], logical: number[]) => Promise<QueryResult | null>,
 ): QueryResult | null {
   const [result, setResult] = useState<QueryResult | null>(null);
   const busy = useRef(false);
@@ -49,18 +51,19 @@ export function useCurveFeed(
   }, [enabled, id]);
 
   const fieldsKey = fields.join(",");
+  const logicalKey = logical.join(",");
   useEffect(() => {
     if (!enabled || width <= 0 || to <= from || fields.length === 0) {
       return;
     }
-    const p: Params = { id, from, to, width, fields };
+    const p: Params = { id, from, to, width, fields, logical };
     if (key(p) === last.current) {
       return;
     }
     const run = (q: Params) => {
       busy.current = true;
       last.current = key(q);
-      fetchRef.current(q.id, q.from, q.to, q.width, q.fields)
+      fetchRef.current(q.id, q.from, q.to, q.width, q.fields, q.logical)
         .then(
           (res) => {
             if (alive.current) {
@@ -83,8 +86,8 @@ export function useCurveFeed(
     } else {
       run(p);
     }
-    // fields 以 fieldsKey 代表其內容, 不列入相依.
-  }, [id, enabled, from, to, width, fieldsKey]);
+    // fields 與 logical 以 fieldsKey 與 logicalKey 代表其內容, 不列入相依.
+  }, [id, enabled, from, to, width, fieldsKey, logicalKey]);
 
   return result;
 }

@@ -283,10 +283,13 @@ func (s *HostService) LiveAll() []monitor.Live {
 }
 
 // Query 查詢主機於 [from, to] (Unix 微秒) 的曲線資料, width 為曲線圖的像素寬度.
-// 含該主機先前各次連線的記錄與尚未存檔的最新取樣. fields 為空時回傳全部欄位. stats 為
-// 真時降採樣的結果另附各像素範圍的統計, 供監看畫面把之後的取樣併入, 見 history.Query.
-func (s *HostService) Query(ctx context.Context, id string, from, to int64, width int, fields []history.Field, stats bool) (*history.Result, error) {
-	res, err := s.b.monitor.Query(ctx, id, history.Query{From: from, To: to, Width: width, Fields: fields, Stats: stats})
+// 只含寫入中的記錄檔本次連線以來的取樣, 含尚未存檔的最新取樣. fields 為 GPU 的欄位, 為空
+// 時回傳全部欄位; logicalCPUs 為要回傳使用率曲線的邏輯 CPU 全域編號, 各實體 CPU 的 UTIL 與
+// 記憶體的佔比一律回傳. stats 為真時降採樣的結果另附各像素範圍的統計, 供監看畫面把之後的
+// 取樣併入, 見 history.Query. readings 為真時另附文字讀數用的序列, 監看畫面的讀數取最新
+// 一筆取樣, 傳 false.
+func (s *HostService) Query(ctx context.Context, id string, from, to int64, width int, fields []history.Field, logicalCPUs []int, stats, readings bool) (*history.Result, error) {
+	res, err := s.b.monitor.Query(ctx, id, history.Query{From: from, To: to, Width: width, Fields: fields, LogicalCPUs: logicalCPUs, Stats: stats, Readings: readings})
 	return res, toErr(err)
 }
 

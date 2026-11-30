@@ -242,9 +242,9 @@ func nvidiaDevices(ids ...int) protocol.Devices {
 func sampleMsg(ts float64, util int, ids []int, pids ...int) protocol.Sample {
 	s := protocol.Sample{Type: "sample", TS: protocol.Timestamp(ts)}
 	for _, id := range ids {
-		g := protocol.GPUSample{ID: id, Util: ip(util), MemUsed: u64(500), Procs: []protocol.Process{}}
+		g := protocol.GPUSample{ID: id, Util: ip(util), MemUsed: u64(500), GPUProcs: []protocol.Process{}}
 		for _, pid := range pids {
-			g.Procs = append(g.Procs, protocol.Process{PID: pid, User: "alice", Cmd: "python"})
+			g.GPUProcs = append(g.GPUProcs, protocol.Process{PID: pid, User: "alice", Cmd: "python"})
 		}
 		s.GPUs = append(s.GPUs, g)
 	}
@@ -354,6 +354,19 @@ func (ls *links) next(t *testing.T) *fakeLink {
 func okDialer(ls *links, user string, dev protocol.Devices) func(context.Context, int, Target, Auth) (Link, error) {
 	return func(ctx context.Context, n int, t Target, a Auth) (Link, error) {
 		l := newFakeLink(user)
+		go func() {
+			l.send(dev)
+			ls.add(l)
+		}()
+		return l, nil
+	}
+}
+
+// okDialerProto 與 okDialer 相同, 另指定部署階段所定的協定版本.
+func okDialerProto(ls *links, user string, dev protocol.Devices, proto int) func(context.Context, int, Target, Auth) (Link, error) {
+	return func(ctx context.Context, n int, t Target, a Auth) (Link, error) {
+		l := newFakeLink(user)
+		l.proto = proto
 		go func() {
 			l.send(dev)
 			ls.add(l)

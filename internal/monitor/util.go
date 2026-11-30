@@ -5,6 +5,7 @@ import (
 
 	"perfmon/internal/history"
 	"perfmon/internal/protocol"
+	"perfmon/internal/recording"
 )
 
 // procKey 以 GPU 的 id 與 PID 識別一個程序.
@@ -51,11 +52,11 @@ func (u *utilTracker) update(ts float64, gpus []protocol.GPUSample) utilResult {
 	next := make(map[procKey]history.Counters)
 	dtNS := (ts - u.prevTS) * 1e9
 	for _, g := range gpus {
-		if g.Procs == nil {
+		if g.GPUProcs == nil {
 			continue
 		}
 		engineSum := map[string]float64{}
-		for _, p := range g.Procs {
+		for _, p := range g.GPUProcs {
 			if len(p.Engines) == 0 && len(p.Cycles) == 0 {
 				continue
 			}
@@ -88,4 +89,92 @@ func (u *utilTracker) update(ts float64, gpus []protocol.GPUSample) utilResult {
 	u.prevTS = ts
 	u.hasPrev = true
 	return res
+}
+
+// cpuTracker 保留一次連線上一筆 sample 訊息的邏輯 CPU 累計值與各程序的累計 CPU 時間, 換算
+// 邏輯 CPU 與程序的 CPU 使用率. 每次連線使用新的 cpuTracker, 因此每次連線的第一筆取樣沒有
+// 使用率. 算法由 history.LogicalUtil 與 history.ProcCPUUtil 實作, 與記錄檔及歷史畫面共用.
+type cpuTracker struct {
+	logical map[int]protocol.LogicalCPU
+	// procs 為上一筆取樣各程序的累計 CPU 時間, hasPrev 表示已有上一筆, prevT 為其取樣時刻.
+	procs   map[cpuKey]uint64
+	hasPrev bool
+	prevT   int64
+}
+
+// cpuKey 以 PID 與啟動時刻識別一個 CPU 程序.
+type cpuKey struct {
+	pid   int
+	start uint64
+}
+
+func newCPUTracker() *cpuTracker {
+	return &cpuTracker{logical: map[int]protocol.LogicalCPU{}, procs: map[cpuKey]uint64{}}
+}
+
+// hostValues 以一筆 sample 訊息更新邏輯 CPU 的上一筆, 回傳記錄檔取樣記錄所用的主機數值:
+// 依 topo 排列的邏輯 CPU 使用率, 記憶體, swap 與平均負載. 上一筆與本筆任一筆沒有某個邏輯 CPU
+// 時, 該邏輯 CPU 沒有使用率.
+func (c *cpuTracker) hostValues(topo recording.Topology, smp *protocol.Sample) recording.HostValues {
+	util := map[int]int{}
+	next := make(map[int]protocol.LogicalCPU, len(smp.LogicalCPUs))
+	for _, l := range smp.LogicalCPUs {
+		if _, dup := next[l.ID]; dup {
+			continue
+		}
+		next[l.ID] = l
+		if p, ok := c.logical[l.ID]; ok {
+			if v, ok := history.LogicalUtil(p.Busy, p.Total, l.Busy, l.Total); ok {
+				util[l.ID] = v
+			}
+		}
+	}
+	c.logical = next
+	h := recording.HostValues{LogicalUtil: topo.LogicalUtil(util)}
+	if m := smp.Memory; m != nil {
+		h.Set(recording.HostMemTotal, m.Total)
+		h.Set(recording.HostMemUsed, m.Used)
+		h.Set(recording.HostSwapTotal, m.SwapTotal)
+		h.Set(recording.HostSwapUsed, m.SwapUsed)
+	}
+	if l := smp.LoadAvg; l != nil {
+		for i, m := range []recording.HostMetric{recording.HostLoad1, recording.HostLoad5, recording.HostLoad15} {
+			h.Set(m, uint64(max(math.Round(l[i]*100), 0)))
+		}
+	}
+	return h
+}
+
+// processes 以一筆 sample 訊息的 CPU 程序列表更新上一筆, 回傳合併所用的各程序, 含算出的
+// CPU 使用率. t 為該筆取樣的時刻 (Unix 微秒), 與記錄檔所用者相同. 識別相同的程序只取第一個,
+// 與記錄檔的規則相同.
+func (c *cpuTracker) processes(t int64, procs []protocol.CPUProcess) []history.CPUProcInput {
+	out := make([]history.CPUProcInput, 0, len(procs))
+	seen := make(map[cpuKey]bool, len(procs))
+	next := make(map[cpuKey]uint64, len(procs))
+	for _, p := range procs {
+		k := cpuKey{p.PID, p.StartTime}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		in := history.CPUProcInput{PID: int64(p.PID), StartTime: int64(p.StartTime), Mem: p.Mem}
+		if p.User != "" {
+			in.User = &p.User
+		}
+		if p.Cmd != "" {
+			in.Cmd = &p.Cmd
+		}
+		if p.CPUTimeMs != nil {
+			next[k] = *p.CPUTimeMs
+			if prev, ok := c.procs[k]; ok && c.hasPrev {
+				if v, ok := history.ProcCPUUtil(prev, *p.CPUTimeMs, t-c.prevT); ok {
+					in.Util = &v
+				}
+			}
+		}
+		out = append(out, in)
+	}
+	c.procs, c.hasPrev, c.prevT = next, true, t
+	return out
 }

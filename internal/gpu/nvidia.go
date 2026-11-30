@@ -249,7 +249,7 @@ func (g *nvidiaGPU) sample(withProcs bool) protocol.GPUSample {
 		g.gpmSample(&s)
 	}
 	if withProcs {
-		s.Procs = g.procs()
+		s.GPUProcs = g.procs()
 	}
 	return s
 }

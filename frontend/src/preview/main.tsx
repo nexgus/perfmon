@@ -1,9 +1,14 @@
 // 預覽頁的進入點, 以假後端 (preview/mockBackend.ts) 驅動正式的元件, 供視覺核對.
 // 以 npx vite --config vite.preview.config.ts 啟動, 開啟 /preview.html. 網址參數:
 //   theme=light|dark, lang=en|zh-TW, span=<監看畫面的顯示範圍長度, 毫秒>, curves=util,mem,...,
-//   collapse=1 (收合 GPU 2), pcollapse=1 (收合第一台主機的程序卡片), mcollapse=1 (收合第一台主機
-//   的最大值卡片), host=<n> (切換至第 n 個主機分頁, 自 0 起), exhaust=1 (一秒後 alice@gpu-lab-02 由
-//   重新連線中因重試用盡轉為未連線), scenario=design|empty|nogpu, live=0 (不送新取樣),
+//   charts=0 (精簡狀態), hide=<主要主機隱藏的裝置, 例如 cpu:1,mem,gpu:2>, logical=<主要主機已加入
+//   曲線圖的邏輯 CPU, 依加入的先後, 例如 3,40,17>,
+//   psort=<欄位>-<方向> (例如 gpu_mem-desc), pfilter=1|none|gpu (主要主機的過濾條件),
+//   pcollapse=1 (收合第一台主機的程序卡片), mcollapse=1 (收合第一台主機
+//   的最大值卡片), host=<n> (切換至第 n 個主機分頁, 自 0 起; 主機依序為 sweetener@10.90.20.55 (兩顆
+//   具核心類型的實體 CPU 與三張 GPU), alice@gpu-lab-02 (協定版本 1, 重新連線中), bob@render-farm,
+//   carol@10.0.8.21 與 erin@build-01 (沒有 GPU, 沒有 swap)), exhaust=1 (一秒後 alice@gpu-lab-02 由
+//   重新連線中因重試用盡轉為未連線), scenario=design|empty, live=0 (不送新取樣),
 //   now=<Unix 秒> (固定目前時刻), dialog=add|edit|delete|password|passphrase|hostkey|hostkeychanged|keysetup|keyresult|errors|upload|update|queue
 //   (keyresult 另可傳 outcome=success|generate-failed|append-failed 與 generated=1),
 //   (queue 依序送出上傳通知, 錯誤與密碼輸入要求, 只顯示第一個; next=<n> 依序按下前 n 個視窗的主要按鍵),
@@ -294,12 +299,13 @@ if (params.get("window") === "about") {
       pinsStore.set({
         "sweetener@10.90.20.55": [
           {
-            gpu: 1,
             pid: 51902,
+            start_time: 9101902,
             user: "sweetener",
             cmd: "python eval.py --ckpt runs/1104/last.pt --data /mnt/datasets/imagenet-21k/train --workers 32 --batch-size 256 --precision bf16 --log-dir /home/sweetener/experiments/2026-11/vit_l_eval_run_0042",
+            gpus: [1],
           },
-          { gpu: 0, pid: 47012, user: "mlin", cmd: "python preprocess.py --shards 64 --out /data/mlin/cache/tokens" },
+          { pid: 47012, start_time: 9097012, user: "mlin", cmd: "python preprocess.py --shards 64 --out /data/mlin/cache/tokens", gpus: [0] },
         ],
       });
     }

@@ -718,10 +718,10 @@ func TestTimeFormulaRounding(t *testing.T) {
 	}
 }
 
-func TestNoGPU(t *testing.T) {
+func TestNoDevices(t *testing.T) {
 	dir := t.TempDir()
 	_, err := Create(dir, Header{Host: "a@b", TWall0: t0, Devices: json.RawMessage(`{"gpus":[]}`)})
-	if !errors.Is(err, ErrNoGPU) {
+	if !errors.Is(err, ErrNoDevices) {
 		t.Fatalf("err = %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "history")); err == nil {

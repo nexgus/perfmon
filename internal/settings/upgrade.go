@@ -67,8 +67,8 @@ func (s *Store) HasLegacyHosts() bool {
 // 回傳零值, 該欄位維持原狀. 不合法的使用者名稱與連接埠不填入.
 //
 // 填入後的主機與其他主機重複時, 該主機不填入, 維持原本的欄位. 識別字串改變的
-// 主機, 其 GPU 橫列, 程序卡片與最大值卡片的收合狀態, 程序卡片的排序方式與過濾
-// 條件, 以及免密碼登入的不再詢問一併改以新的識別字串記錄.
+// 主機, 其程序卡片與最大值卡片的收合狀態, 隱藏的裝置, 已加入曲線圖的邏輯 CPU, 程序卡片的
+// 排序方式與過濾條件, 以及免密碼登入的不再詢問一併改以新的識別字串記錄.
 //
 // 升級後的主機皆成為新版主機, 結果寫回設定檔. 寫入之前以識別字串改變的主機呼叫
 // beforeSave (可為 nil), 供呼叫端搬移記錄檔; 此時持有本物件的鎖, beforeSave 不得
@@ -153,7 +153,8 @@ func renameHostIDs(d *Data, renames map[string]string) {
 	if len(renames) == 0 {
 		return
 	}
-	d.CollapsedGPUs = renameKeys(d.CollapsedGPUs, renames)
+	d.HiddenDevices = renameKeys(d.HiddenDevices, renames)
+	d.LogicalCPUCurves = renameKeys(d.LogicalCPUCurves, renames)
 	d.ProcSorts = renameKeys(d.ProcSorts, renames)
 	d.ProcFilters = renameKeys(d.ProcFilters, renames)
 	d.CollapsedProcs = renameList(d.CollapsedProcs, renames)

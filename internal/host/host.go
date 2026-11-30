@@ -1,0 +1,185 @@
+// Package host 取得本機的 CPU, 記憶體與程序資料, 供遠端程式 perfmon 使用.
+//
+// 資料取自 /proc 與 /sys, 讀取根目錄可注入以便測試. 本套件只讀檔案, 不含只能
+// 在 Linux 編譯的程式, 也不需要 root. 遠端程式保持無狀態, 累計值原樣回傳,
+// 不保留前一筆.
+package host
+
+import (
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+
+	"perfmon/internal/procfs"
+	"perfmon/internal/protocol"
+)
+
+// defaultClockTick 為讀不到 AT_CLKTCK 時採用的 USER_HZ.
+const defaultClockTick = 100
+
+// Want 指定 Sample 要讀取的成員, 未指定者不讀取對應的檔案.
+type Want struct {
+	LogicalCPUs bool
+	Memory      bool
+	LoadAvg     bool
+	CPUProcs    bool
+}
+
+// Sample 為主機整體的一筆取樣. 取不到的成員為 nil.
+type Sample struct {
+	LogicalCPUs []protocol.LogicalCPU
+	Memory      *protocol.Memory
+	LoadAvg     *protocol.LoadAvg
+	CPUProcs    []protocol.CPUProcess
+}
+
+// Collector 讀取主機的 CPU, 記憶體與程序資料.
+type Collector struct {
+	procRoot string
+	sysRoot  string
+	clkTck   uint64
+	users    *procfs.Users
+
+	once sync.Once
+	cpus []protocol.CPU
+}
+
+// New 建立 Collector. procRoot 與 sysRoot 通常為 /proc 與 /sys; USER_HZ 於此
+// 讀取一次.
+func New(procRoot, sysRoot string) *Collector {
+	c := &Collector{procRoot: procRoot, sysRoot: sysRoot, clkTck: defaultClockTick, users: procfs.NewUsers()}
+	if b, err := os.ReadFile(filepath.Join(procRoot, "self", "auxv")); err == nil {
+		if hz, ok := parseClockTick(b); ok {
+			c.clkTck = hz
+		}
+	}
+	return c
+}
+
+// CPUs 回傳實體 CPU 列表, 內容於第一次呼叫時決定, 之後不再讀取. 讀不到
+// /proc/stat 或其中沒有邏輯 CPU 時回傳 nil.
+func (c *Collector) CPUs() []protocol.CPU {
+	c.once.Do(func() { c.cpus = readCPUs(c.procRoot, c.sysRoot) })
+	return c.cpus
+}
+
+// Sample 讀取 want 所指定的成員. 各成員的讀取互相獨立, 失敗的成員為 nil.
+func (c *Collector) Sample(want Want) Sample {
+	var s Sample
+	if want.LogicalCPUs {
+		if b, err := os.ReadFile(filepath.Join(c.procRoot, "stat")); err == nil {
+			s.LogicalCPUs = parseStat(b)
+		}
+	}
+	if want.Memory {
+		if b, err := os.ReadFile(filepath.Join(c.procRoot, "meminfo")); err == nil {
+			s.Memory = parseMeminfo(b)
+		}
+	}
+	if want.LoadAvg {
+		if b, err := os.ReadFile(filepath.Join(c.procRoot, "loadavg")); err == nil {
+			s.LoadAvg = parseLoadAvg(b)
+		}
+	}
+	if want.CPUProcs {
+		s.CPUProcs = c.readProcs()
+	}
+	return s
+}
+
+// readProcs 讀取 procRoot 下所有程序. 目錄無法讀取時回傳 nil.
+func (c *Collector) readProcs() []protocol.CPUProcess {
+	entries, err := os.ReadDir(c.procRoot)
+	if err != nil {
+		return nil
+	}
+	procs := []protocol.CPUProcess{}
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid <= 0 || !e.IsDir() {
+			continue
+		}
+		if p, ok := c.readProc(pid); ok {
+			procs = append(procs, p)
+		}
+	}
+	return procs
+}
+
+// readProc 讀取一個程序; stat 讀不到 (程序已結束) 或解析失敗時 ok 為 false.
+func (c *Collector) readProc(pid int) (protocol.CPUProcess, bool) {
+	dir := filepath.Join(c.procRoot, strconv.Itoa(pid))
+	b, err := os.ReadFile(filepath.Join(dir, "stat"))
+	if err != nil {
+		return protocol.CPUProcess{}, false
+	}
+	st, ok := parseProcStat(b)
+	if !ok {
+		return protocol.CPUProcess{}, false
+	}
+	p := protocol.CPUProcess{PID: pid, StartTime: st.startTime}
+	if st.hasPPID {
+		ppid := st.ppid
+		p.PPID = &ppid
+	}
+	if st.hasCPUTime {
+		ms := ticksToMs(st.cpuTicks, c.clkTck)
+		p.CPUTimeMs = &ms
+	}
+	if cmdline, err := os.ReadFile(filepath.Join(dir, "cmdline")); err == nil {
+		p.Cmd = procfs.FormatCmdline(cmdline)
+	}
+	if p.Cmd == "" && st.comm != "" {
+		p.Cmd = "[" + st.comm + "]"
+	}
+	if status, err := procfs.ReadStatus(filepath.Join(dir, "status")); err == nil {
+		if status.HasUID {
+			p.User = c.users.Name(status.UID)
+		}
+		if status.HasRSS {
+			mem := status.RSSKB * 1024
+			p.Mem = &mem
+		}
+	}
+	return p, true
+}
+
+// ticksToMs 將 USER_HZ 的 tick 數換算為毫秒, 以整數運算避免誤差與溢位.
+func ticksToMs(ticks, hz uint64) uint64 {
+	return ticks/hz*1000 + ticks%hz*1000/hz
+}
+
+// parseList 解析範圍列表, 例如 "0-3,8-11", 回傳遞增且不重複的編號. 內容不合法
+// 時 ok 為 false.
+func parseList(s string) (ids []int, ok bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil, true
+	}
+	seen := map[int]bool{}
+	for _, part := range strings.Split(s, ",") {
+		lo, hi, isRange := strings.Cut(strings.TrimSpace(part), "-")
+		a, err := strconv.Atoi(lo)
+		if err != nil || a < 0 {
+			return nil, false
+		}
+		b := a
+		if isRange {
+			if b, err = strconv.Atoi(hi); err != nil || b < a {
+				return nil, false
+			}
+		}
+		for i := a; i <= b; i++ {
+			seen[i] = true
+		}
+	}
+	ids = make([]int, 0, len(seen))
+	for i := range seen {
+		ids = append(ids, i)
+	}
+	sort.Ints(ids)
+	return ids, true
+}

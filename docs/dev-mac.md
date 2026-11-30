@@ -130,6 +130,13 @@ cd ~/perfmon
 bash build.sh --all
 ```
 
+建置除錯版 GUI, 執行時把日誌, 前端錯誤與使用者操作寫入日誌檔 `diag.log` (macOS 位於 `~/Library/Logs/PerfMon-diag/`, Windows 位於 `%LocalAppData%\PerfMon\diag\`, 其下以啟動時間命名子目錄), 兩個 GUI 執行檔的檔名在版本之後加上 `-diag`. 此選項不可與 `--all` 並用:
+
+```sh
+cd ~/perfmon
+bash build.sh --diag
+```
+
 建置過程中, npm 可能顯示下列兩類訊息. 這兩類訊息不影響建置, 不需處理:
 
 - 提示有套件存在安全性弱點 (`vulnerabilities`), 並建議執行 `npm audit fix --force`. 請勿執行該指令, 該指令會變更本專案鎖定的套件版本.

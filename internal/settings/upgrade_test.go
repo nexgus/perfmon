@@ -54,6 +54,7 @@ func TestUpgradeLegacyHosts(t *testing.T) {
 	    {"addr": "new", "user": "fay", "port": 0, "key_file": "", "identities_only": false}
 	  ],
 	  "collapsed_gpus": {"cfg-user": [1], "bob@cfg-port": [0, 2], "erin@dup": [3]},
+	  "logical_cpu_curves": {"cfg-user": [4, 1]},
 	  "collapsed_procs": ["cfg-user", "carol@form-port", "nocfg"],
 	  "collapsed_maxima": ["bob@cfg-port"],
 	  "proc_sorts": {"cfg-user": {"column": "pid", "order": "desc"}},
@@ -129,9 +130,13 @@ func TestUpgradeLegacyHosts(t *testing.T) {
 	}
 
 	d := s.Snapshot()
-	wantGPUs := map[string][]int{"alice@cfg-user": {1}, "bob@cfg-port:2222": {0, 2}, "erin@dup": {3}}
-	if !reflect.DeepEqual(d.CollapsedGPUs, wantGPUs) {
-		t.Errorf("collapsed gpus = %v", d.CollapsedGPUs)
+	wantHidden := map[string]HiddenDevices{"alice@cfg-user": {CPUs: []int{}, GPUs: []int{1}},
+		"bob@cfg-port:2222": {CPUs: []int{}, GPUs: []int{0, 2}}, "erin@dup": {CPUs: []int{}, GPUs: []int{3}}}
+	if !reflect.DeepEqual(d.HiddenDevices, wantHidden) {
+		t.Errorf("hidden devices = %v", d.HiddenDevices)
+	}
+	if want := map[string][]int{"alice@cfg-user": {4, 1}}; !reflect.DeepEqual(d.LogicalCPUCurves, want) {
+		t.Errorf("logical CPU curves = %v", d.LogicalCPUCurves)
 	}
 	if want := []string{"alice@cfg-user", "carol@form-port:2200", "nocfg"}; !reflect.DeepEqual(d.CollapsedProcs, want) {
 		t.Errorf("collapsed procs = %v", d.CollapsedProcs)
@@ -191,8 +196,9 @@ func TestUpgradeLegacyHostsChained(t *testing.T) {
 	if want := []string{"bob@srv:2022", "bob@srv"}; !reflect.DeepEqual(ids, want) {
 		t.Fatalf("ids = %v", ids)
 	}
-	if want := map[string][]int{"bob@srv:2022": {1}, "bob@srv": {2}}; !reflect.DeepEqual(s.Snapshot().CollapsedGPUs, want) {
-		t.Errorf("collapsed gpus = %v", s.Snapshot().CollapsedGPUs)
+	want := map[string]HiddenDevices{"bob@srv:2022": {CPUs: []int{}, GPUs: []int{1}}, "bob@srv": {CPUs: []int{}, GPUs: []int{2}}}
+	if got := s.Snapshot().HiddenDevices; !reflect.DeepEqual(got, want) {
+		t.Errorf("hidden devices = %v", got)
 	}
 }
 

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 )
 
 const (
@@ -36,8 +38,9 @@ const (
 var (
 	// ErrNotRecording 表示檔案的識別字串不符.
 	ErrNotRecording = errors.New("recording: not a perfrec file (bad magic)")
-	// ErrNoGPU 表示 devices 訊息的 GPU 張數為 0, 此時不建立記錄檔.
-	ErrNoGPU = errors.New("recording: devices message has no GPU")
+	// ErrNoDevices 表示 devices 訊息既沒有 GPU, 也沒有 CPU 與記憶體的資料 (協定版本 1),
+	// 此時沒有可記錄的裝置, 不建立記錄檔.
+	ErrNoDevices = errors.New("recording: devices message has no device to record")
 )
 
 // UnsupportedVersionError 表示記錄檔的格式版本不認得.
@@ -270,6 +273,8 @@ type Record struct {
 	IntervalMS uint32
 	// GPUs 僅取樣記錄有值, 順序與說明區 devices.gpus 相同.
 	GPUs []GPUValues
+	// Host 僅取樣記錄有值, 為主機整體的數值.
+	Host HostValues
 	// Text 僅錯誤記錄與斷線記錄有值, 為完整文字.
 	Text string
 	// GPUProcs 僅 GPU 程序變動記錄有值.
@@ -304,4 +309,195 @@ func parseGPUIDs(devices json.RawMessage, strict bool) ([]int, error) {
 		}
 	}
 	return ids, nil
+}
+
+// HostMetric 為取樣記錄中主機整體的單值欄位, 其值加 5 即為 Sample 訊息的欄位編號.
+type HostMetric uint8
+
+const (
+	HostMemTotal HostMetric = iota
+	HostMemUsed
+	HostSwapTotal
+	HostSwapUsed
+	// HostLoad1, HostLoad5 與 HostLoad15 為平均負載乘以 100 後四捨五入的整數.
+	HostLoad1
+	HostLoad5
+	HostLoad15
+	numHostMetrics
+)
+
+// HostValues 為取樣記錄中主機整體的數值, 即 Sample 訊息編號 3 至 11 的欄位.
+type HostValues struct {
+	// LogicalUtil 為各邏輯 CPU 的使用率, 順序與 Topology.Logical 相同, 沒有使用率者為 -1.
+	// 所有邏輯 CPU 皆沒有使用率時為 nil. 讀取時長度依檔案所存者而定, 超出長度的邏輯 CPU
+	// 視為沒有使用率.
+	LogicalUtil []int32
+	// Has 的第 m 個位元為 1 表示 HostMetric m 有值, 無值者其數值為 0.
+	Has       uint8
+	MemTotal  uint64
+	MemUsed   uint64
+	SwapTotal uint64
+	SwapUsed  uint64
+	Load1     uint64
+	Load5     uint64
+	Load15    uint64
+}
+
+// Value 回傳欄位 m 的數值與是否有值.
+func (h *HostValues) Value(m HostMetric) (uint64, bool) {
+	if h.Has&(1<<m) == 0 {
+		return 0, false
+	}
+	return *h.field(m), true
+}
+
+// Set 設定欄位 m 的數值.
+func (h *HostValues) Set(m HostMetric, v uint64) {
+	if m >= numHostMetrics {
+		return
+	}
+	h.Has |= 1 << m
+	*h.field(m) = v
+}
+
+func (h *HostValues) field(m HostMetric) *uint64 {
+	switch m {
+	case HostMemTotal:
+		return &h.MemTotal
+	case HostMemUsed:
+		return &h.MemUsed
+	case HostSwapTotal:
+		return &h.SwapTotal
+	case HostSwapUsed:
+		return &h.SwapUsed
+	case HostLoad1:
+		return &h.Load1
+	case HostLoad5:
+		return &h.Load5
+	}
+	return &h.Load15
+}
+
+// Util 回傳第 i 個邏輯 CPU (Topology.Logical 的索引) 的使用率; 沒有使用率時 ok 為假.
+func (h *HostValues) Util(i int) (v int32, ok bool) {
+	if i < 0 || i >= len(h.LogicalUtil) || h.LogicalUtil[i] < 0 {
+		return 0, false
+	}
+	return h.LogicalUtil[i], true
+}
+
+// CPUInfo 為說明區 devices.cpus 的一顆實體 CPU.
+type CPUInfo struct {
+	ID int
+	// Logical 為其邏輯 CPU 於 Topology.Logical 的索引, 依全域編號遞增.
+	Logical []int
+}
+
+// Topology 為說明區 devices 訊息中與 CPU 及記憶體有關的內容.
+type Topology struct {
+	// HostMetrics 表示 devices 訊息的協定版本為 2 以上, 即該主機有記憶體裝置與主機整體的
+	// 數值; 協定版本 1 的遠端程式與加入 CPU 監看之前的記錄檔為假.
+	HostMetrics bool
+	// CPUs 為各實體 CPU, 依編號遞增; 編號重複者只取第一個.
+	CPUs []CPUInfo
+	// Logical 為全部邏輯 CPU 的全域編號, 遞增且不重複, 即 logical_cpu_util 的順序.
+	Logical []int
+}
+
+type topologyJSON struct {
+	Protocol int `json:"protocol"`
+	CPUs     []struct {
+		ID          *int  `json:"id"`
+		LogicalCPUs []int `json:"logical_cpus"`
+	} `json:"cpus"`
+}
+
+// ParseTopology 自 devices 訊息取出實體 CPU 與邏輯 CPU 的組成. 沒有 id 的實體 CPU 與
+// 負數的邏輯 CPU 編號略過; 同一個邏輯 CPU 列於多顆實體 CPU 時歸於編號最小者.
+func ParseTopology(devices json.RawMessage) (Topology, error) {
+	var d topologyJSON
+	if err := json.Unmarshal(devices, &d); err != nil {
+		return Topology{}, fmt.Errorf("recording: invalid devices message: %w", err)
+	}
+	t := Topology{HostMetrics: d.Protocol >= 2}
+	owner := map[int]int{}
+	seenCPU := map[int]bool{}
+	type cpu struct {
+		id      int
+		logical []int
+	}
+	var cpus []cpu
+	for _, c := range d.CPUs {
+		if c.ID == nil || seenCPU[*c.ID] {
+			continue
+		}
+		seenCPU[*c.ID] = true
+		cpus = append(cpus, cpu{id: *c.ID, logical: c.LogicalCPUs})
+	}
+	slices.SortFunc(cpus, func(a, b cpu) int { return a.id - b.id })
+	for _, c := range cpus {
+		for _, l := range c.logical {
+			if _, ok := owner[l]; !ok && l >= 0 {
+				owner[l] = c.id
+			}
+		}
+	}
+	for l := range owner {
+		t.Logical = append(t.Logical, l)
+	}
+	slices.Sort(t.Logical)
+	index := make(map[int]int, len(t.Logical))
+	for i, l := range t.Logical {
+		index[l] = i
+	}
+	for _, c := range cpus {
+		info := CPUInfo{ID: c.id, Logical: []int{}}
+		for _, l := range c.logical {
+			if i, ok := index[l]; ok && owner[l] == c.id && !slices.Contains(info.Logical, i) {
+				info.Logical = append(info.Logical, i)
+			}
+		}
+		slices.Sort(info.Logical)
+		t.CPUs = append(t.CPUs, info)
+	}
+	return t, nil
+}
+
+// SameDevices 回報兩個組成的 CPU 與記憶體部分是否相同, 即是否有主機整體的數值, 邏輯 CPU
+// 的全域編號及其所屬的實體 CPU 皆相同. 自動重新連線時以此判斷能否接續原記錄檔.
+func (t Topology) SameDevices(o Topology) bool {
+	if t.HostMetrics != o.HostMetrics || !slices.Equal(t.Logical, o.Logical) || len(t.CPUs) != len(o.CPUs) {
+		return false
+	}
+	for i := range t.CPUs {
+		if t.CPUs[i].ID != o.CPUs[i].ID || !slices.Equal(t.CPUs[i].Logical, o.CPUs[i].Logical) {
+			return false
+		}
+	}
+	return true
+}
+
+// LogicalUtil 依 t.Logical 的順序排列 util (以邏輯 CPU 的全域編號為鍵) 的使用率, 沒有使用率
+// 者為 -1; 全部沒有使用率時回傳 nil. util 中不在 t.Logical 的邏輯 CPU 不列入.
+func (t Topology) LogicalUtil(util map[int]int) []int32 {
+	var out []int32
+	found := false
+	for i, l := range t.Logical {
+		v, ok := util[l]
+		if !ok {
+			continue
+		}
+		if out == nil {
+			out = make([]int32, len(t.Logical))
+			for j := range out {
+				out[j] = -1
+			}
+		}
+		out[i] = int32(min(max(v, 0), math.MaxInt32))
+		found = true
+	}
+	if !found {
+		return nil
+	}
+	return out
 }

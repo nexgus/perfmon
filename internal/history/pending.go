@@ -8,7 +8,8 @@ import (
 
 // Pending 為某記錄檔尚未寫入磁碟的記錄, 依寫入的先後排列, 時刻不遞減. 查詢時視為接續於該檔的檔尾.
 //
-// 取樣記錄的 GPUs 須與該檔說明區的 GPU 一一對應, 順序相同; 錯誤記錄與斷線記錄的 Text 為完整的文字.
+// 取樣記錄的 GPUs 須與該檔說明區的 GPU 一一對應, 順序相同, Host.LogicalUtil 須依該檔的
+// Topology().Logical 排列; 錯誤記錄與斷線記錄的 Text 為完整的文字.
 type Pending struct {
 	Path    string
 	Records []recording.Record
@@ -19,6 +20,7 @@ type recordSource interface {
 	Close() error
 	NumGPUs() int
 	GPUIDs() []int
+	Topology() recording.Topology
 	TimeRange() (first, last int64, ok bool, err error)
 	// SeekTime 的意義與 recording.File.SeekTime 相同.
 	SeekTime(t int64, withProcs bool) (segments, error)
@@ -61,6 +63,9 @@ func newPendingSource(f *recording.File, recs []recording.Record) *pendingSource
 func (s *pendingSource) Close() error  { return s.f.Close() }
 func (s *pendingSource) NumGPUs() int  { return s.f.NumGPUs() }
 func (s *pendingSource) GPUIDs() []int { return s.f.GPUIDs() }
+func (s *pendingSource) Topology() recording.Topology {
+	return s.f.Topology()
+}
 
 func (s *pendingSource) TimeRange() (first, last int64, ok bool, err error) {
 	if first, last, ok, err = s.f.TimeRange(); err != nil {

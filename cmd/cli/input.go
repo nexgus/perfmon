@@ -17,7 +17,7 @@ const shorthandHelp = `Commands (JSON lines starting with '{', or shorthand star
   /sample_now               {"cmd":"sample_now"}              take a sample immediately
   /ping                     {"cmd":"ping"}                    reply with pong
   /help                     print this help to stderr (shorthand only)
-Fields: util sm_util sm_occupancy tensor_util mem_used temp power_w clock_gpu clock_mem fan enc dec procs
+Fields: util sm_util sm_occupancy tensor_util mem_used temp power_w clock_gpu clock_mem fan enc dec gpu_procs logical_cpus memory load_avg cpu_procs
 `
 
 // errBlank 表示該行為空白行, 不視為指令也不回應錯誤.
@@ -156,7 +156,8 @@ func (s fieldSet) list() []string {
 	return out
 }
 
-// apply 將未選取的欄位自取樣中移除.
+// apply 將未選取的 GPU 欄位自取樣中移除; 主機整體的四個成員未選取時不讀取,
+// 不經此函數.
 func (s fieldSet) apply(g *protocol.GPUSample) {
 	if !s[protocol.FieldUtil] {
 		g.Util = nil
@@ -194,7 +195,7 @@ func (s fieldSet) apply(g *protocol.GPUSample) {
 	if !s[protocol.FieldDec] {
 		g.Dec = nil
 	}
-	if !s[protocol.FieldProcs] {
-		g.Procs = nil
+	if !s[protocol.FieldGPUProcs] {
+		g.GPUProcs = nil
 	}
 }

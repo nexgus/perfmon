@@ -77,9 +77,9 @@ func (c *Collector) Sample(withProcs bool) []protocol.GPUSample {
 	for _, g := range c.drm {
 		s := g.sample()
 		if withProcs {
-			s.Procs = drmProcs[g.pdev]
-			if s.Procs == nil {
-				s.Procs = []protocol.Process{}
+			s.GPUProcs = drmProcs[g.pdev]
+			if s.GPUProcs == nil {
+				s.GPUProcs = []protocol.Process{}
 			}
 		}
 		out = append(out, s)

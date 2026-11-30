@@ -112,3 +112,27 @@ export const SortIcon = ({ up }: { up: boolean }) => (
     <polygon points={up ? "0,5 8,5 4,0" : "0,0 8,0 4,5"} />
   </svg>
 );
+
+// EyeIcon 為裝置清單按鍵的眼睛圖示; EyeOffIcon 為裝置小卡隱藏鍵的斜線眼睛圖示.
+export const EyeIcon = () => (
+  <Icon size={15}>
+    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z" />
+    <circle cx="12" cy="12" r="3" />
+  </Icon>
+);
+
+export const EyeOffIcon = () => (
+  <Icon size={14}>
+    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z" />
+    <circle cx="12" cy="12" r="3" />
+    <path d="M3 3l18 18" />
+  </Icon>
+);
+
+// ChartIcon 為曲線圖開關的折線圖示.
+export const ChartIcon = () => (
+  <Icon size={15}>
+    <path d="M3 17l5-6 4 4 4-7 5 5" />
+    <path d="M3 21h18" />
+  </Icon>
+);

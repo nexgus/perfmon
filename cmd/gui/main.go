@@ -25,6 +25,10 @@ import (
 )
 
 func main() {
+	// 除錯建置於此建立日誌檔並替換 slog 的預設 logger, 須早於 backend 與 shell 的建立.
+	closeDiag := diagStart()
+	defer closeDiag()
+
 	// 內嵌的遠端程式為 GUI 上傳至遠端的唯一來源, 缺少即為建置錯誤. 此處的引用
 	// 同時避免連結器將未被引用的內嵌資料移除.
 	if len(remotebin.Binary) == 0 {
@@ -72,6 +76,7 @@ func main() {
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 	})
+	diagAttach(app)
 	// 主視窗於程式啟動後依記住的大小與位置開啟, 見 shell.Attach.
 	sh.Attach(app)
 

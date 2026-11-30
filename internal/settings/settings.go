@@ -101,15 +101,25 @@ func DefaultCurves() []Curve {
 // ProcColumn 為程序卡片可排序的欄位.
 type ProcColumn string
 
-// 程序卡片欄位的可用值, 依序為 GPU, PID, USER, GPU UTIL, GPU MEM 與 COMMAND.
+// 程序卡片欄位的可用值, 依序為 PID, USER, CPU 組的 UTIL 與 MEM, GPU 組的 DEVICE, UTIL 與
+// MEM, 以及 COMMAND.
 const (
-	ProcColumnGPU     ProcColumn = "gpu"
-	ProcColumnPID     ProcColumn = "pid"
-	ProcColumnUser    ProcColumn = "user"
-	ProcColumnUtil    ProcColumn = "util"
-	ProcColumnMem     ProcColumn = "mem"
-	ProcColumnCommand ProcColumn = "command"
+	ProcColumnPID       ProcColumn = "pid"
+	ProcColumnUser      ProcColumn = "user"
+	ProcColumnCPUUtil   ProcColumn = "cpu_util"
+	ProcColumnCPUMem    ProcColumn = "cpu_mem"
+	ProcColumnGPUDevice ProcColumn = "gpu_device"
+	ProcColumnGPUUtil   ProcColumn = "gpu_util"
+	ProcColumnGPUMem    ProcColumn = "gpu_mem"
+	ProcColumnCommand   ProcColumn = "command"
 )
+
+// legacyProcColumns 為舊版程序表格只有 GPU 程序時的欄位值與其新值.
+var legacyProcColumns = map[ProcColumn]ProcColumn{
+	"gpu":  ProcColumnGPUDevice,
+	"util": ProcColumnGPUUtil,
+	"mem":  ProcColumnGPUMem,
+}
 
 // SortOrder 為排序方向.
 type SortOrder string
@@ -120,7 +130,7 @@ const (
 	SortDesc SortOrder = "desc"
 )
 
-// ProcSort 為程序卡片的排序方式. 預設為依 GPU 遞增.
+// ProcSort 為程序卡片的排序方式. 預設為依 PID 遞增.
 type ProcSort struct {
 	Column ProcColumn `json:"column"`
 	Order  SortOrder  `json:"order"`
@@ -128,20 +138,59 @@ type ProcSort struct {
 
 // DefaultProcSort 回傳程序卡片的預設排序方式.
 func DefaultProcSort() ProcSort {
-	return ProcSort{Column: ProcColumnGPU, Order: SortAsc}
+	return ProcSort{Column: ProcColumnPID, Order: SortAsc}
 }
 
-// ProcFilter 為程序卡片的過濾條件, 各項為空時表示未設定. GPUs 為 GPU 編號,
-// 由小到大且不重複; User 與 Command 為部分相符的文字, 不含前後空白.
+// ProcFilter 為程序卡片的過濾條件, 各項為空時表示未設定. GPUs 為勾選的 GPU 編號,
+// 由小到大且不重複; NoGPU 為 "No GPU" 是否勾選. GPUs 為空且 NoGPU 為假表示沒有 GPU 條件.
+// User 與 Command 為部分相符的文字, 不含前後空白.
 type ProcFilter struct {
 	GPUs    []int  `json:"gpus"`
+	NoGPU   bool   `json:"no_gpu"`
 	User    string `json:"user"`
 	Command string `json:"command"`
 }
 
 // empty 回傳是否沒有任何條件.
 func (f ProcFilter) empty() bool {
-	return len(f.GPUs) == 0 && f.User == "" && f.Command == ""
+	return len(f.GPUs) == 0 && !f.NoGPU && f.User == "" && f.Command == ""
+}
+
+// HiddenDevices 為一台主機隱藏的裝置. CPUs 為實體 CPU 的編號, GPUs 為 GPU 的編號 (devices
+// 訊息的 id), 皆由小到大且不重複; Memory 為記憶體是否隱藏.
+type HiddenDevices struct {
+	CPUs   []int `json:"cpus"`
+	Memory bool  `json:"memory"`
+	GPUs   []int `json:"gpus"`
+}
+
+// empty 回傳是否沒有隱藏任何裝置.
+func (h HiddenDevices) empty() bool {
+	return len(h.CPUs) == 0 && !h.Memory && len(h.GPUs) == 0
+}
+
+// normalize 捨棄負數的編號, 去除重複並由小到大排列.
+func (h HiddenDevices) normalize() HiddenDevices {
+	h.CPUs = sortedIDs(h.CPUs)
+	h.GPUs = sortedIDs(h.GPUs)
+	return h
+}
+
+// MaxLogicalCPUCurves 為一張 CPU 小卡至多加入曲線圖的邏輯 CPU 數, 等於邏輯 CPU 曲線可取用的
+// 顏色數.
+const MaxLogicalCPUCurves = 6
+
+// uniqueIDs 回傳 ids 中非負的編號, 去除重複並保留首次出現的順序.
+func uniqueIDs(ids []int) []int {
+	seen := map[int]bool{}
+	out := []int{}
+	for _, id := range ids {
+		if id >= 0 && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // normalize 去除文字的前後空白, GPU 編號去除重複並排序, 捨棄負數的編號.
@@ -170,7 +219,8 @@ func sortedIDs(ids []int) []int {
 
 func validProcColumn(v ProcColumn) bool {
 	switch v {
-	case ProcColumnGPU, ProcColumnPID, ProcColumnUser, ProcColumnUtil, ProcColumnMem, ProcColumnCommand:
+	case ProcColumnPID, ProcColumnUser, ProcColumnCPUUtil, ProcColumnCPUMem, ProcColumnGPUDevice,
+		ProcColumnGPUUtil, ProcColumnGPUMem, ProcColumnCommand:
 		return true
 	}
 	return false
@@ -286,11 +336,20 @@ type Data struct {
 
 	Curves []Curve `json:"curves"`
 
+	// ChartsHidden 為是否隱藏曲線圖, 即裝置區是否為精簡狀態, 所有主機與歷史畫面共用.
+	ChartsHidden bool `json:"charts_hidden"`
+
 	// Hosts 依新增的先後排列.
 	Hosts []Host `json:"hosts"`
 
-	// CollapsedGPUs 以主機識別字串為鍵, 值為已收合的 GPU id, 由小到大.
-	CollapsedGPUs map[string][]int `json:"collapsed_gpus"`
+	// HiddenDevices 以主機識別字串為鍵, 值為隱藏的裝置; 沒有隱藏任何裝置的主機不存放.
+	// 舊版設定檔的 collapsed_gpus 讀入時併入此處的 GPUs.
+	HiddenDevices map[string]HiddenDevices `json:"hidden_devices"`
+
+	// LogicalCPUCurves 以主機識別字串為鍵, 值為已加入曲線圖的邏輯 CPU 全域編號, 依加入的
+	// 先後排列, 不含負數與重複; 沒有加入任何邏輯 CPU 的主機不存放. 屬於同一顆實體 CPU 的
+	// 編號超過 MaxLogicalCPUCurves 個時, 畫面只取最先加入者.
+	LogicalCPUCurves map[string][]int `json:"logical_cpu_curves"`
 
 	// CollapsedProcs 為程序卡片已收合的主機識別字串, 不含空字串與重複.
 	CollapsedProcs []string `json:"collapsed_procs"`
@@ -311,19 +370,20 @@ type Data struct {
 // Default 回傳預設設定.
 func Default() Data {
 	return Data{
-		Version:         CurrentVersion,
-		Window:          Window{Width: DefaultWindowWidth, Height: DefaultWindowHeight},
-		Appearance:      AppearanceSystem,
-		Language:        LanguageEnglish,
-		SizeUnits:       SizeUnitsBinary,
-		MonitorSpanMS:   DefaultSpanMS,
-		Curves:          DefaultCurves(),
-		Hosts:           []Host{},
-		CollapsedGPUs:   map[string][]int{},
-		CollapsedProcs:  []string{},
-		CollapsedMaxima: []string{},
-		ProcSorts:       map[string]ProcSort{},
-		ProcFilters:     map[string]ProcFilter{},
+		Version:          CurrentVersion,
+		Window:           Window{Width: DefaultWindowWidth, Height: DefaultWindowHeight},
+		Appearance:       AppearanceSystem,
+		Language:         LanguageEnglish,
+		SizeUnits:        SizeUnitsBinary,
+		MonitorSpanMS:    DefaultSpanMS,
+		Curves:           DefaultCurves(),
+		Hosts:            []Host{},
+		HiddenDevices:    map[string]HiddenDevices{},
+		LogicalCPUCurves: map[string][]int{},
+		CollapsedProcs:   []string{},
+		CollapsedMaxima:  []string{},
+		ProcSorts:        map[string]ProcSort{},
+		ProcFilters:      map[string]ProcFilter{},
 
 		NoKeySetupPrompt: []string{},
 	}
@@ -333,9 +393,15 @@ func (d Data) clone() Data {
 	c := d
 	c.Curves = append([]Curve{}, d.Curves...)
 	c.Hosts = append([]Host{}, d.Hosts...)
-	c.CollapsedGPUs = make(map[string][]int, len(d.CollapsedGPUs))
-	for k, v := range d.CollapsedGPUs {
-		c.CollapsedGPUs[k] = append([]int{}, v...)
+	c.HiddenDevices = make(map[string]HiddenDevices, len(d.HiddenDevices))
+	for k, v := range d.HiddenDevices {
+		v.CPUs = append([]int{}, v.CPUs...)
+		v.GPUs = append([]int{}, v.GPUs...)
+		c.HiddenDevices[k] = v
+	}
+	c.LogicalCPUCurves = make(map[string][]int, len(d.LogicalCPUCurves))
+	for k, v := range d.LogicalCPUCurves {
+		c.LogicalCPUCurves[k] = append([]int{}, v...)
 	}
 	c.CollapsedProcs = append([]string{}, d.CollapsedProcs...)
 	c.CollapsedMaxima = append([]string{}, d.CollapsedMaxima...)
@@ -421,13 +487,21 @@ func (d *Data) sanitize() {
 	}
 	d.Hosts = hosts
 
-	collapsed := map[string][]int{}
-	for k, ids := range d.CollapsedGPUs {
-		if list := sortedIDs(ids); len(list) > 0 {
-			collapsed[k] = list
+	hidden := map[string]HiddenDevices{}
+	for k, v := range d.HiddenDevices {
+		if v = v.normalize(); k != "" && !v.empty() {
+			hidden[k] = v
 		}
 	}
-	d.CollapsedGPUs = collapsed
+	d.HiddenDevices = hidden
+
+	curves := map[string][]int{}
+	for k, ids := range d.LogicalCPUCurves {
+		if list := uniqueIDs(ids); k != "" && len(list) > 0 {
+			curves[k] = list
+		}
+	}
+	d.LogicalCPUCurves = curves
 
 	procs := []string{}
 	seenProc := map[string]bool{}
@@ -459,11 +533,14 @@ func (d *Data) sanitize() {
 	}
 	d.NoKeySetupPrompt = noPrompt
 
-	// 排序方式的欄位或方向不合法時分別改用預設值, 結果為預設排序方式者不存放.
+	// 舊版的欄位值改為新值; 欄位或方向不合法時分別改用預設值, 結果為預設排序方式者不存放.
 	sorts := map[string]ProcSort{}
 	for k, v := range d.ProcSorts {
+		if c, ok := legacyProcColumns[v.Column]; ok {
+			v.Column = c
+		}
 		if !validProcColumn(v.Column) {
-			v.Column = ProcColumnGPU
+			v.Column = ProcColumnPID
 		}
 		if !validSortOrder(v.Order) {
 			v.Order = SortAsc

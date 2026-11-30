@@ -4,13 +4,15 @@ import type { RecordedProcesses } from "../api/types";
 
 const minInterval = 150;
 
-// useProcessesAt 回傳記錄檔中時刻 t 之前最近一筆程序記錄; 沒有時為 null, 尚未查得時
-// 為 undefined. t 隨滑鼠移動頻繁變化, 查詢以節流處理: 同一時間只有一個查詢進行中,
-// 兩次查詢至少相隔 150 ms, 期間的變化只以最新的 t 再查一次.
-export function useProcessesAt(path: string, t: number): RecordedProcesses | null | undefined {
-  const [value, setValue] = useState<RecordedProcesses | null | undefined>(undefined);
+// useThrottledAt 以 fetch 查詢記錄檔在時刻 t 的資料; 沒有時為 null, 尚未查得時為 undefined.
+// t 隨滑鼠移動頻繁變化, 查詢以節流處理: 同一時間只有一個查詢進行中, 兩次查詢至少相隔
+// 150 ms, 期間的變化只以最新的 t 再查一次. enabled 為假時不查詢, 回傳值維持不變.
+function useThrottledAt<T>(path: string, t: number, enabled: boolean, fetch: (path: string, t: number) => Promise<T | null>): T | null | undefined {
+  const [value, setValue] = useState<T | null | undefined>(undefined);
   const target = useRef({ path, t });
   target.current = { path, t };
+  const fetchRef = useRef(fetch);
+  fetchRef.current = fetch;
   const st = useRef({ busy: false, dirty: false, last: 0, timer: 0, alive: true });
 
   useEffect(() => {
@@ -28,6 +30,9 @@ export function useProcessesAt(path: string, t: number): RecordedProcesses | nul
   }, [path]);
 
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     const s = st.current;
     const run = async () => {
       s.busy = true;
@@ -35,7 +40,7 @@ export function useProcessesAt(path: string, t: number): RecordedProcesses | nul
       s.last = Date.now();
       const q = target.current;
       try {
-        const r = await backend.processesAt(q.path, q.t);
+        const r = await fetchRef.current(q.path, q.t);
         if (s.alive && q.path === target.current.path) {
           setValue(r);
         }
@@ -63,7 +68,15 @@ export function useProcessesAt(path: string, t: number): RecordedProcesses | nul
       }, wait);
     };
     schedule();
-  }, [path, t]);
+  }, [path, t, enabled]);
 
   return value;
+}
+
+const fetchProcesses = (path: string, t: number) => backend.processesAt(path, t);
+
+// useProcessesAt 回傳記錄檔中時刻 t 之前最近一筆程序記錄; 沒有時為 null, 尚未查得時
+// 為 undefined.
+export function useProcessesAt(path: string, t: number): RecordedProcesses | null | undefined {
+  return useThrottledAt(path, t, true, fetchProcesses);
 }

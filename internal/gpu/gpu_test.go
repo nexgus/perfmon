@@ -277,16 +277,6 @@ C 03  Display controller
 	}
 }
 
-func TestFormatCmdline(t *testing.T) {
-	if got := formatCmdline([]byte("python\x00train.py\x00--lr\x000.1\x00")); got != "python train.py --lr 0.1" {
-		t.Errorf("got %q", got)
-	}
-	long := strings.Repeat("a", maxCmdLen+100)
-	if got := formatCmdline([]byte(long)); len(got) != maxCmdLen {
-		t.Errorf("len = %d, want %d", len(got), maxCmdLen)
-	}
-}
-
 func TestProcInfoCmdFallback(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "5", "cmdline"), "")

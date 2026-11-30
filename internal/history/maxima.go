@@ -16,11 +16,13 @@ var maximaFields = []Field{
 // maximaMetrics 為 maximaFields 各欄位對應的記錄檔數值欄位.
 var maximaMetrics = metricsOf(maximaFields)
 
-// FieldMax 為單張 GPU 單一欄位於整個記錄檔的最大值. Runs 為最大值的出現處, 依時刻遞增,
-// 每個元素為 [起, 迄] 兩筆取樣的時刻 (Unix 微秒).
+// FieldMax 為單一裝置單一數值於整個記錄檔的最大值. Runs 為最大值的出現處, 依時刻遞增,
+// 每個元素為 [起, 迄] 兩筆取樣的時刻 (Unix 微秒). Total 只用於記憶體裝置的 mem 與 swap, 為
+// 第一處出現處第一筆取樣的總量 (位元組), 該筆取不到總量時省略; 其餘數值一律省略.
 type FieldMax struct {
 	Value float64    `json:"value"`
 	Runs  [][2]int64 `json:"runs"`
+	Total *uint64    `json:"total,omitempty"`
 }
 
 // GPUMaxima 為單張 GPU 各欄位的最大值. 整個記錄檔沒有任何數值的欄位不在 Fields 之中.
@@ -29,9 +31,27 @@ type GPUMaxima struct {
 	Fields map[Field]*FieldMax `json:"fields"`
 }
 
-// MaximaResult 為整個記錄檔的最大值, GPUs 依 id 遞增.
+// CPUMaxima 為一顆實體 CPU 的最大值. Util 為 UTIL (見 CPUUtil) 的最大值, 整個記錄檔皆沒有
+// 數值時為 null.
+type CPUMaxima struct {
+	ID   int       `json:"id"`
+	Util *FieldMax `json:"util"`
+}
+
+// MemoryMaxima 為記憶體裝置的最大值. Mem 與 Swap 為記憶體與 swap 已使用量 (位元組) 的最大值,
+// 附第一處出現處的總量; Load 為 1 分鐘平均負載的最大值. 整個記錄檔皆沒有數值者為 null.
+type MemoryMaxima struct {
+	Mem  *FieldMax `json:"mem"`
+	Swap *FieldMax `json:"swap"`
+	Load *FieldMax `json:"load"`
+}
+
+// MaximaResult 為整個記錄檔的最大值. CPUs 與 GPUs 依 id 遞增; 記錄檔沒有 CPU 的資料時 CPUs
+// 為空陣列, 沒有記憶體的資料 (協定版本 1 與加入 CPU 監看之前的記錄檔) 時 Memory 為 null.
 type MaximaResult struct {
-	GPUs []GPUMaxima `json:"gpus"`
+	CPUs   []CPUMaxima   `json:"cpus"`
+	Memory *MemoryMaxima `json:"memory"`
+	GPUs   []GPUMaxima   `json:"gpus"`
 }
 
 // maxTracker 為單一欄位掃描中的狀態.
@@ -41,7 +61,34 @@ type maxTracker struct {
 	runs [][2]int64
 	// open 為真時, 前一筆取樣屬於 runs 的最後一處, 本筆取樣同值即可延長該處.
 	open bool
+	// total 與 hasTotal 為第一處出現處第一筆取樣的總量, 只用於記憶體與 swap.
+	total    uint64
+	hasTotal bool
 }
+
+// result 回傳最大值; 整個記錄檔皆沒有數值時為 nil.
+func (m *maxTracker) result(withTotal bool) *FieldMax {
+	if !m.has {
+		return nil
+	}
+	r := &FieldMax{Value: m.max, Runs: m.runs}
+	if withTotal && m.hasTotal {
+		total := m.total
+		r.Total = &total
+	}
+	return r
+}
+
+// addTotal 與 add 相同, 另於出現新的最大值時記下該筆取樣的總量.
+func (m *maxTracker) addTotal(v float64, t int64, broken bool, total uint64, hasTotal bool) {
+	if !m.has || v > m.max {
+		m.total, m.hasTotal = total, hasTotal
+	}
+	m.add(v, t, broken)
+}
+
+// skip 表示該筆取樣沒有數值, 出現處於此結束.
+func (m *maxTracker) skip() { m.open = false }
 
 func (m *maxTracker) add(v float64, t int64, broken bool) {
 	switch {
@@ -76,6 +123,9 @@ func Maxima(path string) (*MaximaResult, error) {
 	for i := range tr {
 		tr[i] = make([]maxTracker, len(maximaFields))
 	}
+	topo := f.Topology()
+	cpuTr := make([]maxTracker, len(topo.CPUs))
+	var memTr, swapTr, loadTr maxTracker
 	it, err := f.SeekTime(math.MinInt64, false)
 	if err != nil {
 		return nil, err
@@ -107,11 +157,41 @@ func Maxima(path string) (*MaximaResult, error) {
 						}
 					}
 				}
+				h := &rec.Host
+				for ci, c := range topo.CPUs {
+					if v, ok := CPUUtil(h.LogicalUtil, c.Logical); ok {
+						cpuTr[ci].add(float64(v), rec.Time, broken)
+					} else {
+						cpuTr[ci].skip()
+					}
+				}
+				for _, mt := range []struct {
+					tr           *maxTracker
+					value, total recording.HostMetric
+				}{{&memTr, recording.HostMemUsed, recording.HostMemTotal}, {&swapTr, recording.HostSwapUsed, recording.HostSwapTotal}} {
+					if v, ok := h.Value(mt.value); ok {
+						total, hasTotal := h.Value(mt.total)
+						mt.tr.addTotal(float64(v), rec.Time, broken, total, hasTotal)
+					} else {
+						mt.tr.skip()
+					}
+				}
+				if v, ok := h.Value(recording.HostLoad1); ok {
+					loadTr.add(float64(v)/100, rec.Time, broken)
+				} else {
+					loadTr.skip()
+				}
 				broken = false
 			}
 		}
 	}
-	res := &MaximaResult{GPUs: make([]GPUMaxima, 0, len(ids))}
+	res := &MaximaResult{CPUs: make([]CPUMaxima, len(topo.CPUs)), GPUs: make([]GPUMaxima, 0, len(ids))}
+	for ci, c := range topo.CPUs {
+		res.CPUs[ci] = CPUMaxima{ID: c.ID, Util: cpuTr[ci].result(false)}
+	}
+	if topo.HostMetrics {
+		res.Memory = &MemoryMaxima{Mem: memTr.result(true), Swap: swapTr.result(true), Load: loadTr.result(false)}
+	}
 	seen := map[int]bool{}
 	for gi, id := range ids {
 		if seen[id] {
@@ -208,10 +288,12 @@ type SampleGPU struct {
 	ClockMem    *int64  `json:"clock_mem"`
 }
 
-// SampleAtResult 為 SampleAt 選到的取樣.
+// SampleAtResult 為 SampleAt 選到的取樣. 內嵌的 HostReading 為實體 CPU, 記憶體與平均負載的
+// 讀數, JSON 成員為 cpus, memory 與 load_avg.
 type SampleAtResult struct {
 	Time int64       `json:"time"`
 	GPUs []SampleGPU `json:"gpus"`
+	HostReading
 }
 
 // SampleAt 回傳記錄檔中時刻不晚於 t (含 t) 的最近一筆取樣, 選取規則與 ProcessesAt 相同.
@@ -228,7 +310,7 @@ func SampleAt(path string, t int64) (*SampleAtResult, error) {
 		case recording.KindDisconnect:
 			return false
 		case recording.KindSample:
-			res = sampleResult(rec, t)
+			res = sampleResult(rec, t, f.Topology())
 			return false
 		}
 		return true
@@ -236,7 +318,7 @@ func SampleAt(path string, t int64) (*SampleAtResult, error) {
 	return res, err
 }
 
-func sampleResult(rec *recording.Record, t int64) *SampleAtResult {
+func sampleResult(rec *recording.Record, t int64, topo recording.Topology) *SampleAtResult {
 	iv := int64(rec.IntervalMS)
 	if iv == 0 {
 		iv = defaultIntervalMS
@@ -244,7 +326,7 @@ func sampleResult(rec *recording.Record, t int64) *SampleAtResult {
 	if t-rec.Time > 2*iv*1000 {
 		return nil
 	}
-	res := &SampleAtResult{Time: rec.Time, GPUs: make([]SampleGPU, len(rec.GPUs))}
+	res := &SampleAtResult{Time: rec.Time, GPUs: make([]SampleGPU, len(rec.GPUs)), HostReading: NewHostReading(topo, &rec.Host)}
 	for i := range rec.GPUs {
 		g := &rec.GPUs[i]
 		res.GPUs[i] = SampleGPU{

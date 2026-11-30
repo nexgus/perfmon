@@ -2,6 +2,7 @@ package recording
 
 import (
 	"errors"
+	"math"
 	"slices"
 
 	"google.golang.org/protobuf/encoding/protowire"
@@ -16,8 +17,13 @@ const (
 	recGPUProcs   = 5
 	recCPUProcs   = 6
 
-	sampleInterval = 1
-	sampleGPUs     = 2
+	sampleInterval       = 1
+	sampleGPUs           = 2
+	sampleLogicalUtil    = 3
+	sampleLogicalMissing = 4
+	// sampleMemTotal 至 sampleLoad15 (5 至 11) 依序對應 HostMetric 的各值.
+	sampleMemTotal = 5
+	sampleLoad15   = 11
 
 	textText = 1
 
@@ -154,6 +160,34 @@ func encodeSample(r *Record) []byte {
 	}
 	for i := range r.GPUs {
 		b = appendBytesField(b, sampleGPUs, encodeGPUValues(&r.GPUs[i]))
+	}
+	return appendHostValues(b, &r.Host)
+}
+
+// appendHostValues 寫入編號 3 至 11 的欄位. 所有邏輯 CPU 皆沒有使用率時, 編號 3 與 4 皆不寫入;
+// 否則編號 3 恰為全部邏輯 CPU 的使用率, 沒有使用率者寫 0 並把其索引列於編號 4.
+func appendHostValues(b []byte, h *HostValues) []byte {
+	var util, missing []byte
+	found := false
+	for i, v := range h.LogicalUtil {
+		if v < 0 {
+			util = protowire.AppendVarint(util, 0)
+			missing = protowire.AppendVarint(missing, uint64(i))
+			continue
+		}
+		util = protowire.AppendVarint(util, uint64(v))
+		found = true
+	}
+	if found {
+		b = appendBytesField(b, sampleLogicalUtil, util)
+		if len(missing) > 0 {
+			b = appendBytesField(b, sampleLogicalMissing, missing)
+		}
+	}
+	for m := HostMetric(0); m < numHostMetrics; m++ {
+		if v, ok := h.Value(m); ok {
+			b = appendVarintField(b, protowire.Number(m)+sampleMemTotal, v)
+		}
 	}
 	return b
 }
@@ -386,7 +420,9 @@ func decodeSample(b []byte, ids []int, rec *Record) error {
 		rec.GPUs[i].ID = id
 	}
 	i := 0
-	return eachField(b, func(f *field) error {
+	var util, missing []uint32
+	err := eachField(b, func(f *field) error {
+		var err error
 		switch {
 		case f.num == sampleInterval && f.typ == protowire.VarintType:
 			rec.IntervalMS = uint32(f.v)
@@ -397,9 +433,28 @@ func decodeSample(b []byte, ids []int, rec *Record) error {
 				}
 			}
 			i++
+		case f.num == sampleLogicalUtil:
+			util, err = decodeCleared(util, f)
+		case f.num == sampleLogicalMissing:
+			missing, err = decodeCleared(missing, f)
+		case f.num >= sampleMemTotal && f.num <= sampleLoad15 && f.typ == protowire.VarintType:
+			rec.Host.Set(HostMetric(f.num-sampleMemTotal), f.v)
 		}
-		return nil
+		return err
 	})
+	if err != nil || len(util) == 0 {
+		return err
+	}
+	rec.Host.LogicalUtil = make([]int32, len(util))
+	for k, v := range util {
+		rec.Host.LogicalUtil[k] = int32(min(v, math.MaxInt32))
+	}
+	for _, k := range missing {
+		if int(k) < len(util) {
+			rec.Host.LogicalUtil[k] = -1
+		}
+	}
+	return nil
 }
 
 func decodeGPUValues(b []byte, g *GPUValues) error {
@@ -444,7 +499,8 @@ func decodeEngineValues(b []byte) (map[string]uint64, error) {
 	return m, err
 }
 
-// decodeCleared 解出 cleared 欄位, packed 與逐筆兩種編碼皆接受.
+// decodeCleared 解出 repeated uint32 欄位 (cleared, logical_cpu_util 與 logical_cpu_missing),
+// packed 與逐筆兩種編碼皆接受.
 func decodeCleared(dst []uint32, f *field) ([]uint32, error) {
 	if f.typ == protowire.VarintType {
 		return append(dst, uint32(f.v)), nil

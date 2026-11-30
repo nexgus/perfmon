@@ -73,6 +73,7 @@ type Writer struct {
 	f        *os.File
 	path     string
 	ids      []int
+	topo     Topology
 	tBase    int64
 	tsBase   float64
 	lastTime int64
@@ -92,21 +93,27 @@ type Writer struct {
 	// resetTime 為最近一個列表重設區塊第一筆記錄的時刻, hasReset 為假表示尚未決定任何列表重設區塊.
 	resetTime int64
 	hasReset  bool
-	// gpuPrev 為 GPU 程序列表的比較對象.
+	// gpuPrev 與 cpuPrev 為 GPU 與 CPU 程序列表的比較對象.
 	gpuPrev map[gpuKey]*GPUProc
+	cpuPrev map[cpuKey]*CPUProc
 	closed  bool
 }
 
 // Create 於 `<dataDir>/history/<主機目錄>/` 建立版本 2 的記錄檔並寫入固定區與說明區.
-// 呼叫端應於收到第一筆 sample 訊息時才呼叫, 且 GPU 張數為 0 時回傳 ErrNoGPU, 不建立檔案.
+// 呼叫端應於收到第一筆 sample 訊息時才呼叫. GPU 張數為 0 且 devices 訊息沒有 CPU 與記憶體的
+// 資料 (協定版本 1) 時回傳 ErrNoDevices, 不建立檔案; 沒有 GPU 而有 CPU 與記憶體的主機照常建立.
 // 檔名由 TWall0 換算為本機時區, 同名時依序加 `-2`, `-3`.
 func Create(dataDir string, h Header) (*Writer, error) {
 	ids, err := parseGPUIDs(h.Devices, true)
 	if err != nil {
 		return nil, err
 	}
-	if len(ids) == 0 {
-		return nil, ErrNoGPU
+	topo, err := ParseTopology(h.Devices)
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 && !topo.HostMetrics && len(topo.Logical) == 0 {
+		return nil, ErrNoDevices
 	}
 	if len(ids) > math.MaxUint16 {
 		return nil, fmt.Errorf("recording: too many GPUs: %d", len(ids))
@@ -155,11 +162,13 @@ func Create(dataDir string, h Header) (*Writer, error) {
 		f:       f,
 		path:    path,
 		ids:     ids,
+		topo:    topo,
 		tBase:   h.TWall0,
 		tsBase:  h.TS0,
 		size:    int64(len(out)),
 		base:    int64(len(out)),
 		gpuPrev: map[gpuKey]*GPUProc{},
+		cpuPrev: map[cpuKey]*CPUProc{},
 	}, nil
 }
 
@@ -181,6 +190,9 @@ func (w *Writer) NumGPUs() int { return len(w.ids) }
 
 // GPUIDs 回傳說明區 devices.gpus 各元素的 id, 順序與取樣記錄的 gpus 相同.
 func (w *Writer) GPUIDs() []int { return append([]int(nil), w.ids...) }
+
+// Topology 回傳說明區 devices 訊息中 CPU 與記憶體的組成. 呼叫端不得修改其內容.
+func (w *Writer) Topology() Topology { return w.topo }
 
 // BeginConnection 設定新一次連線的時間基準, 即本機收到該次連線第一筆 sample 訊息的時刻與該筆的 ts.
 // 第一次連線的基準於 Create 時即取自說明區. 基準不存入檔案.
@@ -227,45 +239,98 @@ func (w *Writer) addRecord(r *Record) {
 		if w.bufReset {
 			w.resetTime, w.hasReset = r.Time, true
 			w.gpuPrev = map[gpuKey]*GPUProc{}
+			w.cpuPrev = map[cpuKey]*CPUProc{}
 		}
 	}
 	w.bufLast = r.Time
 	w.buf = appendRecord(w.buf, r)
 }
 
-// AddSample 加入一筆取樣記錄, 並在 GPU 程序列表與前一次取樣不同時緊接加入一筆 GPU 程序變動
-// 記錄, 回傳兩者的時刻. gpus 以 id 與說明區的 GPU 配對, 缺少的 GPU 所有欄位皆無值. procs 為
-// 各 GPU 的 procs 陣列; 不是 JSON 物件或沒有整數 pid 的元素不列入程序列表, 並回報於 err,
-// 其他記錄照常加入.
+// AddSample 等同只含 GPU 資料的 Add.
 func (w *Writer) AddSample(ts float64, intervalMS int, gpus []GPUSample, procs []GPUProcs) (int64, error) {
-	var cur []GPUProc
+	return w.Add(Sample{TS: ts, IntervalMS: intervalMS, GPUs: gpus, GPUProcs: procs})
+}
+
+// Sample 為一筆 sample 訊息要寫入的內容.
+type Sample struct {
+	// TS 為 sample 訊息的 ts, IntervalMS 為當時的取樣間隔.
+	TS         float64
+	IntervalMS int
+	// GPUs 以 id 與說明區的 GPU 配對, 缺少的 GPU 所有欄位皆無值.
+	GPUs []GPUSample
+	// Host 為主機整體的數值, LogicalUtil 須依 Topology().Logical 的順序排列.
+	Host HostValues
+	// GPUProcs 為各 GPU 的 gpu_procs 陣列.
+	GPUProcs []GPUProcs
+	// CPUProcs 為 cpu_procs 陣列的各元素; nil 與空陣列皆表示沒有程序.
+	CPUProcs []json.RawMessage
+}
+
+// Add 加入一筆取樣記錄, 並在 GPU 與 CPU 程序列表各自與前一次取樣不同時, 依序緊接加入一筆
+// 該種類的程序變動記錄, 回傳這些記錄的時刻. 不是 JSON 物件或沒有整數識別欄位的程序元素不列入
+// 程序列表, 並回報於 err, 其他記錄照常加入.
+func (w *Writer) Add(s Sample) (int64, error) {
+	var gpuCur []GPUProc
+	var cpuCur []CPUProc
 	var errs []error
-	for _, gp := range procs {
+	for _, gp := range s.GPUProcs {
 		for _, raw := range gp.Procs {
 			p, err := parseGPUProc(int64(gp.GPU), raw)
 			if err != nil {
 				errs = append(errs, err)
 				continue
 			}
-			cur = append(cur, p)
+			gpuCur = append(gpuCur, p)
 		}
+	}
+	for _, raw := range s.CPUProcs {
+		p, err := parseCPUProc(raw)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		cpuCur = append(cpuCur, p)
+	}
+	host := s.Host
+	if len(host.LogicalUtil) != len(w.topo.Logical) || !hasUtil(host.LogicalUtil) {
+		host.LogicalUtil = nil
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	t := w.clampTime(w.timeLocked(ts))
-	iv := uint32(min(max(intervalMS, 0), math.MaxUint32))
-	w.addRecord(&Record{Kind: KindSample, Time: t, IntervalMS: iv, GPUs: SampleValues(w.ids, gpus)})
-	if changes := diffGPU(w.gpuPrev, cur); len(changes) > 0 {
+	t := w.clampTime(w.timeLocked(s.TS))
+	iv := uint32(min(max(s.IntervalMS, 0), math.MaxUint32))
+	w.addRecord(&Record{Kind: KindSample, Time: t, IntervalMS: iv, GPUs: SampleValues(w.ids, s.GPUs), Host: host})
+	if changes := diffGPU(w.gpuPrev, gpuCur); len(changes) > 0 {
 		w.addRecord(&Record{Kind: KindGPUProcs, Time: t, GPUProcs: changes})
 	}
-	next := make(map[gpuKey]*GPUProc, len(cur))
-	for i := range cur {
-		if k := cur[i].key(); next[k] == nil {
-			next[k] = &cur[i]
+	if changes := diffCPU(w.cpuPrev, cpuCur); len(changes) > 0 {
+		w.addRecord(&Record{Kind: KindCPUProcs, Time: t, CPUProcs: changes})
+	}
+	gpuNext := make(map[gpuKey]*GPUProc, len(gpuCur))
+	for i := range gpuCur {
+		if k := gpuCur[i].key(); gpuNext[k] == nil {
+			gpuNext[k] = &gpuCur[i]
 		}
 	}
-	w.gpuPrev = next
+	w.gpuPrev = gpuNext
+	cpuNext := make(map[cpuKey]*CPUProc, len(cpuCur))
+	for i := range cpuCur {
+		if k := cpuCur[i].key(); cpuNext[k] == nil {
+			cpuNext[k] = &cpuCur[i]
+		}
+	}
+	w.cpuPrev = cpuNext
 	return t, errors.Join(errs...)
+}
+
+// hasUtil 回報 util 中是否有任一邏輯 CPU 有使用率.
+func hasUtil(util []int32) bool {
+	for _, v := range util {
+		if v >= 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // AddError 加入一筆錯誤記錄, 回傳其時刻. 文字原樣存入, 不截斷.

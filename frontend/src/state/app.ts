@@ -7,7 +7,7 @@ import type {
   Choices,
   ConnectError,
   Curve,
-  Field,
+  HiddenDevices,
   HostConn,
   HostKeyPrompt,
   HostStatus,
@@ -16,6 +16,7 @@ import type {
   KeySetupResult,
   Language,
   Live,
+  Process,
   ProcFilter,
   ProcSort,
   Prompt,
@@ -70,11 +71,29 @@ export interface HistoryState {
   maxSel: MaxSelection | null;
 }
 
-// MaxSelection 為最大值卡片中選取的一格: GPU 編號與欄位, 以及固定時刻所在的出現處
-// (由 0 起算, 依時刻遞增).
+// DeviceKey 為裝置的識別: 實體 CPU 為 "cpu:<編號>", 記憶體為 "mem", GPU 為 "gpu:<編號>".
+export type DeviceKey = string;
+
+// MaxColumn 為最大值卡片的數值欄位.
+export type MaxColumn =
+  | "util"
+  | "sm_util"
+  | "sm_occupancy"
+  | "tensor_util"
+  | "mem"
+  | "swap"
+  | "load"
+  | "temp"
+  | "fan"
+  | "power"
+  | "clock_gpu"
+  | "clock_mem";
+
+// MaxSelection 為最大值卡片中選取的一格: 裝置與欄位, 以及固定時刻所在的出現處 (由 0 起算,
+// 依時刻遞增).
 export interface MaxSelection {
-  gpu: number;
-  field: Field;
+  device: DeviceKey;
+  column: MaxColumn;
   index: number;
 }
 
@@ -264,7 +283,19 @@ function onHostEvent(st: HostStatus): void {
 }
 
 export function emptyLive(id: string): Live {
-  return { host: id, devices: null, conn_start: 0, has_sample: false, time: 0, interval_ms: 0, gpus: [], procs: [] };
+  return {
+    host: id,
+    devices: null,
+    conn_start: 0,
+    has_sample: false,
+    time: 0,
+    interval_ms: 0,
+    gpus: [],
+    cpus: null,
+    memory: null,
+    load_avg: null,
+    processes: null,
+  };
 }
 
 // init 讀取設定, 主機清單與即時資料, 並註冊後端事件. 回傳的函數取消註冊.
@@ -413,17 +444,36 @@ export function setCurves(v: Curve[]): Promise<void> {
   return saveSetting("curves", v, () => backend.setCurves(v));
 }
 
-export async function setGPUCollapsed(hostID: string, gpuID: number, collapsed: boolean): Promise<void> {
-  const s = settingsStore.get();
-  const all = { ...(s?.collapsed_gpus ?? {}) };
-  const ids = new Set(all[hostID] ?? []);
-  if (collapsed) {
-    ids.add(gpuID);
+// setChartsHidden 切換裝置區是否為精簡狀態; 所有主機與歷史畫面共用.
+export function setChartsHidden(hidden: boolean): Promise<void> {
+  return saveSetting("charts_hidden", hidden, () => backend.setChartsHidden(hidden));
+}
+
+const sortIDs = (ids: Iterable<number>) => [...new Set(ids)].sort((a, b) => a - b);
+
+// setHiddenDevices 以 hidden 取代一台主機隱藏的裝置; 監看畫面與歷史畫面共用. 沒有隱藏任何
+// 裝置時清除該主機的記錄.
+export async function setHiddenDevices(hostID: string, hidden: HiddenDevices): Promise<void> {
+  const h: HiddenDevices = { cpus: sortIDs(hidden.cpus ?? []), memory: hidden.memory, gpus: sortIDs(hidden.gpus ?? []) };
+  const all = { ...(settingsStore.get()?.hidden_devices ?? {}) };
+  if ((h.cpus?.length ?? 0) === 0 && !h.memory && (h.gpus?.length ?? 0) === 0) {
+    delete all[hostID];
   } else {
-    ids.delete(gpuID);
+    all[hostID] = h;
   }
-  all[hostID] = [...ids].sort((a, b) => a - b);
-  await saveSetting("collapsed_gpus", all, () => backend.setGPUCollapsed(hostID, gpuID, collapsed));
+  await saveSetting("hidden_devices", all, () => backend.setHiddenDevices(hostID, h));
+}
+
+// setLogicalCPUCurves 以 ids (依加入的先後) 取代一台主機已加入曲線圖的邏輯 CPU; 監看畫面與
+// 歷史畫面共用.
+export async function setLogicalCPUCurves(hostID: string, ids: number[]): Promise<void> {
+  const all = { ...(settingsStore.get()?.logical_cpu_curves ?? {}) };
+  if (ids.length === 0) {
+    delete all[hostID];
+  } else {
+    all[hostID] = ids;
+  }
+  await saveSetting("logical_cpu_curves", all, () => backend.setLogicalCPUCurves(hostID, ids));
 }
 
 // setProcessesCollapsed 記住一台主機的程序卡片是否收合; 監看畫面與歷史畫面共用.
@@ -448,13 +498,14 @@ export async function setMaximaCollapsed(hostID: string, collapsed: boolean): Pr
   await saveSetting("collapsed_maxima", [...ids].sort(), () => backend.setMaximaCollapsed(hostID, collapsed));
 }
 
-// defaultProcSort 為程序卡片的預設排序方式, 依 GPU 遞增.
-export const defaultProcSort: ProcSort = { column: "gpu", order: "asc" };
+// defaultProcSort 為程序卡片的預設排序方式, 依 PID 遞增.
+export const defaultProcSort: ProcSort = { column: "pid", order: "asc" };
 
 // normalizeProcFilter 去除文字條件的前後空白, GPU 編號去除重複並由小到大排列.
 export function normalizeProcFilter(f: ProcFilter): ProcFilter {
   return {
-    gpus: [...new Set(f.gpus ?? [])].sort((a, b) => a - b),
+    gpus: sortIDs(f.gpus ?? []),
+    no_gpu: f.no_gpu,
     user: f.user.trim(),
     command: f.command.trim(),
   };
@@ -462,7 +513,7 @@ export function normalizeProcFilter(f: ProcFilter): ProcFilter {
 
 // procFilterEmpty 回傳過濾條件是否沒有任何條件.
 export function procFilterEmpty(f: ProcFilter | undefined): boolean {
-  return !f || ((f.gpus?.length ?? 0) === 0 && f.user === "" && f.command === "");
+  return !f || ((f.gpus?.length ?? 0) === 0 && !f.no_gpu && f.user === "" && f.command === "");
 }
 
 // setProcessSort 記住一台主機的程序卡片排序方式; 監看畫面與歷史畫面共用.
@@ -489,22 +540,28 @@ export async function setProcessFilter(hostID: string, filter: ProcFilter): Prom
   await saveSetting("proc_filters", all, () => backend.setProcessFilter(hostID, f));
 }
 
-// PinnedProc 為程序卡片中一列置頂的程序, 以 GPU 編號, PID 與指令識別. user 為置頂期間
-// 最後一次取得的使用者名稱.
+// PinnedProc 為程序卡片中一列置頂的程序, 以 PID 與啟動時刻識別; 只出現於 GPU 程序列表的
+// 程序沒有啟動時刻 (null), 以 PID 識別. user, cmd 與 gpus 為置頂期間最後一次取得的使用者,
+// 指令與所使用的 GPU, 供程序不在所示的列表中時顯示與過濾.
 export interface PinnedProc {
-  gpu: number;
   pid: number;
-  cmd: string;
+  start_time: number | null;
   user: string;
+  cmd: string;
+  gpus: number[];
 }
 
 // pinsStore 為各主機置頂的程序, 鍵為主機識別字串, 依置頂的先後排列. 只存在於程式執行
 // 期間, 不存入設定檔; 監看畫面與歷史畫面共用.
 export const pinsStore = new Store<Record<string, PinnedProc[]>>({});
 
-// samePinned 回傳 a 與 b 是否為同一列: GPU 編號, PID 與指令皆相同.
-export function samePinned(a: { gpu: number; pid: number; cmd: string }, b: { gpu: number; pid: number; cmd: string }): boolean {
-  return a.gpu === b.gpu && a.pid === b.pid && a.cmd === b.cmd;
+// samePinned 回傳 a 與 b 是否為同一列: PID 與啟動時刻皆相同.
+export function samePinned(a: { pid: number; start_time: number | null }, b: { pid: number; start_time: number | null }): boolean {
+  return a.pid === b.pid && a.start_time === b.start_time;
+}
+
+function pinOf(p: PinnedProc): PinnedProc {
+  return { pid: p.pid, start_time: p.start_time, user: p.user, cmd: p.cmd, gpus: p.gpus };
 }
 
 // setPinned 把一台主機的一列程序置頂或解除置頂.
@@ -512,7 +569,7 @@ export function setPinned(hostID: string, p: PinnedProc, pinned: boolean): void 
   pinsStore.update((all) => {
     const list = all[hostID] ?? [];
     const rest = list.filter((x) => !samePinned(x, p));
-    const next = pinned ? [...rest, { gpu: p.gpu, pid: p.pid, cmd: p.cmd, user: p.user }] : rest;
+    const next = pinned ? [...rest, pinOf(p)] : rest;
     if (next.length === list.length && !pinned) {
       return all;
     }
@@ -526,8 +583,11 @@ export function setPinned(hostID: string, p: PinnedProc, pinned: boolean): void 
   });
 }
 
-// refreshPinnedUsers 以 procs 中取得的使用者名稱更新該主機置頂的列; 沒有改變時不更新.
-export function refreshPinnedUsers(hostID: string, procs: { gpu: number; pid: number; cmd: string; user: string }[]): void {
+const sameIDs = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+// refreshPinned 以 procs 中取得的使用者, 指令與所使用的 GPU 更新該主機置頂的列; 沒有改變時
+// 不更新.
+export function refreshPinned(hostID: string, procs: Process[]): void {
   const list = pinsStore.get()[hostID];
   if (!list) {
     return;
@@ -535,9 +595,13 @@ export function refreshPinnedUsers(hostID: string, procs: { gpu: number; pid: nu
   let changed = false;
   const next = list.map((x) => {
     const p = procs.find((q) => samePinned(q, x));
-    if (p && p.user !== x.user) {
+    if (!p) {
+      return x;
+    }
+    const gpus = p.gpus.map((g) => g.gpu);
+    if (p.user !== x.user || p.cmd !== x.cmd || !sameIDs(gpus, x.gpus)) {
       changed = true;
-      return { ...x, user: p.user };
+      return { ...x, user: p.user, cmd: p.cmd, gpus };
     }
     return x;
   });
@@ -586,8 +650,8 @@ export async function updateHost(id: string, conn: HostConn): Promise<HostStatus
       delete next[id];
       return next;
     });
-    // 收合狀態與程序卡片的排序方式及過濾條件由後端隨主機的識別轉移, 重新讀取設定以
-    // 取得新的鍵. 置頂不存入設定檔, 於此轉移.
+    // 收合狀態, 隱藏的裝置, 已加入曲線圖的邏輯 CPU 與程序卡片的排序方式及過濾條件由後端
+    // 隨主機的識別轉移, 重新讀取設定以取得新的鍵. 置頂不存入設定檔, 於此轉移.
     movePins(id, st.id);
     void refreshSettings();
   }
@@ -699,6 +763,11 @@ export function setHistoryPinned(pinned: number | null): void {
 // selectHistoryMax 選取最大值卡片的一格, 並把固定時刻設為所選出現處的時刻 t.
 export function selectHistoryMax(sel: MaxSelection, t: number): void {
   historyStore.update((h) => ({ ...h, pinned: t, maxSel: sel }));
+}
+
+// clearHistoryMaxSel 解除最大值卡片的選取, 固定時刻保留; 用於所選的裝置被隱藏時.
+export function clearHistoryMaxSel(): void {
+  historyStore.update((h) => (h.maxSel === null ? h : { ...h, maxSel: null }));
 }
 
 // reportOperationFailure 把某項操作失敗的原因顯示於錯誤視窗.

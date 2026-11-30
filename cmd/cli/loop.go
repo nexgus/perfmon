@@ -8,14 +8,16 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
+	"perfmon/internal/host"
 	"perfmon/internal/protocol"
 )
 
-// sampleTimeout 為單次取樣的逾時. NVML 偶爾會卡住 (例如 GPU 重設中), 逾時即
-// 輸出 error 訊息, 主迴圈不等待.
+// sampleTimeout 為單次取樣的逾時, 涵蓋 CPU 與 GPU 的讀取. NVML 偶爾會卡住
+// (例如 GPU 重設中), 逾時即輸出 error 訊息, 主迴圈不等待.
 const sampleTimeout = 3 * time.Second
 
 // maxLineLen 為 stdin 單行的最大長度, 超過者整行捨棄並回應 error 訊息.
@@ -26,6 +28,13 @@ type collector interface {
 	Devices() []protocol.Device
 	Sample(withProcs bool) []protocol.GPUSample
 	Close()
+}
+
+// hostCollector 為主迴圈所需的主機 CPU 與記憶體取樣介面, 由 host.Collector
+// 實作, 測試時可替換.
+type hostCollector interface {
+	CPUs() []protocol.CPU
+	Sample(want host.Want) host.Sample
 }
 
 // clock 產生 ts. 啟動時讀取一次系統時鐘, 之後每筆 ts 為該讀數加上單調時鐘
@@ -100,6 +109,8 @@ type loopConfig struct {
 	// stdin, 也不啟用看門狗.
 	steps int
 	stdin io.Reader
+	// host 為主機 CPU 與記憶體的取樣來源, nil 時不輸出這些資料.
+	host hostCollector
 	// watchdog 為看門狗逾時, 測試時可縮短.
 	watchdog time.Duration
 	// signals 為結束訊號的來源, nil 時自行向作業系統註冊.
@@ -109,6 +120,7 @@ type loopConfig struct {
 // sampleResult 為取樣 goroutine 的結果.
 type sampleResult struct {
 	ts   protocol.Timestamp
+	host host.Sample
 	gpus []protocol.GPUSample
 }
 
@@ -142,6 +154,9 @@ func runLoop(cfg loopConfig, col collector, stdout, stderr io.Writer, hostname, 
 		Hostname: hostname,
 		GPUs:     col.Devices(),
 	}
+	if cfg.host != nil {
+		devs.CPUs = cfg.host.CPUs()
+	}
 	if err := out.send(devs); err != nil {
 		logf("stdout write failed, exiting: %v", err)
 		return 1
@@ -173,10 +188,27 @@ func runLoop(cfg loopConfig, col collector, stdout, stderr io.Writer, hostname, 
 		}
 		busy = true
 		timedOut = false
-		withProcs := fields[protocol.FieldProcs]
+		withProcs := fields[protocol.FieldGPUProcs]
+		want := host.Want{
+			LogicalCPUs: fields[protocol.FieldLogicalCPUs],
+			Memory:      fields[protocol.FieldMemory],
+			LoadAvg:     fields[protocol.FieldLoadAvg],
+			CPUProcs:    fields[protocol.FieldCPUProcs],
+		}
 		ts := clk.now()
 		go func() {
-			results <- sampleResult{ts: ts, gpus: col.Sample(withProcs)}
+			r := sampleResult{ts: ts}
+			var wg sync.WaitGroup
+			if cfg.host != nil {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					r.host = cfg.host.Sample(want)
+				}()
+			}
+			r.gpus = col.Sample(withProcs)
+			wg.Wait()
+			results <- r
 		}()
 		timeout.Reset(sampleTimeout)
 	}
@@ -201,7 +233,13 @@ func runLoop(cfg loopConfig, col collector, stdout, stderr io.Writer, hostname, 
 			for i := range r.gpus {
 				fields.apply(&r.gpus[i])
 			}
-			if err := out.send(protocol.Sample{Type: protocol.TypeSample, TS: r.ts, GPUs: r.gpus}); err != nil {
+			smp := protocol.Sample{
+				Type: protocol.TypeSample, TS: r.ts,
+				LogicalCPUs: r.host.LogicalCPUs, Memory: r.host.Memory,
+				LoadAvg: r.host.LoadAvg, CPUProcs: r.host.CPUProcs,
+				GPUs: r.gpus,
+			}
+			if err := out.send(smp); err != nil {
 				logf("stdout write failed, exiting: %v", err)
 				return 1
 			}

@@ -1,25 +1,56 @@
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { backend } from "../api/backend";
-import type { Curve, Device, Field, FieldMax, LiveGPU, LiveProcess, QueryResult, RecordingInfo, RecordingMaxima } from "../api/types";
-import type { ChartEdge, ChartGap, ChartLegendExtra, ChartMarks } from "../chart/Chart";
+import type {
+  CPU,
+  CPUReading,
+  Curve,
+  Field,
+  FieldMax,
+  LiveGPU,
+  MemoryReading,
+  Process,
+  QueryResult,
+  RecordingInfo,
+  RecordingMaxima,
+} from "../api/types";
+import type { ChartEdge, ChartGap, ChartSeries } from "../chart/Chart";
 import { createHoverStore } from "../chart/hoverStore";
 import { gpuSeries, toChartData, type FileMaxValues } from "../chart/gpuSeries";
+import { cpuSeries, memSeries } from "../chart/hostSeries";
+import { DeviceArea, type DeviceChartProps, type DeviceMarks } from "../devices/DeviceArea";
+import {
+  deviceList,
+  isHidden,
+  logicalQuery,
+  removeLogicalCurve,
+  useHidden,
+  useLogicalCurves,
+  type Readings,
+} from "../devices/model";
+import { useChartWidth } from "../devices/useChartWidth";
 import { formatClock } from "../format";
 import { useT } from "../i18n";
-import { setGPUCollapsed, setMaximaCollapsed, setProcessesCollapsed, useSizeUnits, type MaxSelection } from "../state/app";
-import { GpuRow } from "../monitor/GpuRow";
 import { ProcessTable } from "../monitor/ProcessTable";
-import { useStore } from "../state/store";
 import { useCurveFeed } from "../monitor/useCurveFeed";
-import { findMax, MaximaCard, maxColumns } from "./MaximaCard";
-import { historyFields, liveAt, sampleGPU } from "./readout";
+import {
+  clearHistoryMaxSel,
+  setMaximaCollapsed,
+  setProcessesCollapsed,
+  useSizeUnits,
+  type DeviceKey,
+  type MaxSelection,
+} from "../state/app";
+import { useStore } from "../state/store";
+import { columnLegend, findMax, MaximaCard } from "./MaximaCard";
+import { cpuReadingAt, historyFields, liveAt, loadAt, memoryAt, sampleGPU } from "./readout";
 import { useMaxima } from "./useMaxima";
 import { useProcessesAt } from "./useProcessesAt";
 import { useSampleAt } from "./useSampleAt";
 
-const noGPUs: number[] = [];
-const noDevices: Device[] = [];
-const noProcs: LiveProcess[] = [];
+const noCPUs: CPU[] = [];
+const noProcs: Process[] = [];
+// MaxQueryWidth 為曲線查詢的像素寬度上限, 不得大於後端的 MaxWidth.
+const MaxQueryWidth = 4096;
 // 歷史畫面的曲線圖共用的滑鼠狀態.
 const hoverStore = createHoverStore();
 
@@ -37,8 +68,16 @@ function fileMaxOf(maxima: RecordingMaxima | null | undefined, gpu: number): Fil
   return out;
 }
 
-function queryRecording(path: string, from: number, to: number, width: number, fields: Field[]): Promise<QueryResult | null> {
-  return backend.queryRecording(path, from, to, width, fields);
+function queryRecording(path: string, from: number, to: number, width: number, fields: Field[], logical: number[]): Promise<QueryResult | null> {
+  return backend.queryRecording(path, from, to, width, fields, logical, true);
+}
+
+// Shown 為讀數最近一次所示的內容, 供固定時刻的取樣查得之前維持前一個畫面的讀數.
+interface Shown {
+  gpus: Map<number, LiveGPU | undefined>;
+  cpus: Map<number, CPUReading | undefined>;
+  memory: MemoryReading | undefined;
+  load: (number | null)[] | undefined;
 }
 
 export interface HistoryBlockProps {
@@ -47,9 +86,10 @@ export interface HistoryBlockProps {
   from: number;
   to: number;
   curves: Curve[];
-  collapsedGPUs: number[] | undefined;
   procsCollapsed: boolean;
   maximaCollapsed: boolean;
+  // compact 為真時裝置區為精簡狀態, 不查詢曲線.
+  compact: boolean;
   // pinned 為歷史畫面的固定時刻 (Unix 微秒), null 為未固定. onPin 於點選曲線圖時
   // 回報該處的時刻.
   pinned: number | null;
@@ -64,18 +104,20 @@ export interface HistoryBlockProps {
   onZoom: (factor: number, at: number) => void;
 }
 
-// HistoryBlock 為歷史畫面中記錄檔的內容: 最大值卡片, 每張 GPU 的卡片與程序卡片. 文字
-// 讀數與程序卡片顯示滑鼠在曲線圖上所指的時刻; 滑鼠不在曲線圖上時, 有固定時刻則顯示固定
-// 時刻, 否則顯示顯示範圍右緣的時刻. 固定時刻的文字讀數為當筆取樣的實際數值, 不取曲線
-// 查詢的平均值.
+// HistoryBlock 為歷史畫面中記錄檔的內容: 最大值卡片, 裝置區與程序卡片. 讀數與程序卡片顯示
+// 滑鼠在曲線圖上所指的時刻; 滑鼠不在曲線圖上時, 有固定時刻則顯示固定時刻, 否則顯示顯示
+// 範圍右緣的時刻. 固定時刻的讀數為當筆取樣的實際數值, 不取曲線查詢的平均值. 其餘時刻的
+// 所有讀數 (含精簡狀態), 取曲線查詢於所指像素的平均值: 曲線查詢另附讀數用的序列, 涵蓋 GPU 的
+// 各項, 各實體 CPU 的 UTIL, 邏輯 CPU 小格, 記憶體, swap 與平均負載, 使同一張小卡上的數值
+// 出自同一個像素.
 export const HistoryBlock = memo(function HistoryBlock({
   info,
   from,
   to,
   curves,
-  collapsedGPUs,
   procsCollapsed,
   maximaCollapsed,
+  compact,
   pinned,
   onPin,
   maxSel,
@@ -86,23 +128,42 @@ export const HistoryBlock = memo(function HistoryBlock({
 }: HistoryBlockProps) {
   const t = useT();
   const units = useSizeUnits();
-  const gpus = info.devices?.gpus ?? noDevices;
-  const collapsed = collapsedGPUs ?? noGPUs;
-  const anyExpanded = gpus.some((g) => !collapsed.includes(g.id));
-  const [chartWidth, setChartWidth] = useState(0);
+  const devices = info.devices;
+  const gpus = devices.gpus;
+  const cpus = devices.cpus ?? noCPUs;
+  const [chartWidth, widthFor] = useChartWidth();
   const hover = useStore(hoverStore, (h) => h.t);
-  const onWidth = useCallback((w: number) => setChartWidth(w), []);
-  const onToggle = useCallback(
-    (gpuID: number, c: boolean) => void setGPUCollapsed(info.host, gpuID, c),
-    [info.host],
-  );
   const onToggleProcs = useCallback((c: boolean) => void setProcessesCollapsed(info.host, c), [info.host]);
   const onToggleMaxima = useCallback((c: boolean) => void setMaximaCollapsed(info.host, c), [info.host]);
   const maxima = useMaxima(info.path);
 
-  const result = useCurveFeed(info.path, anyExpanded, from, to, chartWidth, historyFields, queryRecording);
+  const hidden = useHidden(info.host);
+  const list = useMemo(() => deviceList(devices), [devices]);
+  const shown = useMemo(() => list.filter((d) => !isHidden(hidden, d)), [list, hidden]);
+  const logical = useLogicalCurves(info.host, cpus);
+  const logicalIDs = logicalQuery(
+    logical.picks,
+    shown.filter((d) => d.kind === "cpu").map((d) => d.id),
+  );
+  const logicalKey = logicalIDs.join(",");
+  const query = useMemo(() => logicalIDs, [logicalKey]);
 
-  const sample = useSampleAt(info.path, pinned);
+  // 精簡狀態沒有曲線圖可量測寬度, 查詢沿用最後一次量得的寬度, 從未量得時以視窗寬度為準.
+  const lastWidth = useRef(0);
+  if (chartWidth > 0) {
+    lastWidth.current = chartWidth;
+  }
+  const queryWidth = compact ? Math.min(MaxQueryWidth, lastWidth.current > 0 ? lastWidth.current : Math.max(1, window.innerWidth)) : chartWidth;
+  const result = useCurveFeed(info.path, shown.length > 0, from, to, queryWidth, historyFields, query, queryRecording);
+  const curveResult = compact ? null : result;
+
+  // 已選取之格所屬的裝置被隱藏時, 選取隨之解除, 固定時刻保留.
+  const selHidden = maxSel !== null && !shown.some((d) => d.key === maxSel.device);
+  useEffect(() => {
+    if (selHidden) {
+      clearHistoryMaxSel();
+    }
+  }, [selHidden]);
 
   // 記錄檔起訖之外的時段沒有資料, 以無資料時段標示.
   const outside = useMemo((): ChartGap[] => {
@@ -126,101 +187,125 @@ export const HistoryBlock = memo(function HistoryBlock({
     return out;
   }, [info.start, info.end, from, to, t]);
 
-  const data = useMemo(() => (result ? toChartData(result, t, outside) : null), [result, t, outside]);
-  const seriesByGPU = useMemo(() => {
-    const m = new Map<number, ReturnType<typeof gpuSeries>>();
-    if (result) {
-      for (const g of gpus) {
-        m.set(g.id, gpuSeries(result, g.id, g, curves, units, t, fileMaxOf(maxima, g.id)));
+  const data = useMemo(() => (curveResult ? toChartData(curveResult, t, outside) : null), [curveResult, t, outside]);
+  const series = useMemo(() => {
+    const m = new Map<DeviceKey, ChartSeries[]>();
+    if (curveResult) {
+      for (const d of list) {
+        if (d.kind === "cpu") {
+          m.set(d.key, cpuSeries(curveResult, d.id, logical.picks.get(d.id) ?? [], t, (id) => removeLogicalCurve(info.host, id)));
+        } else if (d.kind === "mem") {
+          m.set(d.key, memSeries(curveResult, t));
+        } else {
+          m.set(d.key, gpuSeries(curveResult, d.id, d.gpu, curves, units, t, fileMaxOf(maxima, d.id)));
+        }
       }
     }
     return m;
-  }, [result, gpus, curves, units, t, maxima]);
+  }, [curveResult, list, logical.picks, curves, units, t, maxima, info.host]);
 
-  // 選取最大值時, 該 GPU 的曲線圖頂端標出該欄位的所有出現處, 圖例最後加一項說明.
-  const selMax = maxSel ? findMax(maxima, maxSel.gpu, maxSel.field) : undefined;
-  const marks = useMemo((): ChartMarks | null => (selMax ? { runs: selMax.runs, color: "--text" } : null), [selMax]);
-  const selLegend = maxSel ? maxColumns.find((c) => c.field === maxSel.field)?.legend : undefined;
-  const markLegend = useMemo(
-    (): ChartLegendExtra | null =>
-      selMax && selLegend ? { key: "max-marks", label: t("history.maxMarks", { name: t(selLegend) }), color: "--text" } : null,
-    [selMax, selLegend, t],
-  );
+  // 選取最大值時, 該裝置的曲線圖頂端標出該欄位的所有出現處, 圖例最後加一項說明.
+  const selDevice = maxSel ? shown.find((d) => d.key === maxSel.device) : undefined;
+  const selMax = maxSel ? findMax(maxima, maxSel.device, maxSel.column) : undefined;
+  const marks = useMemo((): DeviceMarks | null => {
+    if (!maxSel || !selMax || !selDevice) {
+      return null;
+    }
+    return {
+      device: maxSel.device,
+      marks: { runs: selMax.runs, color: "--text" },
+      legend: { key: "max-marks", label: t("history.maxMarks", { name: columnLegend(maxSel.column, selDevice, t) }), color: "--text" },
+    };
+  }, [maxSel, selMax, selDevice, t]);
 
   // 有固定時刻且滑鼠不在曲線圖上時, 讀數取固定時刻的取樣; 查得之前維持前一個畫面的讀數.
   const readAt = hover ?? pinned ?? to;
   const fromSample = hover === null && pinned !== null;
+  const sample = useSampleAt(info.path, pinned);
   const sampleReady = sample !== undefined && sample.path === info.path && sample.t === pinned;
-  const shown = useRef(new Map<number, LiveGPU | undefined>());
-  const readout = (gpuID: number): LiveGPU | undefined => {
-    let v: LiveGPU | undefined;
-    if (!fromSample) {
-      v = liveAt(result, gpuID, readAt);
-    } else if (sampleReady && sample) {
-      v = sampleGPU(sample.sample, gpuID);
-    } else {
-      v = shown.current.get(gpuID);
-    }
-    shown.current.set(gpuID, v);
-    return v;
+  const last = useRef<Shown>({ gpus: new Map(), cpus: new Map(), memory: undefined, load: undefined });
+  const exact = fromSample ? (sampleReady ? (sample?.sample ?? null) : undefined) : null;
+
+  const readings: Readings = {
+    cpu: (id) => {
+      let v: CPUReading | undefined;
+      if (fromSample) {
+        v = exact === undefined ? last.current.cpus.get(id) : (exact?.cpus.find((c) => c.id === id) ?? undefined);
+      } else {
+        const cpu = cpus.find((c) => c.id === id);
+        v = cpu ? cpuReadingAt(result, cpu, readAt) : undefined;
+      }
+      last.current.cpus.set(id, v);
+      return v;
+    },
+    memory: (() => {
+      const v = fromSample ? (exact === undefined ? last.current.memory : (exact?.memory ?? undefined)) : memoryAt(result, readAt);
+      last.current.memory = v;
+      return v;
+    })(),
+    load: (() => {
+      const v = fromSample ? (exact === undefined ? last.current.load : (exact?.load_avg ?? undefined)) : loadAt(result, readAt);
+      last.current.load = v;
+      return v;
+    })(),
+    gpu: (id) => {
+      let v: LiveGPU | undefined;
+      if (fromSample) {
+        v = exact === undefined ? last.current.gpus.get(id) : sampleGPU(exact, id);
+      } else {
+        v = liveAt(result, id, readAt);
+      }
+      last.current.gpus.set(id, v);
+      return v;
+    },
   };
+
   const pinHint = t(pinned === null ? "history.pinHint" : "history.repinHint");
+  const chart = useMemo(
+    (): DeviceChartProps => ({ from, to, data, hoverStore, pinned, onPin, pinHint, edge, onZoom }),
+    [from, to, data, pinned, onPin, pinHint, edge, onZoom],
+  );
   const procs = useProcessesAt(info.path, readAt);
 
   return (
     <>
-      {gpus.length === 0 && <div className="card card-note">{t("history.noGpu")}</div>}
-      {gpus.length > 0 && (
-        <MaximaCard
-          gpus={gpus}
-          maxima={maxima}
-          sel={maxSel}
-          collapsed={maximaCollapsed}
-          onToggle={onToggleMaxima}
-          onPick={onMaxPick}
-          timeText={timeText}
-        />
-      )}
-      {gpus.map((g) => (
-        <GpuRow
-          key={g.id}
-          device={g}
-          gpu={readout(g.id)}
-          collapsed={collapsed.includes(g.id)}
-          onToggle={onToggle}
-          from={from}
-          to={to}
-          data={data}
-          series={seriesByGPU.get(g.id) ?? []}
-          onWidth={onWidth}
-          hoverStore={hoverStore}
-          pinned={pinned}
-          onPin={onPin}
-          pinHint={pinHint}
-          edge={edge}
-          onZoom={onZoom}
-          marks={maxSel?.gpu === g.id ? marks : null}
-          markLegend={maxSel?.gpu === g.id ? markLegend : null}
-        />
-      ))}
-      {gpus.length > 0 && (
-        <ProcessTable
-          hostID={info.host}
-          gpus={gpus}
-          title={
-            procs === undefined
-              ? t("monitor.processes")
-              : procs === null
-                ? t("history.noProcessRecord", { time: formatClock(readAt) })
-                : t("history.processesAt", { time: formatClock(procs.time) })
-          }
-          procs={procs?.procs ?? noProcs}
-          emptyText={t("history.noProcesses")}
-          missingText={t("history.processAbsent")}
-          collapsed={procsCollapsed}
-          onToggle={onToggleProcs}
-        />
-      )}
+      <MaximaCard
+        devices={shown}
+        allHidden={list.length > 0 && shown.length === 0}
+        maxima={maxima}
+        sel={selHidden ? null : maxSel}
+        collapsed={maximaCollapsed}
+        onToggle={onToggleMaxima}
+        onPick={onMaxPick}
+        timeText={timeText}
+      />
+      <DeviceArea
+        hostID={info.host}
+        devices={devices}
+        readings={readings}
+        compact={compact}
+        chart={chart}
+        series={series}
+        marks={marks}
+        logical={logical}
+        onWidth={widthFor}
+      />
+      <ProcessTable
+        hostID={info.host}
+        gpus={gpus}
+        title={
+          procs === undefined
+            ? t("monitor.processes")
+            : procs === null
+              ? t("history.noProcessRecord", { time: formatClock(readAt) })
+              : t("history.processesAt", { time: formatClock(procs.time) })
+        }
+        procs={procs?.processes ?? noProcs}
+        emptyText={t("history.noProcesses")}
+        missingText={t("history.processAbsent")}
+        collapsed={procsCollapsed}
+        onToggle={onToggleProcs}
+      />
     </>
   );
 });

@@ -81,7 +81,7 @@ func TestFailureBeforeDevicesDoesNotRetry(t *testing.T) {
 		{"protocol-mismatch", ErrProtocolMismatch, func(context.Context, int, Target, Auth) (Link, error) {
 			l := newFakeLink("alice")
 			d := nvidiaDevices(0)
-			d.Protocol = 2
+			d.Protocol = protocol.Version + 1
 			go l.send(d)
 			return l, nil
 		}},
@@ -633,11 +633,15 @@ func TestRecordingCreatedOnFirstSample(t *testing.T) {
 	}
 }
 
-func TestRecordingNotCreatedWithoutGPUs(t *testing.T) {
+// TestRecordingNotCreatedWithoutDevices 確認協定版本 1 的遠端程式沒有 GPU 時沒有可記錄的裝置,
+// 不建立記錄檔.
+func TestRecordingNotCreatedWithoutDevices(t *testing.T) {
 	e := newEnv(t, testTiming())
 	id := e.addHost("alice", "gpu01")
 	ls := newLinks()
-	e.dialer.set(okDialer(ls, "alice", nvidiaDevices()))
+	dev := nvidiaDevices()
+	dev.Protocol = 1
+	e.dialer.set(okDialerProto(ls, "alice", dev, 1))
 	e.m.Connect(id)
 	l := ls.next(t)
 	e.waitState(id, StateConnected)
@@ -645,7 +649,7 @@ func TestRecordingNotCreatedWithoutGPUs(t *testing.T) {
 	e.waitLiveTime(id, e.clock.now().UnixMicro())
 	e.m.Disconnect(id)
 	if files := hostFiles(t, e.dir, "alice@gpu01"); len(files) != 0 {
-		t.Fatalf("recording created for a host without GPUs: %v", files)
+		t.Fatalf("recording created for a host without devices: %v", files)
 	}
 }
 
@@ -710,7 +714,7 @@ func TestRecordingContinuesAfterReconnect(t *testing.T) {
 	if recs[4].Time != t1 {
 		t.Fatalf("first sample after reconnecting at %d, want %d", recs[4].Time, t1)
 	}
-	if p, err := history.ProcessesAt(path, t1); err != nil || p == nil || p.Time != t1 || !strings.Contains(string(p.Procs), `"pid":7`) {
+	if p, err := history.ProcessesAt(path, t1); err != nil || p == nil || p.Time != t1 || len(p.Processes) != 1 || p.Processes[0].PID != 7 {
 		t.Fatalf("processes after reconnecting %+v %v", p, err)
 	}
 }
@@ -820,8 +824,13 @@ func TestProcessChangesPerSample(t *testing.T) {
 		pids int
 	}{{0, 2}, {2000, 2}, {3000, 4}, {4000, 4}, {63500, 2}, {64000, 2}} {
 		p, err := history.ProcessesAt(path, t0+c.ms*1000)
-		var arr []map[string]any
-		if err != nil || p == nil || json.Unmarshal(p.Procs, &arr) != nil || len(arr) != c.pids || p.Time != t0+c.ms*1000 {
+		n := 0
+		if p != nil {
+			for _, r := range p.Processes {
+				n += len(r.GPUs)
+			}
+		}
+		if err != nil || p == nil || n != c.pids || p.Time != t0+c.ms*1000 {
 			t.Fatalf("processes at %d ms: %+v %v", c.ms, p, err)
 		}
 	}
@@ -1075,8 +1084,8 @@ func TestIntelUtilizationComputedLocally(t *testing.T) {
 	e.waitState(id, StateConnected)
 	intel := func(ts float64, render uint64) protocol.Sample {
 		return protocol.Sample{Type: "sample", TS: protocol.Timestamp(ts), GPUs: []protocol.GPUSample{
-			{ID: 0, Util: ip(80), Procs: []protocol.Process{{PID: 5, Util: ip(80)}}},
-			{ID: 1, Procs: []protocol.Process{{PID: 9, Engines: map[string]uint64{"render": render, "video": render / 4}}}},
+			{ID: 0, Util: ip(80), GPUProcs: []protocol.Process{{PID: 5, Util: ip(80)}}},
+			{ID: 1, GPUProcs: []protocol.Process{{PID: 9, Engines: map[string]uint64{"render": render, "video": render / 4}}}},
 		}}
 	}
 	l.send(intel(1000, 1_000_000_000))
@@ -1093,7 +1102,7 @@ func TestIntelUtilizationComputedLocally(t *testing.T) {
 	if g := lv.GPUs[0]; *g.Util != 80 || g.UtilComputed {
 		t.Fatalf("nvidia GPU %+v", g)
 	}
-	if p := lv.Procs[1]; p.PID != 9 || p.Util == nil || *p.Util != 50 {
+	if p := lv.Processes[1]; p.PID != 9 || p.GPUUtil == nil || *p.GPUUtil != 50 || p.GPUs[0].GPU != 1 {
 		t.Fatalf("intel process %+v", p)
 	}
 	path := e.status(id).Recording

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 	"time"
 )
@@ -65,6 +64,8 @@ func load(path string) (Data, error) {
 	}
 
 	applyLegacyRanges(&d, top, raw)
+	applyLegacyCollapsedGPUs(&d, top["collapsed_gpus"])
+	applyLegacyFilters(&d, top["proc_filters"])
 	markLegacyHosts(&d, top["hosts"])
 
 	var notice error
@@ -100,6 +101,46 @@ func applyLegacyRanges(d *Data, top map[string]json.RawMessage, raw []byte) {
 		}
 		if ms, ok := legacyRangeMS[src]; ok {
 			d.MonitorSpanMS = ms
+		}
+	}
+}
+
+// applyLegacyCollapsedGPUs 把舊版設定檔的 collapsed_gpus (各主機已收合的 GPU) 併入
+// hidden_devices 中該主機的 GPU, 因為 GPU 小卡的收合已由裝置的隱藏取代. 舊版成員不在 Data
+// 結構內, 下次寫入後即不再保留. 型別不符時略過.
+func applyLegacyCollapsedGPUs(d *Data, raw json.RawMessage) {
+	if raw == nil {
+		return
+	}
+	var collapsed map[string][]int
+	if json.Unmarshal(raw, &collapsed) != nil {
+		return
+	}
+	if d.HiddenDevices == nil {
+		d.HiddenDevices = map[string]HiddenDevices{}
+	}
+	for k, ids := range collapsed {
+		h := d.HiddenDevices[k]
+		h.GPUs = append(append([]int{}, h.GPUs...), ids...)
+		d.HiddenDevices[k] = h
+	}
+}
+
+// applyLegacyFilters 把舊版 proc_filters 中沒有 no_gpu 成員而 GPU 編號不為空的過濾條件視為
+// 勾選 "No GPU", 使舊的 GPU 條件不濾除未使用 GPU 的程序.
+func applyLegacyFilters(d *Data, raw json.RawMessage) {
+	if raw == nil {
+		return
+	}
+	var filters map[string]map[string]json.RawMessage
+	if json.Unmarshal(raw, &filters) != nil {
+		return
+	}
+	for k, members := range filters {
+		f, ok := d.ProcFilters[k]
+		if _, has := members["no_gpu"]; ok && !has && len(sortedIDs(f.GPUs)) > 0 {
+			f.NoGPU = true
+			d.ProcFilters[k] = f
 		}
 	}
 }
@@ -225,8 +266,9 @@ func (s *Store) AddHost(c HostConn) error {
 	})
 }
 
-// UpdateHost 編輯識別字串為 id 的主機. 只更換表單的欄位, 排列位置, 收合狀態
-// 與程序卡片的排序方式及過濾條件皆保留; 識別改變時, 免密碼登入的不再詢問清除.
+// UpdateHost 編輯識別字串為 id 的主機. 只更換表單的欄位, 排列位置, 收合狀態, 隱藏的裝置,
+// 已加入曲線圖的邏輯 CPU 與程序卡片的排序方式及過濾條件皆保留; 識別改變時, 免密碼登入的
+// 不再詢問清除.
 // 新識別與其他主機重複時回傳 ErrDuplicateHost.
 func (s *Store) UpdateHost(id string, c HostConn) error {
 	c, err := normalizeConn(c)
@@ -243,9 +285,13 @@ func (s *Store) UpdateHost(id string, c HostConn) error {
 		}
 		d.Hosts[i].HostConn = c
 		if newID := c.ID(); newID != id {
-			if ids, ok := d.CollapsedGPUs[id]; ok {
-				delete(d.CollapsedGPUs, id)
-				d.CollapsedGPUs[newID] = ids
+			if v, ok := d.HiddenDevices[id]; ok {
+				delete(d.HiddenDevices, id)
+				d.HiddenDevices[newID] = v
+			}
+			if v, ok := d.LogicalCPUCurves[id]; ok {
+				delete(d.LogicalCPUCurves, id)
+				d.LogicalCPUCurves[newID] = v
 			}
 			for j, p := range d.CollapsedProcs {
 				if p == id {
@@ -274,8 +320,8 @@ func (s *Store) UpdateHost(id string, c HostConn) error {
 	})
 }
 
-// RemoveHost 刪除主機及其收合狀態, 程序卡片的排序方式, 過濾條件與免密碼登入的
-// 不再詢問, 其餘主機的順序不變.
+// RemoveHost 刪除主機及其收合狀態, 隱藏的裝置, 已加入曲線圖的邏輯 CPU, 程序卡片的排序方式,
+// 過濾條件與免密碼登入的不再詢問, 其餘主機的順序不變.
 func (s *Store) RemoveHost(id string) error {
 	return s.update(func(d *Data) error {
 		i := findHost(d, id)
@@ -283,7 +329,8 @@ func (s *Store) RemoveHost(id string) error {
 			return fmt.Errorf("%w: %s", ErrHostNotFound, id)
 		}
 		d.Hosts = append(d.Hosts[:i], d.Hosts[i+1:]...)
-		delete(d.CollapsedGPUs, id)
+		delete(d.HiddenDevices, id)
+		delete(d.LogicalCPUCurves, id)
 		d.CollapsedProcs = removeString(d.CollapsedProcs, id)
 		d.CollapsedMaxima = removeString(d.CollapsedMaxima, id)
 		delete(d.ProcSorts, id)
@@ -366,43 +413,69 @@ func (s *Store) SetCurves(curves []Curve) error {
 	})
 }
 
-// GPUCollapsed 回傳指定主機的指定 GPU 橫列是否已收合.
-func (s *Store) GPUCollapsed(hostID string, gpuID int) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, id := range s.data.CollapsedGPUs[hostID] {
-		if id == gpuID {
-			return true
-		}
-	}
-	return false
+// SetChartsHidden 設定是否隱藏曲線圖 (裝置區的精簡狀態), 所有主機與歷史畫面共用.
+func (s *Store) SetChartsHidden(hidden bool) error {
+	return s.update(func(d *Data) error { d.ChartsHidden = hidden; return nil })
 }
 
-// SetGPUCollapsed 記住指定主機的指定 GPU 橫列是否收合. gpuID 為 devices
-// 訊息的 id.
-func (s *Store) SetGPUCollapsed(hostID string, gpuID int, collapsed bool) error {
-	if hostID == "" || gpuID < 0 {
-		return invalid("host %q gpu %d", hostID, gpuID)
+// HiddenDevices 回傳指定主機隱藏的裝置.
+func (s *Store) HiddenDevices(hostID string) HiddenDevices {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	v := s.data.HiddenDevices[hostID]
+	v.CPUs = append([]int{}, v.CPUs...)
+	v.GPUs = append([]int{}, v.GPUs...)
+	return v
+}
+
+// SetHiddenDevices 記住指定主機隱藏的裝置, 取代原有的內容. 編號去除重複並排序; 含負數的
+// 編號時回傳 ErrInvalidValue. 沒有隱藏任何裝置時清除該主機的記錄.
+func (s *Store) SetHiddenDevices(hostID string, h HiddenDevices) error {
+	if hostID == "" {
+		return invalid("host %q", hostID)
 	}
+	for _, id := range append(append([]int{}, h.CPUs...), h.GPUs...) {
+		if id < 0 {
+			return invalid("device %d", id)
+		}
+	}
+	h = h.normalize()
 	return s.update(func(d *Data) error {
-		ids := d.CollapsedGPUs[hostID]
-		pos := -1
-		for i, id := range ids {
-			if id == gpuID {
-				pos = i
-			}
-		}
-		switch {
-		case collapsed && pos < 0:
-			ids = append(ids, gpuID)
-			sort.Ints(ids)
-		case !collapsed && pos >= 0:
-			ids = append(ids[:pos], ids[pos+1:]...)
-		}
-		if len(ids) == 0 {
-			delete(d.CollapsedGPUs, hostID)
+		if h.empty() {
+			delete(d.HiddenDevices, hostID)
 		} else {
-			d.CollapsedGPUs[hostID] = ids
+			d.HiddenDevices[hostID] = h
+		}
+		return nil
+	})
+}
+
+// LogicalCPUCurves 回傳指定主機已加入曲線圖的邏輯 CPU, 依加入的先後排列.
+func (s *Store) LogicalCPUCurves(hostID string) []int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]int{}, s.data.LogicalCPUCurves[hostID]...)
+}
+
+// SetLogicalCPUCurves 記住指定主機已加入曲線圖的邏輯 CPU (全域編號, 依加入的先後排列),
+// 取代原有的內容. 重複的編號只保留第一個; 含負數的編號時回傳 ErrInvalidValue. 每張 CPU 小卡
+// 至多 MaxLogicalCPUCurves 個由畫面限制, 因為邏輯 CPU 所屬的實體 CPU 依主機而定. 沒有任何
+// 編號時清除該主機的記錄.
+func (s *Store) SetLogicalCPUCurves(hostID string, ids []int) error {
+	if hostID == "" {
+		return invalid("host %q", hostID)
+	}
+	for _, id := range ids {
+		if id < 0 {
+			return invalid("logical CPU %d", id)
+		}
+	}
+	list := uniqueIDs(ids)
+	return s.update(func(d *Data) error {
+		if len(list) == 0 {
+			delete(d.LogicalCPUCurves, hostID)
+		} else {
+			d.LogicalCPUCurves[hostID] = list
 		}
 		return nil
 	})
@@ -521,8 +594,8 @@ func (s *Store) ProcFilter(hostID string) ProcFilter {
 }
 
 // SetProcFilter 記住指定主機的程序卡片過濾條件. 文字去除前後空白, GPU 編號去除
-// 重複並排序; 含負數的 GPU 編號時回傳 ErrInvalidValue. 沒有任何條件時清除該主機
-// 的記錄.
+// 重複並排序; 含負數的 GPU 編號時回傳 ErrInvalidValue. 沒有任何條件 (GPU 編號為空,
+// NoGPU 為假且文字皆為空) 時清除該主機的記錄.
 func (s *Store) SetProcFilter(hostID string, f ProcFilter) error {
 	if hostID == "" {
 		return invalid("host %q", hostID)

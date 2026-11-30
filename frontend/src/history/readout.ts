@@ -1,4 +1,4 @@
-import type { Field, LiveGPU, QueryResult, RecordedSample, SeriesData } from "../api/types";
+import type { CPU, CPUReading, Field, LiveGPU, MemoryReading, QueryResult, RecordedSample, SeriesData, SeriesValues } from "../api/types";
 
 // historyFields 為歷史畫面查詢的欄位. 文字讀數顯示全部數值, 與曲線選單的選擇無關,
 // 故一律查詢讀數用到的欄位.
@@ -16,16 +16,12 @@ function rounded(d: SeriesData | null | undefined, i: number): number | null {
   return v === null || v === undefined ? null : Math.round(v);
 }
 
-// liveAt 回傳某張 GPU 在時刻 t (Unix 微秒) 的數值, 供文字讀數使用. 取最接近 t 且有
-// 任一欄位有值的點; 距離超過約 16 個像素, 或沒有任何點時回傳 undefined, 讀數顯示 N/A.
-export function liveAt(res: QueryResult | null, gpuID: number, t: number): LiveGPU | undefined {
-  const g = res?.gpus?.find((x) => x.id === gpuID);
-  if (!res || !g) {
-    return undefined;
-  }
+// nearestPoint 回傳最接近時刻 t (Unix 微秒) 且 has 為真的點; 距離超過約 16 個像素, 或沒有
+// 任何點時回傳 -1, 讀數顯示 N/A.
+function nearestPoint(res: QueryResult, t: number, has: (i: number) => boolean): number {
   const n = res.times.length;
   if (n === 0 || res.width <= 0) {
-    return undefined;
+    return -1;
   }
   let lo = 0;
   let hi = n - 1;
@@ -37,7 +33,6 @@ export function liveAt(res: QueryResult | null, gpuID: number, t: number): LiveG
       hi = mid;
     }
   }
-  const has = (i: number) => historyFields.some((f) => g.fields[f]?.avg[i] != null);
   let best = -1;
   let bestDist = Infinity;
   for (let i = Math.max(0, lo - 4); i <= Math.min(n - 1, lo + 4); i++) {
@@ -48,7 +43,80 @@ export function liveAt(res: QueryResult | null, gpuID: number, t: number): LiveG
     }
   }
   const maxDist = ((res.to - res.from) / res.width) * 16;
-  if (best < 0 || bestDist > maxDist) {
+  return best < 0 || bestDist > maxDist ? -1 : best;
+}
+
+function roundedAt(v: SeriesValues | null | undefined, i: number): number | null {
+  const x = v?.[i];
+  return x === null || x === undefined ? null : Math.round(x);
+}
+
+// cpuReadingAt 回傳某顆實體 CPU 在時刻 t 的讀數: UTIL 與各邏輯 CPU 的使用率, 皆為最接近 t 的
+// 像素的平均值 (四捨五入); 沒有時各項為 null. res 為 null 時各項為 null.
+export function cpuReadingAt(res: QueryResult | null, cpu: CPU, t: number): CPUReading {
+  const none: CPUReading = { id: cpu.id, util: null, logical: cpu.logical_cpus.map(() => null) };
+  const d = res?.cpus?.find((c) => c.id === cpu.id)?.util;
+  if (!res || !d) {
+    return none;
+  }
+  const i = nearestPoint(res, t, (k) => d.avg[k] != null);
+  if (i < 0) {
+    return none;
+  }
+  return {
+    id: cpu.id,
+    util: rounded(d, i),
+    logical: cpu.logical_cpus.map((id) => roundedAt(res.readings?.logical_cpus?.[String(id)], i)),
+  };
+}
+
+// memoryAt 回傳記憶體與 swap 在時刻 t 的讀數, 為最接近 t 且有任一項數值的像素的平均值. 用量與
+// 總量各自平均後四捨五入; 佔比取各自曲線的平均值 (每筆取樣已先取整) 再四捨五入. swap 總量的
+// 平均為 0 或無值時以 0 表示, 顯示 No swap. 沒有記憶體的資料, 或距 t 超過約 16 個像素時為
+// undefined.
+export function memoryAt(res: QueryResult | null, t: number): MemoryReading | undefined {
+  const r = res?.readings;
+  const ram = res?.memory?.ram;
+  if (!res || !r || !ram) {
+    return undefined;
+  }
+  const series = [r.mem_total, r.mem_used, r.swap_total, r.swap_used];
+  const i = nearestPoint(res, t, (k) => ram.avg[k] != null || series.some((s) => s?.[k] != null));
+  if (i < 0) {
+    return undefined;
+  }
+  const swapTotal = roundedAt(r.swap_total, i) ?? 0;
+  return {
+    total: roundedAt(r.mem_total, i),
+    used: roundedAt(r.mem_used, i),
+    swap_total: swapTotal,
+    swap_used: roundedAt(r.swap_used, i),
+    percent: rounded(ram, i),
+    swap_percent: swapTotal === 0 ? null : roundedAt(r.swap_percent, i),
+  };
+}
+
+// loadAt 回傳 1, 5, 15 分鐘的平均負載在時刻 t 的讀數, 為最接近 t 且有任一項數值的像素的平均值,
+// 不取整; 沒有資料或距 t 超過約 16 個像素時為 undefined.
+export function loadAt(res: QueryResult | null, t: number): (number | null)[] | undefined {
+  const r = res?.readings;
+  if (!res || !r) {
+    return undefined;
+  }
+  const series = [r.load1, r.load5, r.load15];
+  const i = nearestPoint(res, t, (k) => series.some((s) => s?.[k] != null));
+  return i < 0 ? undefined : series.map((s) => s?.[i] ?? null);
+}
+
+// liveAt 回傳某張 GPU 在時刻 t (Unix 微秒) 的數值, 供文字讀數使用. 取最接近 t 且有
+// 任一欄位有值的點; 距離超過約 16 個像素, 或沒有任何點時回傳 undefined, 讀數顯示 N/A.
+export function liveAt(res: QueryResult | null, gpuID: number, t: number): LiveGPU | undefined {
+  const g = res?.gpus?.find((x) => x.id === gpuID);
+  if (!res || !g) {
+    return undefined;
+  }
+  const best = nearestPoint(res, t, (i) => historyFields.some((f) => g.fields[f]?.avg[i] != null));
+  if (best < 0) {
     return undefined;
   }
   const f = g.fields;

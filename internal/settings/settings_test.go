@@ -72,10 +72,13 @@ func TestRoundTrip(t *testing.T) {
 	must(s.SetSizeUnits(SizeUnitsDecimal))
 	must(s.SetMonitorSpan(MaxMonitorSpanMS))
 	must(s.SetCurves([]Curve{CurveTemp, CurveUtil, CurveClockMem}))
-	must(s.SetGPUCollapsed("alice@10.0.0.5:2222", 1, true))
-	must(s.SetGPUCollapsed("alice@10.0.0.5:2222", 0, true))
-	must(s.SetGPUCollapsed("gpu02", 0, true))
-	must(s.SetGPUCollapsed("gpu02", 0, false))
+	must(s.SetHiddenDevices("alice@10.0.0.5:2222", HiddenDevices{CPUs: []int{1, 0, 1}, Memory: true, GPUs: []int{1, 0}}))
+	must(s.SetHiddenDevices("gpu02", HiddenDevices{GPUs: []int{0}}))
+	must(s.SetHiddenDevices("gpu02", HiddenDevices{}))
+	must(s.SetLogicalCPUCurves("alice@10.0.0.5:2222", []int{17, 3, 17, 40}))
+	must(s.SetLogicalCPUCurves("gpu02", []int{1}))
+	must(s.SetLogicalCPUCurves("gpu02", nil))
+	must(s.SetChartsHidden(true))
 	must(s.SetProcsCollapsed("alice@10.0.0.5:2222", true))
 	must(s.SetProcsCollapsed("gpu02", true))
 	must(s.SetProcsCollapsed("gpu02", false))
@@ -87,12 +90,17 @@ func TestRoundTrip(t *testing.T) {
 	if !reflect.DeepEqual(s.Snapshot(), s2.Snapshot()) {
 		t.Fatalf("mismatch:\n%+v\n%+v", s.Snapshot(), s2.Snapshot())
 	}
-	if !s2.GPUCollapsed("alice@10.0.0.5:2222", 0) || !s2.GPUCollapsed("alice@10.0.0.5:2222", 1) ||
-		s2.GPUCollapsed("gpu02", 0) || s2.GPUCollapsed("alice@10.0.0.5:2222", 2) {
-		t.Errorf("collapsed state wrong: %v", s2.Snapshot().CollapsedGPUs)
+	if got := s2.HiddenDevices("alice@10.0.0.5:2222"); !reflect.DeepEqual(got, HiddenDevices{CPUs: []int{0, 1}, Memory: true, GPUs: []int{0, 1}}) {
+		t.Errorf("hidden devices = %+v", got)
 	}
-	if _, ok := s2.Snapshot().CollapsedGPUs["gpu02"]; ok {
-		t.Errorf("empty collapsed entry should be removed")
+	if _, ok := s2.Snapshot().HiddenDevices["gpu02"]; ok {
+		t.Errorf("empty hidden entry should be removed")
+	}
+	if got := s2.LogicalCPUCurves("alice@10.0.0.5:2222"); !reflect.DeepEqual(got, []int{17, 3, 40}) {
+		t.Errorf("logical CPU curves = %v", got)
+	}
+	if _, ok := s2.Snapshot().LogicalCPUCurves["gpu02"]; ok || !s2.Snapshot().ChartsHidden {
+		t.Errorf("logical CPU curves %v, charts hidden %v", s2.Snapshot().LogicalCPUCurves, s2.Snapshot().ChartsHidden)
 	}
 	if s2.Snapshot().SizeUnits != SizeUnitsDecimal {
 		t.Errorf("size units = %v", s2.Snapshot().SizeUnits)
@@ -133,7 +141,8 @@ func TestHostLifecycleAndOrder(t *testing.T) {
 	if got := ids(); got != "u@a,u@b,u@c,u@d" {
 		t.Fatalf("order = %s", got)
 	}
-	s.SetGPUCollapsed("u@b", 3, true)
+	s.SetHiddenDevices("u@b", HiddenDevices{GPUs: []int{3}})
+	s.SetLogicalCPUCurves("u@b", []int{5})
 	s.SetProcsCollapsed("u@b", true)
 	s.SetProcsCollapsed("u@c", true)
 	s.SetMaximaCollapsed("u@b", true)
@@ -157,8 +166,9 @@ func TestHostLifecycleAndOrder(t *testing.T) {
 	if !s.MaximaCollapsed("v@bb") || s.MaximaCollapsed("u@b") || !s.MaximaCollapsed("u@c") {
 		t.Errorf("maxima collapse state not migrated on rename: %v", s.Snapshot().CollapsedMaxima)
 	}
-	if !s.GPUCollapsed("v@bb", 3) || s.GPUCollapsed("u@b", 3) {
-		t.Errorf("collapse state not migrated on rename")
+	if d := s.Snapshot(); !reflect.DeepEqual(d.HiddenDevices, map[string]HiddenDevices{"v@bb": {CPUs: []int{}, GPUs: []int{3}}}) ||
+		!reflect.DeepEqual(d.LogicalCPUCurves, map[string][]int{"v@bb": {5}}) {
+		t.Errorf("hidden devices and logical CPU curves not migrated on rename: %+v %v", d.HiddenDevices, d.LogicalCPUCurves)
 	}
 	// 免密碼登入的不再詢問不轉移而清除; 識別不變的編輯保留.
 	if s.NoKeySetupPrompt("v@bb") || s.NoKeySetupPrompt("u@b") || !s.NoKeySetupPrompt("u@c") {
@@ -190,7 +200,7 @@ func TestHostLifecycleAndOrder(t *testing.T) {
 	if s.NoKeySetupPrompt("v@bb") || !s.NoKeySetupPrompt("u@c") {
 		t.Errorf("no key setup prompt not removed with host: %v", s.Snapshot().NoKeySetupPrompt)
 	}
-	if len(s.Snapshot().CollapsedGPUs) != 0 || s.ProcsCollapsed("v@bb") || !s.ProcsCollapsed("u@c") ||
+	if len(s.Snapshot().HiddenDevices) != 0 || len(s.Snapshot().LogicalCPUCurves) != 0 || s.ProcsCollapsed("v@bb") || !s.ProcsCollapsed("u@c") ||
 		s.MaximaCollapsed("v@bb") || !s.MaximaCollapsed("u@c") {
 		t.Errorf("collapse state not removed with host")
 	}
@@ -298,8 +308,17 @@ func TestSetterRanges(t *testing.T) {
 	if err := s.SetWindow(Window{Width: 10, Height: 800}); err == nil {
 		t.Error("tiny window accepted")
 	}
-	if err := s.SetGPUCollapsed("u@a", -1, true); err == nil {
+	if err := s.SetHiddenDevices("u@a", HiddenDevices{GPUs: []int{-1}}); !errors.Is(err, ErrInvalidValue) {
 		t.Error("negative gpu id accepted")
+	}
+	if err := s.SetHiddenDevices("u@a", HiddenDevices{CPUs: []int{-1}}); !errors.Is(err, ErrInvalidValue) {
+		t.Error("negative cpu id accepted")
+	}
+	if err := s.SetLogicalCPUCurves("u@a", []int{-1}); !errors.Is(err, ErrInvalidValue) {
+		t.Error("negative logical CPU accepted")
+	}
+	if err := s.SetHiddenDevices("", HiddenDevices{Memory: true}); err == nil {
+		t.Error("empty host id accepted for hidden devices")
 	}
 	if err := s.SetProcsCollapsed("", true); err == nil {
 		t.Error("empty host id accepted")
@@ -337,7 +356,9 @@ func TestLoadOutOfRangeAndInvalid(t *testing.T) {
 	    {"addr": "c d"},
 	    {"addr": "e"}
 	  ],
-	  "collapsed_gpus": {"u@a": [2, 1, 2, -4], "u@b": [], "x": [-1]},
+	  "collapsed_gpus": {"u@a": [2, 1, 2, -4], "u@b": [], "x": [-1], "u@c": [5]},
+	  "hidden_devices": {"u@c": {"cpus": [3, -1, 0, 3], "memory": false, "gpus": [1]}, "u@d": {"cpus": [], "gpus": [-2]}, "": {"memory": true}},
+	  "logical_cpu_curves": {"u@a": [9, -1, 2, 9], "u@b": [-3], "": [1]},
 	  "collapsed_procs": ["u@a", "", "u@b", "u@a"],
 	  "collapsed_maxima": ["u@b", "", "u@b", "u@a"],
 	  "no_key_setup_prompt": ["u@a", "", "u@a", "u@b"]
@@ -378,8 +399,13 @@ func TestLoadOutOfRangeAndInvalid(t *testing.T) {
 	if !reflect.DeepEqual(d.CollapsedMaxima, []string{"u@b", "u@a"}) {
 		t.Errorf("collapsed maxima = %v", d.CollapsedMaxima)
 	}
-	if !reflect.DeepEqual(d.CollapsedGPUs, map[string][]int{"u@a": {1, 2}}) {
-		t.Errorf("collapsed = %v", d.CollapsedGPUs)
+	// 舊版的 collapsed_gpus 併入隱藏的 GPU.
+	if !reflect.DeepEqual(d.HiddenDevices, map[string]HiddenDevices{
+		"u@a": {CPUs: []int{}, GPUs: []int{1, 2}}, "u@c": {CPUs: []int{0, 3}, GPUs: []int{1, 5}}}) {
+		t.Errorf("hidden devices = %+v", d.HiddenDevices)
+	}
+	if !reflect.DeepEqual(d.LogicalCPUCurves, map[string][]int{"u@a": {9, 2}}) {
+		t.Errorf("logical CPU curves = %v", d.LogicalCPUCurves)
 	}
 
 	for in, want := range map[string]int64{
@@ -621,17 +647,21 @@ func TestAtomicWriteLeavesNoTemp(t *testing.T) {
 func TestSnapshotIsACopy(t *testing.T) {
 	s := mustOpen(t, t.TempDir())
 	s.AddHost(HostConn{Addr: "a"})
-	s.SetGPUCollapsed("a", 0, true)
+	s.SetHiddenDevices("a", HiddenDevices{CPUs: []int{0}, GPUs: []int{0}})
+	s.SetLogicalCPUCurves("a", []int{0})
 	s.SetProcsCollapsed("a", true)
 	s.SetMaximaCollapsed("a", true)
 	d := s.Snapshot()
 	d.Hosts[0].Addr = "zzz"
 	d.Curves[0] = CurveFan
-	d.CollapsedGPUs["a"][0] = 9
+	d.HiddenDevices["a"].CPUs[0] = 9
+	d.HiddenDevices["a"].GPUs[0] = 9
+	d.LogicalCPUCurves["a"][0] = 9
 	d.CollapsedProcs[0] = "zzz"
 	d.CollapsedMaxima[0] = "zzz"
 	d2 := s.Snapshot()
-	if d2.Hosts[0].Addr != "a" || d2.Curves[0] != CurveUtil || d2.CollapsedGPUs["a"][0] != 0 || d2.CollapsedProcs[0] != "a" ||
+	if d2.Hosts[0].Addr != "a" || d2.Curves[0] != CurveUtil || d2.HiddenDevices["a"].CPUs[0] != 0 || d2.HiddenDevices["a"].GPUs[0] != 0 ||
+		d2.LogicalCPUCurves["a"][0] != 0 || d2.CollapsedProcs[0] != "a" ||
 		d2.CollapsedMaxima[0] != "a" {
 		t.Error("snapshot aliases internal state")
 	}
@@ -657,11 +687,11 @@ func TestConcurrentAccess(t *testing.T) {
 				}
 				s.SetMonitorSpan(60_000 + int64(i))
 				s.SetProcsCollapsed("u@"+id, true)
-				s.SetGPUCollapsed("u@"+id, g, true)
+				s.SetHiddenDevices("u@"+id, HiddenDevices{GPUs: []int{g}})
 				s.SetLanguage(LanguageTraditionalChinese)
 				s.Snapshot()
 				s.Hosts()
-				s.GPUCollapsed("u@"+id, g)
+				s.HiddenDevices("u@" + id)
 			}
 		}(g)
 	}
@@ -722,7 +752,7 @@ func TestNoCredentialFields(t *testing.T) {
 	dir := t.TempDir()
 	s := mustOpen(t, dir)
 	s.AddHost(HostConn{Addr: "a", User: "u", KeyFile: "/k"})
-	s.SetGPUCollapsed("u@a", 0, true)
+	s.SetHiddenDevices("u@a", HiddenDevices{GPUs: []int{0}})
 	raw, _ := os.ReadFile(s.Path())
 	var m any
 	if err := json.Unmarshal(raw, &m); err != nil {
@@ -761,19 +791,19 @@ func TestProcSortAndFilter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(s.SetProcSort("u@a", ProcSort{Column: ProcColumnUtil, Order: SortDesc}))
+	must(s.SetProcSort("u@a", ProcSort{Column: ProcColumnGPUUtil, Order: SortDesc}))
 	must(s.SetProcSort("u@b", ProcSort{Column: ProcColumnUser, Order: SortAsc}))
 	must(s.SetProcSort("u@b", DefaultProcSort()))
-	must(s.SetProcFilter("u@a", ProcFilter{GPUs: []int{2, 0, 2}, User: "  mlin ", Command: "python"}))
+	must(s.SetProcFilter("u@a", ProcFilter{GPUs: []int{2, 0, 2}, NoGPU: true, User: "  mlin ", Command: "python"}))
 	must(s.SetProcFilter("u@b", ProcFilter{User: "x"}))
 	must(s.SetProcFilter("u@b", ProcFilter{GPUs: []int{}, User: "   "}))
 
 	s2 := mustOpen(t, dir)
 	d := s2.Snapshot()
-	if !reflect.DeepEqual(d.ProcSorts, map[string]ProcSort{"u@a": {Column: ProcColumnUtil, Order: SortDesc}}) {
+	if !reflect.DeepEqual(d.ProcSorts, map[string]ProcSort{"u@a": {Column: ProcColumnGPUUtil, Order: SortDesc}}) {
 		t.Errorf("sorts = %+v", d.ProcSorts)
 	}
-	want := ProcFilter{GPUs: []int{0, 2}, User: "mlin", Command: "python"}
+	want := ProcFilter{GPUs: []int{0, 2}, NoGPU: true, User: "mlin", Command: "python"}
 	if !reflect.DeepEqual(d.ProcFilters, map[string]ProcFilter{"u@a": want}) {
 		t.Errorf("filters = %+v", d.ProcFilters)
 	}
@@ -802,7 +832,7 @@ func TestProcSortAndFilter(t *testing.T) {
 	if err := s2.UpdateHost("u@a", HostConn{Addr: "aa", User: "v"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := s2.ProcSort("v@aa"); got != (ProcSort{Column: ProcColumnUtil, Order: SortDesc}) {
+	if got := s2.ProcSort("v@aa"); got != (ProcSort{Column: ProcColumnGPUUtil, Order: SortDesc}) {
 		t.Errorf("sort not migrated on rename: %+v", got)
 	}
 	if got := s2.ProcFilter("v@aa"); !reflect.DeepEqual(got, want) {
@@ -839,27 +869,39 @@ func TestLoadProcSortAndFilter(t *testing.T) {
 	    "u@c": {"column": "pid", "order": "sideways"},
 	    "u@d": {"column": "bogus", "order": "bogus"},
 	    "u@e": {"column": "gpu", "order": "asc"},
+	    "u@f": {"column": "util", "order": "asc"},
+	    "u@g": {"column": "mem", "order": "desc"},
+	    "u@h": {"column": "cpu_mem", "order": "asc"},
 	    "": {"column": "pid", "order": "desc"}
 	  },
 	  "proc_filters": {
 	    "u@a": {"gpus": [3, 1, 3, -2], "user": " bob ", "command": ""},
 	    "u@b": {"gpus": [], "user": "  ", "command": ""},
 	    "u@c": {"gpus": null, "command": "train"},
-	    "u@d": {}
+	    "u@d": {},
+	    "u@e": {"gpus": [1], "no_gpu": false},
+	    "u@f": {"gpus": [], "no_gpu": true},
+	    "u@g": {"gpus": [-1]}
 	  }
 	}`)
 	d := mustOpen(t, dir).Snapshot()
 	wantSorts := map[string]ProcSort{
 		"u@a": {Column: ProcColumnCommand, Order: SortDesc},
-		"u@b": {Column: ProcColumnGPU, Order: SortDesc},
-		"u@c": {Column: ProcColumnPID, Order: SortAsc},
+		"u@b": {Column: ProcColumnPID, Order: SortDesc},
+		"u@e": {Column: ProcColumnGPUDevice, Order: SortAsc},
+		"u@f": {Column: ProcColumnGPUUtil, Order: SortAsc},
+		"u@g": {Column: ProcColumnGPUMem, Order: SortDesc},
+		"u@h": {Column: ProcColumnCPUMem, Order: SortAsc},
 	}
 	if !reflect.DeepEqual(d.ProcSorts, wantSorts) {
 		t.Errorf("sorts = %+v", d.ProcSorts)
 	}
+	// 舊版沒有 no_gpu 的條件, GPU 編號不為空者視為勾選 "No GPU".
 	wantFilters := map[string]ProcFilter{
-		"u@a": {GPUs: []int{1, 3}, User: "bob"},
+		"u@a": {GPUs: []int{1, 3}, NoGPU: true, User: "bob"},
 		"u@c": {GPUs: []int{}, Command: "train"},
+		"u@e": {GPUs: []int{1}},
+		"u@f": {GPUs: []int{}, NoGPU: true},
 	}
 	if !reflect.DeepEqual(d.ProcFilters, wantFilters) {
 		t.Errorf("filters = %+v", d.ProcFilters)
@@ -877,5 +919,29 @@ func TestLoadProcSortAndFilter(t *testing.T) {
 	}
 	if d := s.Snapshot(); d.CollapsedMaxima == nil || len(d.CollapsedMaxima) != 0 {
 		t.Errorf("legacy maxima = %+v", d.CollapsedMaxima)
+	}
+}
+
+// TestLegacyCollapsedGPUsDropped 確認舊版的 collapsed_gpus 併入隱藏的 GPU 後, 下次寫入不再保留.
+func TestLegacyCollapsedGPUsDropped(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, `{"version": 1, "collapsed_gpus": {"u@a": [1]}, "hidden_devices": {"u@a": {"cpus": [0], "memory": true, "gpus": [2]}}}`)
+	s := mustOpen(t, dir)
+	if got := s.HiddenDevices("u@a"); !reflect.DeepEqual(got, HiddenDevices{CPUs: []int{0}, Memory: true, GPUs: []int{1, 2}}) {
+		t.Fatalf("hidden = %+v", got)
+	}
+	if err := s.SetChartsHidden(true); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(s.Path())
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := top["collapsed_gpus"]; ok {
+		t.Fatalf("collapsed_gpus kept: %s", raw)
+	}
+	if string(top["charts_hidden"]) != "true" {
+		t.Fatalf("charts_hidden = %s", top["charts_hidden"])
 	}
 }

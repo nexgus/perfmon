@@ -50,21 +50,22 @@ func (s *RecordingService) Delete(paths []string) []DeleteResult {
 }
 
 // Query 查詢 paths 所列記錄檔 (應屬同一台主機) 於 [from, to] (Unix 微秒) 的曲線
-// 資料, width 為曲線圖的像素寬度, fields 為空時回傳全部欄位. 寫入中的檔案只含
-// 已存檔的內容.
-func (s *RecordingService) Query(ctx context.Context, paths []string, from, to int64, width int, fields []history.Field) (*history.Result, error) {
-	res, err := history.QueryRange(ctx, paths, history.Query{From: from, To: to, Width: width, Fields: fields})
+// 資料, width 為曲線圖的像素寬度, fields 為 GPU 的欄位, 為空時回傳全部欄位. logicalCPUs
+// 為要回傳使用率曲線的邏輯 CPU 全域編號; 各實體 CPU 的 UTIL 與記憶體的佔比一律回傳.
+// readings 為真時另附文字讀數用的序列, 見 history.ReadingSeries. 寫入中的檔案只含已存檔的內容.
+func (s *RecordingService) Query(ctx context.Context, paths []string, from, to int64, width int, fields []history.Field, logicalCPUs []int, readings bool) (*history.Result, error) {
+	res, err := history.QueryRange(ctx, paths, history.Query{From: from, To: to, Width: width, Fields: fields, LogicalCPUs: logicalCPUs, Readings: readings})
 	return res, toErr(err)
 }
 
-// ProcessesAt 回傳記錄檔中時刻不晚於 t (Unix 微秒) 的最近一次取樣的程序列表; 沒有該次取樣,
-// 或其程序列表因檔案損壞而無法還原時回傳 null.
+// ProcessesAt 回傳記錄檔中時刻不晚於 t (Unix 微秒) 的最近一次取樣的程序卡片內容, 即 CPU 與
+// GPU 程序列表合併後的各列; 沒有該次取樣, 或其程序列表因檔案損壞而無法還原時回傳 null.
 func (s *RecordingService) ProcessesAt(path string, t int64) (*history.ProcessList, error) {
 	p, err := history.ProcessesAt(path, t)
 	return p, toErr(err)
 }
 
-// Maxima 回傳記錄檔中每張 GPU 每個欄位的最大值與其出現處 (Unix 微秒).
+// Maxima 回傳記錄檔中各實體 CPU, 記憶體與各 GPU 每項數值的最大值與其出現處 (Unix 微秒).
 func (s *RecordingService) Maxima(path string) (*history.MaximaResult, error) {
 	m, err := history.Maxima(path)
 	return m, toErr(err)
@@ -104,12 +105,14 @@ func (s *RecordingService) Info(path string) (RecordingInfo, error) {
 type SettingsService struct{ b *Backend }
 
 // Choices 為各項設定的可選值. MinSpanMS 與 MaxMonitorSpanMS 為顯示範圍長度的下限與
-// 監看畫面的上限, 單位為毫秒.
+// 監看畫面的上限, 單位為毫秒. MaxLogicalCPUCurves 為一張 CPU 小卡至多加入曲線圖的邏輯
+// CPU 數.
 type Choices struct {
-	Curves           []settings.Curve `json:"curves"`
-	MaxCurves        int              `json:"max_curves"`
-	MinSpanMS        int64            `json:"min_span_ms"`
-	MaxMonitorSpanMS int64            `json:"max_monitor_span_ms"`
+	Curves              []settings.Curve `json:"curves"`
+	MaxCurves           int              `json:"max_curves"`
+	MinSpanMS           int64            `json:"min_span_ms"`
+	MaxMonitorSpanMS    int64            `json:"max_monitor_span_ms"`
+	MaxLogicalCPUCurves int              `json:"max_logical_cpu_curves"`
 }
 
 // Get 回傳全部設定.
@@ -120,6 +123,7 @@ func (s *SettingsService) Choices() Choices {
 	return Choices{
 		Curves: settings.AllCurves(), MaxCurves: settings.MaxCurves,
 		MinSpanMS: settings.MinSpanMS, MaxMonitorSpanMS: settings.MaxMonitorSpanMS,
+		MaxLogicalCPUCurves: settings.MaxLogicalCPUCurves,
 	}
 }
 
@@ -159,10 +163,21 @@ func (s *SettingsService) SetCurves(curves []settings.Curve) error {
 	return toErr(s.b.store.SetCurves(curves))
 }
 
-// SetGPUCollapsed 記住主機 (以 HostStatus.id 指定) 的某張 GPU (devices 訊息的 id)
-// 的橫列是否收合.
-func (s *SettingsService) SetGPUCollapsed(hostID string, gpuID int, collapsed bool) error {
-	return toErr(s.b.store.SetGPUCollapsed(hostID, gpuID, collapsed))
+// SetChartsHidden 變更是否隱藏曲線圖 (裝置區的精簡狀態), 所有主機與歷史畫面共用.
+func (s *SettingsService) SetChartsHidden(hidden bool) error {
+	return toErr(s.b.store.SetChartsHidden(hidden))
+}
+
+// SetHiddenDevices 記住主機 (以 HostStatus.id 指定) 隱藏的裝置, 取代原有的內容. cpus 為
+// 實體 CPU 的編號, gpus 為 devices 訊息的 id; 含負數時回傳 invalid.
+func (s *SettingsService) SetHiddenDevices(hostID string, hidden settings.HiddenDevices) error {
+	return toErr(s.b.store.SetHiddenDevices(hostID, hidden))
+}
+
+// SetLogicalCPUCurves 記住主機 (以 HostStatus.id 指定) 已加入曲線圖的邏輯 CPU 全域編號, 依
+// 加入的先後排列, 取代原有的內容; 重複者只保留第一個, 含負數時回傳 invalid.
+func (s *SettingsService) SetLogicalCPUCurves(hostID string, logicalCPUs []int) error {
+	return toErr(s.b.store.SetLogicalCPUCurves(hostID, logicalCPUs))
 }
 
 // SetProcessesCollapsed 記住主機 (以 HostStatus.id 指定) 的程序卡片是否收合.

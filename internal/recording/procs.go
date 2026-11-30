@@ -28,52 +28,119 @@ func (p *CPUProc) key() cpuKey { return cpuKey{p.PID, p.StartTime} }
 
 var jsonNull = []byte("null")
 
-// parseGPUProc 把 procs 陣列的一個元素轉為 GPUProc. 元素須為 JSON 物件, 且 pid 須為整數.
-// 規格所列的成員依型別存入對應欄位; 其餘成員, 以及值為 null 或型別不符而存不進對應欄位的
-// 成員, 存入 Extra, 以免遺失資訊.
-func parseGPUProc(gpu int64, raw json.RawMessage) (GPUProc, error) {
-	p := GPUProc{GPU: gpu}
+// procMembers 為程序元素依型別存入對應欄位的方式, GPUProc 與 CPUProc 共用 parseMembers.
+type procMembers interface {
+	setMember(key string, v json.RawMessage) bool
+	clearMember(key string)
+}
+
+// parseMembers 依序解出 JSON 物件 raw 的成員, 規格所列的成員依型別存入 p 的對應欄位; 其餘
+// 成員, 以及值為 null 或型別不符而存不進對應欄位的成員, 組成 extra 回傳, 以免遺失資訊.
+// ids 為識別欄位的成員名稱, 回傳值 typed 表示各識別欄位是否以正確的型別存入.
+func parseMembers(p procMembers, raw json.RawMessage, ids ...string) (extra *string, typed []bool, err error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return p, errors.New("recording: process element is not a JSON object")
+		return nil, nil, errors.New("recording: process element is not a JSON object")
 	}
-	extra := map[string]json.RawMessage{}
-	hasPID := false
+	members := map[string]json.RawMessage{}
+	typed = make([]bool, len(ids))
 	for dec.More() {
 		tok, err := dec.Token()
 		if err != nil {
-			return p, fmt.Errorf("recording: invalid process element: %w", err)
+			return nil, nil, fmt.Errorf("recording: invalid process element: %w", err)
 		}
 		key := tok.(string)
 		var v json.RawMessage
 		if err := dec.Decode(&v); err != nil {
-			return p, fmt.Errorf("recording: invalid process element: %w", err)
+			return nil, nil, fmt.Errorf("recording: invalid process element: %w", err)
 		}
-		typed := !bytes.Equal(v, jsonNull) && p.setMember(key, v)
-		if key == "pid" {
-			hasPID = typed
+		ok := !bytes.Equal(v, jsonNull) && p.setMember(key, v)
+		if i := slices.Index(ids, key); i >= 0 {
+			typed[i] = ok
 		}
-		if typed {
-			delete(extra, key)
+		if ok {
+			delete(members, key)
 		} else {
 			p.clearMember(key)
-			extra[key] = v
+			members[key] = v
 		}
 	}
 	if _, err := dec.Token(); err != nil {
-		return p, fmt.Errorf("recording: invalid process element: %w", err)
+		return nil, nil, fmt.Errorf("recording: invalid process element: %w", err)
 	}
-	if !hasPID {
+	if len(members) > 0 {
+		s, err := encodeExtra(members)
+		if err != nil {
+			return nil, nil, err
+		}
+		extra = &s
+	}
+	return extra, typed, nil
+}
+
+// parseGPUProc 把 gpu_procs 陣列的一個元素轉為 GPUProc. 元素須為 JSON 物件, 且 pid 須為整數.
+func parseGPUProc(gpu int64, raw json.RawMessage) (GPUProc, error) {
+	p := GPUProc{GPU: gpu}
+	extra, typed, err := parseMembers(&p, raw, "pid")
+	if err != nil {
+		return p, err
+	}
+	if !typed[0] {
 		return p, errors.New("recording: process element has no integer pid")
 	}
-	if len(extra) > 0 {
-		s, err := encodeExtra(extra)
-		if err != nil {
-			return p, err
-		}
-		p.Extra = &s
-	}
+	p.Extra = extra
 	return p, nil
+}
+
+// parseCPUProc 把 cpu_procs 陣列的一個元素轉為 CPUProc. 元素須為 JSON 物件, 且 pid 與
+// start_time 皆須為整數.
+func parseCPUProc(raw json.RawMessage) (CPUProc, error) {
+	var p CPUProc
+	extra, typed, err := parseMembers(&p, raw, "pid", "start_time")
+	if err != nil {
+		return p, err
+	}
+	if !typed[0] || !typed[1] {
+		return p, errors.New("recording: CPU process element has no integer pid or start_time")
+	}
+	p.Extra = extra
+	return p, nil
+}
+
+// setMember 把成員 key 的值存入對應欄位; 不是規格所列的成員或型別不符時回傳假.
+func (p *CPUProc) setMember(key string, v json.RawMessage) bool {
+	switch key {
+	case "pid":
+		return json.Unmarshal(v, &p.PID) == nil
+	case "start_time":
+		return json.Unmarshal(v, &p.StartTime) == nil
+	case "ppid":
+		return unmarshalPtr(v, &p.PPID)
+	case "user":
+		return unmarshalPtr(v, &p.User)
+	case "cmd":
+		return unmarshalPtr(v, &p.Cmd)
+	case "cpu_time_ms":
+		return unmarshalPtr(v, &p.CPUTimeMS)
+	case "mem":
+		return unmarshalPtr(v, &p.Mem)
+	}
+	return false
+}
+
+func (p *CPUProc) clearMember(key string) {
+	switch key {
+	case "ppid":
+		p.PPID = nil
+	case "user":
+		p.User = nil
+	case "cmd":
+		p.Cmd = nil
+	case "cpu_time_ms":
+		p.CPUTimeMS = nil
+	case "mem":
+		p.Mem = nil
+	}
 }
 
 // setMember 把成員 key 的值存入對應欄位; 不是規格所列的成員或型別不符時回傳假.
@@ -242,6 +309,51 @@ func diffGPU(prev map[gpuKey]*GPUProc, cur []GPUProc) []GPUProc {
 	return out
 }
 
+// diffCPU 依 docs/recording-format-v2.md 5.4 比較前一次與本次取樣的 CPU 程序列表, 回傳要寫入的變動.
+// cur 中識別相同的程序只取第一個. 只在前一次取樣列表中的程序依識別欄位排序後列於最後.
+func diffCPU(prev map[cpuKey]*CPUProc, cur []CPUProc) []CPUProc {
+	var out []CPUProc
+	seen := make(map[cpuKey]bool, len(cur))
+	for i := range cur {
+		c := &cur[i]
+		k := c.key()
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		p := prev[k]
+		if p == nil {
+			out = append(out, *c)
+			continue
+		}
+		ch := CPUProc{PID: c.PID, StartTime: c.StartTime}
+		changed := diffPtr(p.PPID, c.PPID, &ch.PPID, &ch.Cleared, cpPPID)
+		changed = diffPtr(p.User, c.User, &ch.User, &ch.Cleared, cpUser) || changed
+		changed = diffPtr(p.Cmd, c.Cmd, &ch.Cmd, &ch.Cleared, cpCmd) || changed
+		changed = diffPtr(p.CPUTimeMS, c.CPUTimeMS, &ch.CPUTimeMS, &ch.Cleared, cpCPUTimeMS) || changed
+		changed = diffPtr(p.Mem, c.Mem, &ch.Mem, &ch.Cleared, cpMem) || changed
+		changed = diffPtr(p.Extra, c.Extra, &ch.Extra, &ch.Cleared, cpExtra) || changed
+		if changed {
+			out = append(out, ch)
+		}
+	}
+	var ended []cpuKey
+	for k := range prev {
+		if !seen[k] {
+			ended = append(ended, k)
+		}
+	}
+	slices.SortFunc(ended, compareCPUKey)
+	for _, k := range ended {
+		out = append(out, CPUProc{PID: k.pid, StartTime: k.start, Ended: true})
+	}
+	return out
+}
+
+func compareCPUKey(a, b cpuKey) int {
+	return cmp.Or(cmp.Compare(a.pid, b.pid), cmp.Compare(a.start, b.start))
+}
+
 // gpuList 為還原中的 GPU 程序列表.
 type gpuList map[gpuKey]*GPUProc
 
@@ -355,6 +467,16 @@ func (p *GPUProc) appendJSON(b []byte) []byte {
 
 // cpuList 為還原中的 CPU 程序列表.
 type cpuList map[cpuKey]*CPUProc
+
+// list 回傳列表的副本, 依程序編號與啟動時刻排序.
+func (l cpuList) list() []CPUProc {
+	keys := slices.SortedFunc(maps.Keys(l), compareCPUKey)
+	out := make([]CPUProc, len(keys))
+	for i, k := range keys {
+		out[i] = *l[k]
+	}
+	return out
+}
 
 // apply 依 docs/recording-format-v2.md 6.5 套用一筆 CPU 程序變動記錄.
 func (l cpuList) apply(changes []CPUProc) {

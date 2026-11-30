@@ -59,19 +59,21 @@ func TestProcessesAt(t *testing.T) {
 			}
 			continue
 		}
-		var arr []map[string]any
-		if got == nil || json.Unmarshal(got.Procs, &arr) != nil || got.Time != c.time || arr[0]["cmd"] != c.tag {
+		if got == nil || got.Time != c.time || got.Processes[0].Cmd != c.tag {
 			t.Fatalf("at %d: got %+v", c.at, got)
 		}
+		arr := got.Processes
 		if c.tag == "big" && len(arr) != 1500 {
 			t.Fatalf("big procs = %d", len(arr))
 		}
-		if arr[0]["gpu"] != float64(0) || arr[0]["user"] != "u" || arr[0]["mem"] != float64(1) {
-			t.Fatalf("members = %v", arr[0])
+		if len(arr[0].GPUs) != 1 || arr[0].GPUs[0].GPU != 0 || arr[0].User != "u" || *arr[0].GPUs[0].Mem != 1 ||
+			arr[0].StartTime != nil || arr[0].CPUUtil != nil || arr[0].CPUMem != nil {
+			t.Fatalf("members = %+v", arr[0])
 		}
 	}
-	b, _ := json.Marshal(&ProcessList{Time: 5, Procs: json.RawMessage(`[{"pid":1,"gpu":0}]`)})
-	if string(b) != `{"time":5,"procs":[{"pid":1,"gpu":0}]}` {
+	b, _ := json.Marshal(&ProcessList{Time: 5, Processes: MergeProcesses(nil, []GPUProcInput{{GPU: 0, PID: 1}})})
+	if string(b) != `{"time":5,"processes":[{"pid":1,"start_time":null,"user":"","cmd":"","cpu_util":null,"cpu_mem":null,`+
+		`"gpus":[{"gpu":0,"util":null,"mem":null}],"gpu_util":null,"gpu_mem":null}]}` {
 		t.Fatalf("json = %s", b)
 	}
 }
@@ -84,7 +86,8 @@ func TestProcessesAtFileWithoutProcesses(t *testing.T) {
 	}
 	flush(t, w)
 	got, err := ProcessesAt(w.Path(), twall+100*sec)
-	if err != nil || got == nil || string(got.Procs) != "[]" || got.Time != twall+990000 {
+	if b, _ := json.Marshal(got); err != nil || got == nil || len(got.Processes) != 0 || got.Time != twall+990000 ||
+		string(b) != fmt.Sprintf(`{"time":%d,"processes":[]}`, got.Time) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 }
@@ -99,23 +102,15 @@ func procsRaw(elems ...string) []recording.GPUProcs {
 	return []recording.GPUProcs{{GPU: 1, Procs: ps}}
 }
 
-func procUtils(t *testing.T, p string, at int64) map[int]*float64 {
+func procUtils(t *testing.T, p string, at int64) map[int64]*int {
 	t.Helper()
 	got, err := ProcessesAt(p, at)
 	if err != nil || got == nil {
 		t.Fatalf("at %d: %+v %v", at, got, err)
 	}
-	var arr []struct {
-		PID  int      `json:"pid"`
-		Util *float64 `json:"util"`
-		Cmd  string   `json:"cmd"`
-	}
-	if err := json.Unmarshal(got.Procs, &arr); err != nil {
-		t.Fatal(err)
-	}
-	out := map[int]*float64{}
-	for _, e := range arr {
-		out[e.PID] = e.Util
+	out := map[int64]*int{}
+	for _, e := range got.Processes {
+		out[e.PID] = e.GPUs[0].Util
 	}
 	return out
 }
@@ -157,9 +152,8 @@ func TestProcessesAtComputedUtil(t *testing.T) {
 		t.Fatalf("process missing in the previous record: %+v", u)
 	}
 	got, _ := ProcessesAt(p, twall+sec)
-	var arr []map[string]any
-	if err := json.Unmarshal(got.Procs, &arr); err != nil || arr[0]["cmd"] != "<x>&" || arr[0]["gpu"] != float64(1) {
-		t.Fatalf("other members: %s %v", got.Procs, err)
+	if got.Processes[0].Cmd != "<x>&" || got.Processes[0].GPUs[0].GPU != 1 {
+		t.Fatalf("other members: %+v", got.Processes[0])
 	}
 }
 

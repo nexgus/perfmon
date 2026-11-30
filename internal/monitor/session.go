@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"perfmon/internal/history"
 	"perfmon/internal/protocol"
 	"perfmon/internal/recording"
 	"perfmon/internal/sshconn"
@@ -651,7 +652,12 @@ func (s *session) serve(ctx context.Context, c *conn, disc *disconnect) string {
 
 	rec := s.recorderRef()
 	defer rec.flush()
-	h2 := &handler{s: s, c: c, rec: rec, name: name, disc: disc, interval: c.intervalMS, util: newUtilTracker()}
+	topo, err := recording.ParseTopology(c.devicesRaw)
+	if err != nil {
+		s.m.log.Warn("cannot parse the CPU list of the devices message", "host", s.id, "err", err)
+	}
+	h2 := &handler{s: s, c: c, rec: rec, name: name, disc: disc, interval: c.intervalMS, util: newUtilTracker(),
+		topo: topo, cpu: newCPUTracker()}
 
 	waitCh := make(chan error, 1)
 	go func() { waitCh <- link.Wait() }()
@@ -708,17 +714,23 @@ type handler struct {
 
 	interval int
 	util     *utilTracker
+	// topo 為本次連線 devices 訊息的 CPU 組成, cpu 換算 CPU 與程序的使用率.
+	topo     recording.Topology
+	cpu      *cpuTracker
 	started  bool
 	connTime int64
 	tBase    int64
 	tsBase   float64
 }
 
-// rawSample 只取出 sample 訊息內各 GPU 的程序原文, 供程序記錄原樣存入.
+// rawSample 只取出 sample 訊息內 CPU 與各 GPU 的程序原文, 供程序記錄原樣存入.
+// 協定版本 1 的程序列表名稱為 procs, gpu_procs 不存在時改用之.
 type rawSample struct {
-	GPUs []struct {
-		ID    int               `json:"id"`
-		Procs []json.RawMessage `json:"procs"`
+	CPUProcs []json.RawMessage `json:"cpu_procs"`
+	GPUs     []struct {
+		ID         int               `json:"id"`
+		GPUProcs   []json.RawMessage `json:"gpu_procs"`
+		LegacyProc []json.RawMessage `json:"procs"`
 	} `json:"gpus"`
 }
 
@@ -768,7 +780,7 @@ func (h *handler) sample(smp *protocol.Sample, raw *rawSample) {
 	if !h.started {
 		h.started = true
 		h.tBase, h.tsBase = h.s.m.now().UnixMicro(), ts
-		cs := connStart{host: h.name, devicesRaw: h.c.devicesRaw, tBase: h.tBase, tsBase: ts}
+		cs := connStart{host: h.name, devicesRaw: h.c.devicesRaw, topo: h.topo, tBase: h.tBase, tsBase: ts}
 		for _, g := range h.c.devices.GPUs {
 			cs.gpuIDs = append(cs.gpuIDs, g.ID)
 		}
@@ -783,9 +795,10 @@ func (h *handler) sample(smp *protocol.Sample, raw *rawSample) {
 		vendors[d.ID] = d.Vendor
 	}
 	u := h.util.update(ts, smp.GPUs)
+	host := h.cpu.hostValues(h.topo, smp)
 	gpus := make([]protocol.GPUSample, len(smp.GPUs))
 	live := make([]LiveGPU, len(smp.GPUs))
-	var procs []LiveProcess
+	var gpuProcs []history.GPUProcInput
 	for i, g := range smp.GPUs {
 		lg := LiveGPU{ID: g.ID, Util: g.Util, SMUtil: g.SMUtil, SMOccupancy: g.SMOccupancy,
 			TensorUtil: g.TensorUtil, MemUsed: g.MemUsed, Temp: g.Temp, PowerW: g.PowerW,
@@ -797,33 +810,35 @@ func (h *handler) sample(smp *protocol.Sample, raw *rawSample) {
 			}
 		}
 		gpus[i], live[i] = g, lg
-		for _, p := range g.Procs {
-			lp := LiveProcess{GPU: g.ID, PID: p.PID, User: p.User, Mem: p.Mem, Util: p.Util, Cmd: p.Cmd}
-			if lp.Util == nil {
+		for _, p := range g.GPUProcs {
+			gp := history.GPUProcInput{GPU: g.ID, PID: int64(p.PID), User: p.User, Cmd: p.Cmd, Mem: p.Mem, Util: p.Util}
+			if gp.Util == nil {
 				if v, ok := u.proc[procKey{g.ID, p.PID}]; ok {
-					lp.Util = &v
+					gp.Util = &v
 				}
 			}
-			procs = append(procs, lp)
+			gpuProcs = append(gpuProcs, gp)
 		}
 	}
 	gp := make([]recording.GPUProcs, 0, len(raw.GPUs))
 	for _, g := range raw.GPUs {
-		gp = append(gp, recording.GPUProcs{GPU: g.ID, Procs: g.Procs})
+		if g.GPUProcs == nil {
+			g.GPUProcs = g.LegacyProc
+		}
+		gp = append(gp, recording.GPUProcs{GPU: g.ID, Procs: g.GPUProcs})
 	}
 
-	t, ok := h.rec.addSample(ts, h.interval, gpus, gp)
+	t, ok := h.rec.addSample(recording.Sample{TS: ts, IntervalMS: h.interval, Host: host, GPUProcs: gp, CPUProcs: raw.CPUProcs}, gpus)
 	if !ok {
 		t = h.tBase + int64(math.Round((ts-h.tsBase)*1e6))
 	}
-	if procs == nil {
-		procs = []LiveProcess{}
-	}
+	procs := history.MergeProcesses(h.cpu.processes(t, smp.CPUProcs), gpuProcs)
 	if h.connTime == 0 {
 		h.connTime = t
 	}
 	h.s.mu.Lock()
-	lv := Live{Host: h.s.id, Devices: &h.c.devices, ConnStart: h.connTime, HasSample: true, Time: t, IntervalMS: h.interval, GPUs: live, Procs: procs}
+	lv := Live{Host: h.s.id, Devices: &h.c.devices, ConnStart: h.connTime, HasSample: true, Time: t, IntervalMS: h.interval,
+		GPUs: live, HostReading: history.NewHostReading(h.topo, &host), Processes: procs}
 	h.s.live = lv
 	h.s.connStart = h.connTime
 	h.s.mu.Unlock()

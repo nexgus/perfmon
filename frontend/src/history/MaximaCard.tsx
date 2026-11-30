@@ -1,62 +1,121 @@
 import { memo } from "react";
-import type { Device, Field, FieldMax, RecordingMaxima, SizeUnits } from "../api/types";
+import type { Field, FieldMax, RecordingMaxima, SizeUnits } from "../api/types";
 import { ChevronDown, ChevronRight } from "../components/Icons";
+import { deviceLabel, type DeviceInfo } from "../devices/model";
 import { memGiga, memGigaKey } from "../format";
 import { useT, type MessageKey, type Translator } from "../i18n";
-import { useSizeUnits, type MaxSelection } from "../state/app";
+import { useSizeUnits, type DeviceKey, type MaxColumn, type MaxSelection } from "../state/app";
 
-// maxColumns 為最大值卡片的欄位, 順序與名稱同 GPU 卡片的文字讀數. legend 為曲線圖例中
-// 該項目的名稱.
-export const maxColumns: { field: Field; label: MessageKey; legend: MessageKey }[] = [
-  { field: "util", label: "readout.util", legend: "legend.util" },
-  { field: "sm_util", label: "readout.smUtil", legend: "legend.sm_util" },
-  { field: "sm_occupancy", label: "readout.smOcc", legend: "legend.sm_occupancy" },
-  { field: "tensor_util", label: "readout.tensor", legend: "legend.tensor_util" },
-  { field: "mem_used", label: "readout.mem", legend: "legend.mem" },
-  { field: "temp", label: "readout.temp", legend: "legend.temp" },
-  { field: "fan", label: "readout.fan", legend: "legend.fan" },
-  { field: "power_w", label: "readout.power", legend: "legend.power" },
-  { field: "clock_gpu", label: "readout.clockGpu", legend: "legend.clock_gpu" },
-  { field: "clock_mem", label: "readout.clockMem", legend: "legend.clock_mem" },
+// maxColumns 為最大值卡片的欄位, 依裝置區的順序合併各種裝置小卡的讀數項目, 另加 GPU 時脈與
+// 記憶體時脈. label 為欄位名稱, legend 為曲線圖例中該項目的名稱.
+export const maxColumns: { id: MaxColumn; label: MessageKey; legend: MessageKey }[] = [
+  { id: "util", label: "readout.util", legend: "legend.util" },
+  { id: "sm_util", label: "readout.smUtil", legend: "legend.sm_util" },
+  { id: "sm_occupancy", label: "readout.smOcc", legend: "legend.sm_occupancy" },
+  { id: "tensor_util", label: "readout.tensor", legend: "legend.tensor_util" },
+  { id: "mem", label: "readout.mem", legend: "legend.mem" },
+  { id: "swap", label: "readout.swap", legend: "legend.swap" },
+  { id: "load", label: "readout.load", legend: "legend.load" },
+  { id: "temp", label: "readout.temp", legend: "legend.temp" },
+  { id: "fan", label: "readout.fan", legend: "legend.fan" },
+  { id: "power", label: "readout.power", legend: "legend.power" },
+  { id: "clock_gpu", label: "readout.clockGpu", legend: "legend.clock_gpu" },
+  { id: "clock_mem", label: "readout.clockMem", legend: "legend.clock_mem" },
 ];
 
-// gpmFields 為只適用於支援 GPM 的 GPU 的欄位.
-const gpmFields: Field[] = ["sm_util", "sm_occupancy", "tensor_util"];
+// gpuFields 為 GPU 的各欄位於最大值結果中的名稱.
+const gpuFields: Partial<Record<MaxColumn, Field>> = {
+  util: "util",
+  sm_util: "sm_util",
+  sm_occupancy: "sm_occupancy",
+  tensor_util: "tensor_util",
+  mem: "mem_used",
+  temp: "temp",
+  fan: "fan",
+  power: "power_w",
+  clock_gpu: "clock_gpu",
+  clock_mem: "clock_mem",
+};
 
-// findMax 回傳最大值結果中某張 GPU 某個欄位的最大值, 沒有時為 undefined.
-export function findMax(maxima: RecordingMaxima | null | undefined, gpu: number, field: Field): FieldMax | undefined {
-  return maxima?.gpus.find((g) => g.id === gpu)?.fields[field];
+// gpmColumns 為只適用於支援 GPM 的 GPU 的欄位.
+const gpmColumns: MaxColumn[] = ["sm_util", "sm_occupancy", "tensor_util"];
+
+// applies 回報欄位是否適用於裝置: 實體 CPU 只有 UTIL; 記憶體有 MEM (即 RAM), SWAP 與 LOAD;
+// GPU 有 SWAP 與 LOAD 以外的欄位, 其中 GPM 指標只適用於支援 GPM 的 GPU.
+function applies(d: DeviceInfo, col: MaxColumn): boolean {
+  switch (d.kind) {
+    case "cpu":
+      return col === "util";
+    case "mem":
+      return col === "mem" || col === "swap" || col === "load";
+  }
+  return gpuFields[col] !== undefined && (!gpmColumns.includes(col) || !!d.gpu?.gpm);
 }
 
-// maxValueText 回傳最大值的文字, 格式與取整同 GPU 卡片的文字讀數. 記憶體另回傳佔比,
-// 取不到記憶體總量時為 null; 功耗不含上限.
-function maxValueText(field: Field, v: number, device: Device, units: SizeUnits, t: Translator): { text: string; pct: string | null } {
-  const n = Math.round(v);
-  switch (field) {
+// findMax 回傳最大值結果中某個裝置某個欄位的最大值, 沒有時為 undefined.
+export function findMax(maxima: RecordingMaxima | null | undefined, device: DeviceKey, col: MaxColumn): FieldMax | undefined {
+  if (!maxima) {
+    return undefined;
+  }
+  const [kind, id] = device.split(":");
+  if (kind === "cpu") {
+    return col === "util" ? (maxima.cpus.find((c) => c.id === Number(id))?.util ?? undefined) : undefined;
+  }
+  if (kind === "mem") {
+    return col === "mem" || col === "swap" || col === "load" ? (maxima.memory?.[col] ?? undefined) : undefined;
+  }
+  const f = gpuFields[col];
+  return f ? maxima.gpus.find((g) => g.id === Number(id))?.fields[f] : undefined;
+}
+
+// columnName 與 columnLegend 回傳欄位於某個裝置的名稱與圖例名稱; 記憶體的 MEM 即 RAM.
+export function columnName(col: MaxColumn, d: DeviceInfo, t: Translator): string {
+  if (d.kind === "mem" && col === "mem") {
+    return t("readout.ram");
+  }
+  return t(maxColumns.find((c) => c.id === col)?.label ?? "readout.util");
+}
+
+export function columnLegend(col: MaxColumn, d: DeviceInfo, t: Translator): string {
+  if (d.kind === "mem" && col === "mem") {
+    return t("legend.ram");
+  }
+  return t(maxColumns.find((c) => c.id === col)?.legend ?? "legend.util");
+}
+
+// maxValueText 回傳最大值的文字, 格式與取整同裝置小卡的讀數. 記憶體與 swap 另回傳佔比,
+// 取不到總量時為 null; 平均負載取一位小數; 功耗不含上限.
+function maxValueText(col: MaxColumn, m: FieldMax, d: DeviceInfo, units: SizeUnits, t: Translator): { text: string; pct: string | null } {
+  const n = Math.round(m.value);
+  switch (col) {
     case "util":
     case "sm_util":
     case "sm_occupancy":
     case "tensor_util":
     case "fan":
       return { text: t("unit.percent", { value: n }), pct: null };
-    case "mem_used": {
-      const total = device.mem_total;
+    case "mem":
+    case "swap": {
+      const total = d.kind === "gpu" ? d.gpu?.mem_total : m.total;
       return {
         text: t(memGigaKey(units), { value: memGiga(n, units) }),
         pct: total ? t("unit.percent", { value: Math.round((n / total) * 100) }) : null,
       };
     }
+    case "load":
+      return { text: m.value.toFixed(1), pct: null };
     case "temp":
       return { text: t("unit.celsius", { value: n }), pct: null };
-    case "power_w":
+    case "power":
       return { text: t("unit.watt", { value: n }), pct: null };
-    default:
-      return { text: t("unit.mhz", { value: n }), pct: null };
   }
+  return { text: t("unit.mhz", { value: n }), pct: null };
 }
 
 export interface MaximaCardProps {
-  gpus: Device[];
+  // devices 為顯示中的裝置, 依裝置區的順序; allHidden 為主機有裝置而全部被隱藏.
+  devices: DeviceInfo[];
+  allHidden: boolean;
   // maxima 為整個記錄檔的最大值; undefined 為查詢中, null 為查詢失敗.
   maxima: RecordingMaxima | null | undefined;
   sel: MaxSelection | null;
@@ -68,23 +127,22 @@ export interface MaximaCardProps {
   timeText: (us: number) => string;
 }
 
-// MaximaCard 為歷史畫面最上方的最大值卡片, 每張 GPU 一列, 列出各欄位於整個記錄檔的
-// 最大值. 數值為按鍵, 點選即把固定時刻設為該數值第一處出現的時刻. 標題列右側於未選取時
+// MaximaCard 為歷史畫面最上方的最大值卡片, 每個顯示中的裝置一列, 列出各欄位於整個記錄檔的
+// 最大值; 欄位不適用於該裝置的格留白. 數值為按鍵, 點選即把固定時刻設為該數值第一處出現的時刻. 標題列右側於未選取時
 // 為操作說明, 選取時為選取的項目, 出現處的序號與切換出現處的按鍵; 卡片收合時照常顯示.
-export const MaximaCard = memo(function MaximaCard({ gpus, maxima, sel, collapsed, onToggle, onPick, timeText }: MaximaCardProps) {
+export const MaximaCard = memo(function MaximaCard({ devices, allHidden, maxima, sel, collapsed, onToggle, onPick, timeText }: MaximaCardProps) {
   const t = useT();
   const units = useSizeUnits();
 
-  const selMax = sel ? findMax(maxima, sel.gpu, sel.field) : undefined;
-  const selDevice = sel ? gpus.find((g) => g.id === sel.gpu) : undefined;
+  const selMax = sel ? findMax(maxima, sel.device, sel.column) : undefined;
+  const selDevice = sel ? devices.find((d) => d.key === sel.device) : undefined;
   let status;
   if (sel && selMax && selDevice) {
-    const col = maxColumns.find((c) => c.field === sel.field);
-    const v = maxValueText(sel.field, selMax.value, selDevice, units, t);
+    const v = maxValueText(sel.column, selMax, selDevice, units, t);
     const n = selMax.runs.length;
     const params = {
-      gpu: t("monitor.gpu", { id: sel.gpu }),
-      name: col ? t(col.label) : sel.field,
+      gpu: deviceLabel(selDevice, t),
+      name: columnName(sel.column, selDevice, t),
       value: v.pct === null ? v.text : `${v.text} ${v.pct}`,
       index: sel.index + 1,
       count: n,
@@ -141,15 +199,11 @@ export const MaximaCard = memo(function MaximaCard({ gpus, maxima, sel, collapse
     return <section className="card card-collapsed max-card">{head}</section>;
   }
 
-  const cell = (g: Device, field: Field) => {
-    // GPM 指標的欄位只適用於支援 GPM 的 GPU, 其餘格留白.
-    if (gpmFields.includes(field) && !g.gpm) {
+  const cell = (d: DeviceInfo, field: MaxColumn) => {
+    if (!applies(d, field) || maxima === undefined) {
       return <td key={field} className="num" />;
     }
-    if (maxima === undefined) {
-      return <td key={field} className="num" />;
-    }
-    const m = findMax(maxima, g.id, field);
+    const m = findMax(maxima, d.key, field);
     if (!m || m.runs.length === 0) {
       return (
         <td key={field} className="num na">
@@ -157,8 +211,8 @@ export const MaximaCard = memo(function MaximaCard({ gpus, maxima, sel, collapse
         </td>
       );
     }
-    const v = maxValueText(field, m.value, g, units, t);
-    const on = sel !== null && sel.gpu === g.id && sel.field === field;
+    const v = maxValueText(field, m, d, units, t);
+    const on = sel !== null && sel.device === d.key && sel.column === field;
     const first = timeText(m.runs[0][0]);
     const title =
       m.runs.length === 1 ? t("history.maxAt", { time: first }) : t("history.maxFirstAt", { time: first, count: m.runs.length });
@@ -169,7 +223,7 @@ export const MaximaCard = memo(function MaximaCard({ gpus, maxima, sel, collapse
           className={on ? "max-cell sel" : "max-cell"}
           title={title}
           aria-pressed={on}
-          onClick={() => onPick({ gpu: g.id, field, index: 0 }, m.runs[0][0])}
+          onClick={() => onPick({ device: d.key, column: field, index: 0 }, m.runs[0][0])}
         >
           {v.text}
           {v.pct !== null && (
@@ -190,21 +244,28 @@ export const MaximaCard = memo(function MaximaCard({ gpus, maxima, sel, collapse
         <table className="procs-table max-table">
           <thead>
             <tr>
-              <th scope="col">{t("proc.gpu")}</th>
+              <th scope="col">{t("readout.device")}</th>
               {maxColumns.map((c) => (
-                <th key={c.field} scope="col" className="num">
+                <th key={c.id} scope="col" className="num">
                   {t(c.label)}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {gpus.map((g) => (
-              <tr key={g.id}>
-                <td>
-                  <span className="gpu-badge">{t("monitor.gpu", { id: g.id })}</span>
+            {allHidden && (
+              <tr>
+                <td colSpan={maxColumns.length + 1} className="procs-empty">
+                  {t("history.maxAllHidden")}
                 </td>
-                {maxColumns.map((c) => cell(g, c.field))}
+              </tr>
+            )}
+            {devices.map((d) => (
+              <tr key={d.key}>
+                <td>
+                  <span className="gpu-badge">{deviceLabel(d, t)}</span>
+                </td>
+                {maxColumns.map((c) => cell(d, c.id))}
               </tr>
             ))}
           </tbody>

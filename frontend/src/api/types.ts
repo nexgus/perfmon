@@ -102,12 +102,66 @@ export interface Device {
   pci_subsys_device: string;
 }
 
+// CPU 為 devices 訊息內一顆實體 CPU. logical_cpus 為所含邏輯 CPU 的全域編號, 遞增;
+// p_cores 與 e_cores 為效能核心與節能核心的邏輯 CPU 編號, 沒有核心類型的資訊時省略.
+export interface CPU {
+  id: number;
+  name?: string;
+  logical_cpus: number[];
+  p_cores?: number[];
+  e_cores?: number[];
+}
+
+// Devices 為 devices 訊息. cpus 於協定版本 1 與讀不到 CPU 資訊時省略; 記憶體只於協定版本
+// 2 以上存在.
 export interface Devices {
   type: string;
   protocol: number;
   version: string;
   hostname: string;
+  cpus?: CPU[] | null;
   gpus: Device[];
+}
+
+// CPUReading 為一顆實體 CPU 某一筆取樣的讀數. logical[k] 對應 devices 訊息該實體 CPU 的
+// logical_cpus[k], 沒有使用率者為 null.
+export interface CPUReading {
+  id: number;
+  util: number | null;
+  logical: (number | null)[];
+}
+
+// MemoryReading 為記憶體與 swap 的讀數, 用量與總量的單位為位元組. percent 為 RAM 的佔比,
+// 亦即記憶體曲線的值; swap_percent 於 swap 總量為 0 時為 null.
+export interface MemoryReading {
+  total: number | null;
+  used: number | null;
+  swap_total: number | null;
+  swap_used: number | null;
+  percent?: number | null;
+  swap_percent?: number | null;
+}
+
+// ProcessGPU 為一個程序在一張 GPU 上的用量.
+export interface ProcessGPU {
+  gpu: number;
+  util: number | null;
+  mem: number | null;
+}
+
+// Process 為程序卡片的一列. start_time 為 null 表示只出現於 GPU 程序列表, CPU 組顯示 "-".
+// gpus 為空陣列表示未使用 GPU; gpu_util 與 gpu_mem 為各 GPU 的合計, 未使用 GPU 或任一張
+// 取不到時為 null.
+export interface Process {
+  pid: number;
+  start_time: number | null;
+  user: string;
+  cmd: string;
+  cpu_util: number | null;
+  cpu_mem: number | null;
+  gpus: ProcessGPU[];
+  gpu_util: number | null;
+  gpu_mem: number | null;
 }
 
 export interface LiveGPU {
@@ -127,17 +181,8 @@ export interface LiveGPU {
   util_computed: boolean;
 }
 
-export interface LiveProcess {
-  gpu: number;
-  pid: number;
-  user: string;
-  mem: number | null;
-  // util 為該程序的 GPU 使用率 (百分比整數); 歷史記錄取不到時沒有此成員.
-  util?: number | null;
-  cmd: string;
-}
-
-// Live 為一台主機的即時資料; time 為 Unix 微秒.
+// Live 為一台主機的即時資料; time 為 Unix 微秒. has_sample 為假時 cpus, memory, load_avg
+// 與 processes 皆為 null. load_avg 為 1, 5, 15 分鐘的平均負載, 三者皆取不到時為 null.
 export interface Live {
   host: string;
   devices: Devices | null;
@@ -147,7 +192,10 @@ export interface Live {
   time: number;
   interval_ms: number;
   gpus: LiveGPU[] | null;
-  procs: LiveProcess[] | null;
+  cpus: CPUReading[] | null;
+  memory: MemoryReading | null;
+  load_avg: (number | null)[] | null;
+  processes: Process[] | null;
 }
 
 export interface DevicesEvent {
@@ -276,10 +324,37 @@ export interface GPUFileMax {
   fields: Partial<Record<Field, number>>;
 }
 
+// CPUCurves 為一顆實體 CPU 的 UTIL 曲線; MemoryCurves 為記憶體的 RAM 佔比曲線.
+export interface CPUCurves {
+  id: number;
+  util: SeriesData | null;
+}
+
+export interface MemoryCurves {
+  ram: SeriesData | null;
+}
+
+// ReadingSeries 為歷史畫面文字讀數用的序列, 只有平均值, 與 QueryResult.times 逐點對應, 留空的
+// 點為 null. logical_cpus 以邏輯 CPU 的全域編號為鍵. 其餘只於有記憶體的資料時提供: 用量與
+// 總量的單位為位元組, swap_percent 為 swap 佔比 (每筆取樣先取整再平均), load1, load5 與
+// load15 為平均負載的原值. 意義見 internal/history 的 ReadingSeries.
+export interface ReadingSeries {
+  logical_cpus?: Record<string, SeriesValues | null | undefined> | null;
+  mem_total?: SeriesValues | null;
+  mem_used?: SeriesValues | null;
+  swap_total?: SeriesValues | null;
+  swap_used?: SeriesValues | null;
+  swap_percent?: SeriesValues | null;
+  load1?: SeriesValues | null;
+  load5?: SeriesValues | null;
+  load15?: SeriesValues | null;
+}
+
 // QueryResult 為曲線查詢的結果, 意義見 internal/history 的 Result.
 // last 為範圍內最後一筆取樣的時刻; counts 只於以 stats 查詢且降採樣時提供, 為各像素
 // 範圍內的取樣筆數. file_max 只於監看畫面的查詢提供, 為寫入中的記錄檔 (含尚未存檔的
-// 取樣) 至查詢當下的最大值.
+// 取樣) 至查詢當下的最大值. cpus 與 memory 一律回傳; logical_cpus 以邏輯 CPU 的全域編號
+// 為鍵, 只含查詢所列且存在者. readings 只於查詢要求讀數序列 (歷史畫面) 時提供.
 export interface QueryResult {
   from: number;
   to: number;
@@ -291,15 +366,21 @@ export interface QueryResult {
   times: number[];
   breaks: number[] | null;
   gpus: GPUCurves[] | null;
+  cpus?: CPUCurves[] | null;
+  logical_cpus?: Record<string, SeriesData | null | undefined> | null;
+  memory?: MemoryCurves | null;
+  readings?: ReadingSeries | null;
   gaps: Gap[] | null;
   file_max?: GPUFileMax[] | null;
 }
 
-// FieldMax 為單張 GPU 單一欄位於整個記錄檔的最大值. runs 為最大值的出現處, 依時刻遞增,
-// 每個元素為該處第一筆與最後一筆取樣的時刻 (Unix 微秒).
+// FieldMax 為單一數值於整個記錄檔的最大值. runs 為最大值的出現處, 依時刻遞增, 每個元素
+// 為該處第一筆與最後一筆取樣的時刻 (Unix 微秒). total 只於記憶體與 swap 提供, 為該時刻的
+// 總量.
 export interface FieldMax {
   value: number;
   runs: [number, number][];
+  total?: number | null;
 }
 
 // GPUMaxima 為單張 GPU 各欄位的最大值; 整個記錄檔沒有數值的欄位不含該鍵.
@@ -308,7 +389,22 @@ export interface GPUMaxima {
   fields: Partial<Record<Field, FieldMax>>;
 }
 
+// CPUMaxima 為一顆實體 CPU 的 UTIL 最大值; MemoryMaxima 為記憶體, swap 與 1 分鐘平均負載的
+// 最大值. 整個記錄檔沒有數值者為 null.
+export interface CPUMaxima {
+  id: number;
+  util: FieldMax | null;
+}
+
+export interface MemoryMaxima {
+  mem: FieldMax | null;
+  swap: FieldMax | null;
+  load: FieldMax | null;
+}
+
 export interface RecordingMaxima {
+  cpus: CPUMaxima[];
+  memory: MemoryMaxima | null;
   gpus: GPUMaxima[];
 }
 
@@ -331,6 +427,9 @@ export interface SampleGPU {
 export interface RecordedSample {
   time: number;
   gpus: SampleGPU[];
+  cpus: CPUReading[];
+  memory: MemoryReading | null;
+  load_avg: (number | null)[] | null;
 }
 
 // RecordingFile 為記錄檔清單中的一個檔案. start 與 end 為檔案內第一筆與最後一筆
@@ -384,12 +483,12 @@ export interface RecordingInfo {
 // RecordedProcesses 為一筆程序記錄; time 為該筆的時刻 (Unix 微秒).
 export interface RecordedProcesses {
   time: number;
-  procs: LiveProcess[];
+  processes: Process[];
 }
 
-// ProcColumn 為程序卡片可排序的欄位, 依序為 GPU, PID, USER, GPU UTIL,
-// GPU MEM 與 COMMAND.
-export type ProcColumn = "gpu" | "pid" | "user" | "util" | "mem" | "command";
+// ProcColumn 為程序卡片可排序的欄位, 依序為 PID, USER, CPU 組的 UTIL 與 MEM, GPU 組的
+// DEVICE, UTIL 與 MEM, 以及 COMMAND.
+export type ProcColumn = "pid" | "user" | "cpu_util" | "cpu_mem" | "gpu_device" | "gpu_util" | "gpu_mem" | "command";
 export type SortOrder = "asc" | "desc";
 
 export interface ProcSort {
@@ -397,12 +496,21 @@ export interface ProcSort {
   order: SortOrder;
 }
 
-// ProcFilter 為程序卡片的過濾條件, 各項為空時表示未設定. gpus 由小到大且不重複;
-// user 與 command 為部分相符的文字, 不含前後空白.
+// ProcFilter 為程序卡片的過濾條件, 各項為空時表示未設定. gpus 由小到大且不重複; no_gpu
+// 為 "No GPU" 是否勾選; gpus 為空且 no_gpu 為假表示沒有 GPU 條件. user 與 command 為部分
+// 相符的文字, 不含前後空白.
 export interface ProcFilter {
   gpus: number[] | null;
+  no_gpu: boolean;
   user: string;
   command: string;
+}
+
+// HiddenDevices 為一台主機隱藏的裝置: 實體 CPU 編號, 記憶體是否隱藏與 GPU 編號.
+export interface HiddenDevices {
+  cpus: number[] | null;
+  memory: boolean;
+  gpus: number[] | null;
 }
 
 export interface WindowSettings {
@@ -423,7 +531,12 @@ export interface SettingsData {
   // monitor_span_ms 為監看畫面的顯示範圍長度 (毫秒).
   monitor_span_ms: number;
   curves: Curve[] | null;
-  collapsed_gpus: Record<string, number[] | undefined> | null;
+  // charts_hidden 為裝置區是否為精簡狀態, 所有主機與歷史畫面共用.
+  charts_hidden: boolean;
+  // hidden_devices 與 logical_cpu_curves 以主機識別字串為鍵, 為隱藏的裝置與已加入曲線圖的
+  // 邏輯 CPU (全域編號, 依加入的先後); 沒有內容的主機不存放.
+  hidden_devices: Record<string, HiddenDevices | undefined> | null;
+  logical_cpu_curves: Record<string, number[] | undefined> | null;
   // collapsed_procs 為程序卡片已收合的主機識別字串.
   collapsed_procs: string[] | null;
   // collapsed_maxima 為歷史畫面最大值卡片已收合的主機識別字串.
@@ -437,11 +550,13 @@ export interface SettingsData {
 }
 
 // min_span_ms 與 max_monitor_span_ms 為顯示範圍長度的下限與監看畫面的上限 (毫秒).
+// max_logical_cpu_curves 為一張 CPU 小卡至多加入曲線圖的邏輯 CPU 數.
 export interface Choices {
   curves: Curve[];
   max_curves: number;
   min_span_ms: number;
   max_monitor_span_ms: number;
+  max_logical_cpu_curves: number;
 }
 
 // ServiceError 為服務方法失敗時的錯誤內容; message 為英文.
@@ -519,8 +634,9 @@ export interface Backend {
   confirmUpload(noticeID: string): Promise<void>;
   liveAll(): Promise<Live[]>;
   live(id: string): Promise<Live>;
-  // stats 為真時, 降採樣的結果另附 counts, sum 與 count, 見 QueryResult.
-  query(id: string, from: number, to: number, width: number, fields: Field[], stats: boolean): Promise<QueryResult | null>;
+  // logical 為要回傳曲線的邏輯 CPU 全域編號. stats 為真時, 降採樣的結果另附 counts, sum 與
+  // count, 見 QueryResult. readings 為真時另附 readings.
+  query(id: string, from: number, to: number, width: number, fields: Field[], logical: number[], stats: boolean, readings: boolean): Promise<QueryResult | null>;
   chooseKeyFile(title: string): Promise<string>;
   // sshConfigDefaults 查詢 ~/.ssh/config 對該位址的設定, 供主機表單預填.
   sshConfigDefaults(addr: string): Promise<SSHConfigDefaults>;
@@ -528,9 +644,10 @@ export interface Backend {
   recordings(): Promise<RecordingListing>;
   deleteRecordings(paths: string[]): Promise<DeleteResult[]>;
   recordingInfo(path: string): Promise<RecordingInfo>;
-  queryRecording(path: string, from: number, to: number, width: number, fields: Field[]): Promise<QueryResult | null>;
+  // readings 為真時另附 QueryResult.readings, 供文字讀數取像素的平均值.
+  queryRecording(path: string, from: number, to: number, width: number, fields: Field[], logical: number[], readings: boolean): Promise<QueryResult | null>;
   processesAt(path: string, t: number): Promise<RecordedProcesses | null>;
-  // maxima 回傳記錄檔中每張 GPU 每個欄位於整個記錄檔的最大值與其出現處.
+  // maxima 回傳記錄檔中每個裝置每項數值於整個記錄檔的最大值與其出現處.
   maxima(path: string): Promise<RecordingMaxima>;
   // sampleAt 回傳記錄檔中時刻不晚於 t 的最近一筆取樣; 沒有, 距 t 超過取樣間隔的 2 倍,
   // 或其與 t 之間有斷線記錄時為 null.
@@ -543,7 +660,10 @@ export interface Backend {
   setSizeUnits(v: SizeUnits): Promise<void>;
   setMonitorSpan(ms: number): Promise<void>;
   setCurves(curves: Curve[]): Promise<void>;
-  setGPUCollapsed(hostID: string, gpuID: number, collapsed: boolean): Promise<void>;
+  setChartsHidden(hidden: boolean): Promise<void>;
+  // setHiddenDevices 與 setLogicalCPUCurves 以整份內容取代該主機的記錄.
+  setHiddenDevices(hostID: string, hidden: HiddenDevices): Promise<void>;
+  setLogicalCPUCurves(hostID: string, ids: number[]): Promise<void>;
   setProcessesCollapsed(hostID: string, collapsed: boolean): Promise<void>;
   setMaximaCollapsed(hostID: string, collapsed: boolean): Promise<void>;
   setProcessSort(hostID: string, sort: ProcSort): Promise<void>;

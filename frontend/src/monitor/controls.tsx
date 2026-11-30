@@ -1,7 +1,29 @@
-import { MinusIcon, PlusIcon } from "../components/Icons";
+import { ChartIcon, MinusIcon, PlusIcon } from "../components/Icons";
 import { formatSpan } from "../format";
 import { useT } from "../i18n";
 import { isMac } from "../platform";
+import { setChartsHidden, settingsStore } from "../state/app";
+import { useStore } from "../state/store";
+
+// ChartsToggle 為工具列最右端的曲線圖開關. 顯示曲線圖時呈按下的外觀; 按下即切換裝置區是否
+// 為精簡狀態. 監看畫面與歷史畫面共用同一個設定.
+export function ChartsToggle() {
+  const t = useT();
+  const hidden = useStore(settingsStore, (s) => s?.charts_hidden ?? false);
+  const tip = t(hidden ? "charts.show" : "charts.hide");
+  return (
+    <button
+      type="button"
+      className="icon-btn toolbar-icon"
+      aria-pressed={!hidden}
+      aria-label={tip}
+      title={tip}
+      onClick={() => void setChartsHidden(!hidden)}
+    >
+      <ChartIcon />
+    </button>
+  );
+}
 
 // spanLevels 為縮放按鍵的固定級距 (微秒), 由短至長.
 const spanLevels = [1, 5, 10, 30, 60, 180, 360, 720, 1440].map((m) => m * 60e6);

@@ -1,4 +1,4 @@
-// Command perfmon 為部署在遠端主機上的 GPU 取樣程式, 由本機 GUI 上傳並啟動.
+// Command perfmon 為部署在遠端主機上的 GPU, CPU 與記憶體取樣程式, 由本機 GUI 上傳並啟動.
 //
 // 不帶 --loop 時輸出一行 devices 與 --steps 行 sample 後結束, 供手動除錯;
 // 帶 --loop 時持續取樣, 由 stdin 的指令控制, 供 GUI 使用. 所有輸出一律英文.
@@ -14,13 +14,14 @@ import (
 	"syscall"
 
 	"perfmon/internal/gpu"
+	"perfmon/internal/host"
 	"perfmon/internal/protocol"
 	"perfmon/internal/version"
 )
 
 const usageText = `Usage: perfmon [options]
 
-Collect GPU metrics on this host and print them as JSON Lines.
+Collect GPU, CPU and memory metrics on this host and print them as JSON Lines.
 
 Options:
   --loop            Keep sampling under control of commands from stdin (used by the GUI)
@@ -125,7 +126,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	col := gpu.Open(logf)
 	hostname, _ := os.Hostname()
 
-	cfg := loopConfig{intervalMs: o.intervalMs, stdin: stdin, watchdog: protocol.WatchdogTimeout}
+	cfg := loopConfig{intervalMs: o.intervalMs, stdin: stdin, watchdog: protocol.WatchdogTimeout,
+		host: host.New("/proc", "/sys")}
 	if !o.loop {
 		cfg.steps = o.steps
 	}
