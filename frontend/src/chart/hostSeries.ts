@@ -24,7 +24,7 @@ export function sysSeries(res: QueryResult, t: Translator): ChartSeries[] {
   const s = res.system;
   return [
     percentSeries(res, "pressure_cpu", "--curve-util", t("legend.pressureCpu"), s?.pressure_cpu, t),
-    percentSeries(res, "pressure_io", "--curve-fan", t("legend.pressureIo"), s?.pressure_io, t),
+    percentSeries(res, "pressure_io", "--curve-clk-mem", t("legend.pressureIo"), s?.pressure_io, t),
     percentSeries(res, "pressure_memory", "--curve-mem", t("legend.pressureMemory"), s?.pressure_memory, t),
   ];
 }

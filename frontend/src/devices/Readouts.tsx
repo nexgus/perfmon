@@ -211,7 +211,7 @@ export const SysReadouts = memo(function SysReadouts({
   return (
     <>
       <Meter label={t("readout.pressureCpu")} swatch={sw("pressure_cpu", "--curve-util")} pct={v(system?.pressure_cpu)} color="--curve-util" />
-      <Meter label={t("readout.pressureIo")} swatch={sw("pressure_io", "--curve-fan")} pct={v(system?.pressure_io)} color="--curve-fan" />
+      <Meter label={t("readout.pressureIo")} swatch={sw("pressure_io", "--curve-clk-mem")} pct={v(system?.pressure_io)} color="--curve-clk-mem" />
       <Meter label={t("readout.pressureMemory")} swatch={sw("pressure_memory", "--curve-mem")} pct={v(system?.pressure_memory)} color="--curve-mem" />
       <TextLine label={t("readout.loadAvg")} text={loadText(load, t)} />
       <div className="readout-small">
