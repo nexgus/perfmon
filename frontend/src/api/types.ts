@@ -541,6 +541,8 @@ export interface SettingsData {
   language: Language;
   // size_units 為記憶體與檔案大小的單位制, binary 為 1024 進位, decimal 為 1000 進位.
   size_units: SizeUnits;
+  // cards_per_row 為裝置區每列的小卡張數, 0 為自動, 1 至 12 為張數.
+  cards_per_row: number;
   // monitor_span_ms 為監看畫面的顯示範圍長度 (毫秒).
   monitor_span_ms: number;
   curves: Curve[] | null;
@@ -673,6 +675,7 @@ export interface Backend {
   setAppearance(v: Appearance): Promise<void>;
   setLanguage(v: Language): Promise<void>;
   setSizeUnits(v: SizeUnits): Promise<void>;
+  setCardsPerRow(n: number): Promise<void>;
   setMonitorSpan(ms: number): Promise<void>;
   setCurves(curves: Curve[]): Promise<void>;
   setChartsHidden(hidden: boolean): Promise<void>;

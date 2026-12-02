@@ -36,6 +36,9 @@ func TestDefaults(t *testing.T) {
 	if d.SizeUnits != SizeUnitsBinary {
 		t.Errorf("size units = %v", d.SizeUnits)
 	}
+	if d.CardsPerRow != 0 {
+		t.Errorf("cards per row = %d", d.CardsPerRow)
+	}
 	if d.MonitorSpanMS != 300000 {
 		t.Errorf("monitor span = %d", d.MonitorSpanMS)
 	}
@@ -70,6 +73,7 @@ func TestRoundTrip(t *testing.T) {
 	must(s.SetAppearance(AppearanceDark))
 	must(s.SetLanguage(LanguageTraditionalChinese))
 	must(s.SetSizeUnits(SizeUnitsDecimal))
+	must(s.SetCardsPerRow(MaxCardsPerRow))
 	must(s.SetMonitorSpan(MaxMonitorSpanMS))
 	must(s.SetCurves([]Curve{CurveTemp, CurveUtil, CurveClockMem}))
 	must(s.SetHiddenDevices("alice@10.0.0.5:2222", HiddenDevices{CPUs: []int{1, 0, 1}, Memory: true, GPUs: []int{1, 0}}))
@@ -108,6 +112,9 @@ func TestRoundTrip(t *testing.T) {
 	}
 	if s2.Snapshot().SizeUnits != SizeUnitsDecimal {
 		t.Errorf("size units = %v", s2.Snapshot().SizeUnits)
+	}
+	if s2.Snapshot().CardsPerRow != MaxCardsPerRow {
+		t.Errorf("cards per row = %d", s2.Snapshot().CardsPerRow)
 	}
 	h, _ := s2.Host("alice@10.0.0.5:2222")
 	if d := s2.Snapshot(); d.MonitorSpanMS != MaxMonitorSpanMS {
@@ -293,6 +300,14 @@ func TestSetterRanges(t *testing.T) {
 	if err := s.SetSizeUnits("si"); err == nil {
 		t.Error("bad size units accepted")
 	}
+	for _, n := range []int{-1, MaxCardsPerRow + 1} {
+		if err := s.SetCardsPerRow(n); err == nil {
+			t.Errorf("bad cards per row %d accepted", n)
+		}
+	}
+	if err := s.SetCardsPerRow(0); err != nil {
+		t.Errorf("auto cards per row rejected: %v", err)
+	}
 	if err := s.SetCurves([]Curve{CurveUtil, CurveUtil}); err == nil {
 		t.Error("duplicate curve accepted")
 	}
@@ -349,7 +364,7 @@ func TestLoadOutOfRangeAndInvalid(t *testing.T) {
 	writeFile(t, dir, `{
 	  "version": 1,
 	  "window": {"width": -3, "height": 99999999, "has_position": true, "x": 5000000, "y": 1},
-	  "appearance": "neon", "language": "xx", "size_units": "si",
+	  "appearance": "neon", "language": "xx", "size_units": "si", "cards_per_row": 13,
 	  "monitor_range": "all", "history_range": "7m",
 	  "curves": ["util", "bogus", "util", "power"],
 	  "hosts": [
@@ -377,6 +392,9 @@ func TestLoadOutOfRangeAndInvalid(t *testing.T) {
 	}
 	if d.Appearance != AppearanceSystem || d.Language != LanguageEnglish || d.SizeUnits != SizeUnitsBinary {
 		t.Errorf("enums not defaulted: %v %v %v", d.Appearance, d.Language, d.SizeUnits)
+	}
+	if d.CardsPerRow != 0 {
+		t.Errorf("out-of-range cards per row not defaulted: %d", d.CardsPerRow)
 	}
 	if d.MonitorSpanMS != DefaultSpanMS {
 		t.Errorf("invalid legacy range must give default: %d", d.MonitorSpanMS)
@@ -511,7 +529,7 @@ func TestLoadIgnoresHistoryRange(t *testing.T) {
 
 func TestLoadPartialAndWrongTypes(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, dir, `{"language":"zh-TW","appearance":5,"size_units":3,"hosts":"nope","curves":[]}`)
+	writeFile(t, dir, `{"language":"zh-TW","appearance":5,"size_units":3,"cards_per_row":"4","hosts":"nope","curves":[]}`)
 	s, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -520,7 +538,7 @@ func TestLoadPartialAndWrongTypes(t *testing.T) {
 	if d.Language != LanguageTraditionalChinese {
 		t.Errorf("valid member lost: %v", d.Language)
 	}
-	if d.Appearance != AppearanceSystem || d.SizeUnits != SizeUnitsBinary || len(d.Hosts) != 0 {
+	if d.Appearance != AppearanceSystem || d.SizeUnits != SizeUnitsBinary || len(d.Hosts) != 0 || d.CardsPerRow != 0 {
 		t.Errorf("wrong-typed members should fall back: %+v", d)
 	}
 	if d.Curves == nil || len(d.Curves) != 0 {

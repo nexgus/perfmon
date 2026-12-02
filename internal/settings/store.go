@@ -383,6 +383,14 @@ func (s *Store) SetSizeUnits(v SizeUnits) error {
 	return s.update(func(d *Data) error { d.SizeUnits = v; return nil })
 }
 
+// SetCardsPerRow 設定裝置區每列的小卡張數, 0 表示自動, 1 至 MaxCardsPerRow 為張數.
+func (s *Store) SetCardsPerRow(n int) error {
+	if !validCardsPerRow(n) {
+		return invalid("cards per row %d out of range 0-%d", n, MaxCardsPerRow)
+	}
+	return s.update(func(d *Data) error { d.CardsPerRow = n; return nil })
+}
+
 // SetMonitorSpan 設定監看畫面的顯示範圍長度, 所有主機共用, 單位為毫秒,
 // 範圍 MinSpanMS 至 MaxMonitorSpanMS.
 func (s *Store) SetMonitorSpan(ms int64) error {

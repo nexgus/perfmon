@@ -234,6 +234,7 @@ const settings: SettingsData = {
   appearance: (params.get("theme") as SettingsData["appearance"]) ?? "system",
   language: (params.get("lang") as SettingsData["language"]) ?? "en",
   size_units: params.get("units") === "decimal" ? "decimal" : "binary",
+  cards_per_row: Number(params.get("cards") ?? 0),
   monitor_span_ms: Number(params.get("span") ?? 300_000),
   curves: (params.get("curves")?.split(",") as SettingsData["curves"]) ?? ["util", "mem"],
   // charts=0 為精簡狀態. hide 為主要主機隱藏的裝置, 以逗號分隔, 例如 cpu:1,mem,gpu:2. logical
@@ -1084,6 +1085,9 @@ export const backend: Backend = {
   async setLanguage() {},
   async setSizeUnits(v) {
     settings.size_units = v;
+  },
+  async setCardsPerRow(n) {
+    settings.cards_per_row = n;
   },
   async setMonitorSpan(ms) {
     settings.monitor_span_ms = ms;

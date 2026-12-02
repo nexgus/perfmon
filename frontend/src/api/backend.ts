@@ -100,6 +100,7 @@ export const backend: Backend = {
   setAppearance: (v) => settings.SetAppearance(v),
   setLanguage: (v) => settings.SetLanguage(v),
   setSizeUnits: (v) => settings.SetSizeUnits(v),
+  setCardsPerRow: (n) => settings.SetCardsPerRow(n),
   setMonitorSpan: (ms) => settings.SetMonitorSpan(ms),
   setCurves: (curves) => settings.SetCurves(curves),
   setChartsHidden: (hidden) => settings.SetChartsHidden(hidden),

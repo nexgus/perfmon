@@ -610,11 +610,9 @@ button:disabled {
   min-width: 0;
 }
 
-/* 裝置區. 裝置小卡排成多列並填滿裝置區的寬度.
-   各列的組成, 小卡的寬度比例與列高比例由程式決定 (見 devices/layout.ts), 裝置區的高度亦由
-   程式以 flex 設定: 可收縮至各列最小高度的總和, 程序卡片因此不低於其最小高度. 精簡狀態的
-   精簡小卡排成網格, 每列的張數依寬度與最小寬度 (--dev-card-min, 由程式設定) 決定, 同一列的
-   小卡平均分配寬度並撐滿該列. */
+/* 裝置區. 小卡排成網格並填滿裝置區的寬度, 小卡皆等寬. 每列的張數, 欄與列的間隙由程式決定
+   (見 devices/layout.ts), 裝置區的高度亦由程式以 flex 設定: 可收縮至各列最小高度的總和,
+   程序卡片因此不低於其最小高度. 精簡狀態的精簡小卡排成同樣的網格. */
 .device-area {
   display: flex;
   gap: 10px;
@@ -634,7 +632,7 @@ button:disabled {
   flex-direction: column;
 }
 
-/* 同一列的小卡等高, 列高不低於該列各小卡最小高度的最大者. 欄寬由程式設定. 每列分為上下兩段,
+/* 同一列的小卡等高, 列高不低於該列各小卡最小高度的最大者. 欄數由程式設定. 每列分為上下兩段,
    上段為各小卡的標題列, 讀數與圖例, 高度取同列最高者; 下段為曲線圖, 取得其餘的高度, 最小高度
    為上段的高度 (--chart-min, 由程式設定), 曲線圖因此至少佔小卡一半. 小卡以 subgrid 沿用這兩段,
    同一列各小卡的曲線圖因此上下對齊且等高. */
@@ -644,14 +642,12 @@ button:disabled {
   row-gap: 8px;
 }
 
-/* 精簡小卡排成網格; 只有一列時撐滿該列, 多列時最後一列的小卡與其上各列等寬. */
+/* 精簡小卡的網格, 欄數由程式設定. */
 .device-grid {
   flex: 1 1 auto;
   min-width: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(var(--dev-card-min), 1fr));
   align-content: start;
-  gap: 10px;
 }
 
 /* 裝置小卡由上而下為上段 (標題列, 讀數與圖例) 與曲線圖, 兩段沿用所在列的兩段. */
@@ -672,32 +668,37 @@ button:disabled {
   gap: 8px;
 }
 
-/* 移動中的小卡於原位置以半透明顯示. */
-.dev-card.dragging {
-  opacity: 0.45;
+/* 拖曳中放開後的位置: 被拖曳的小卡位於該格, 內容不顯示, 以強調色虛線框標示為空格. 虛線框以
+   outline 繪製於外框之內, 小卡的大小因此不變. */
+.dev-placeholder {
+  border-color: transparent;
+  background: transparent;
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
 }
 
-/* 可拖曳的間隙: 同一列相鄰小卡之間調整寬度, 最後一張小卡與右側空位之間調整該小卡與空位的
-   寬度, 相鄰列之間調整列高, 最下一列與程序卡片之間調整裝置區的高度. 滑鼠停留或拖曳中時,
-   間隙中央顯示一條強調色的細條. */
+.dev-placeholder > * {
+  visibility: hidden;
+}
+
+/* 拖曳中跟隨游標的小卡複本, 位置與大小由程式設定. */
+.dev-ghost {
+  position: fixed;
+  z-index: 50;
+  margin: 0;
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* 裝置小卡的複本不在列中, 無法沿用所在列的兩段, 改以自身的兩段排列上段與曲線圖. */
+.dev-card.dev-ghost {
+  grid-template-rows: auto minmax(0, 1fr);
+  row-gap: 8px;
+}
+
+/* 最下一列與程序卡片之間的間隙, 上下拖曳以調整裝置區的高度. 滑鼠停留或拖曳中時, 間隙中央
+   顯示一條強調色的細條. */
 .dev-gutter {
-  position: relative;
-  flex: none;
-}
-
-.dev-gutter-col,
-.dev-gutter-blank {
-  grid-row: 1 / -1;
-  width: 10px;
-  cursor: ew-resize;
-}
-
-.dev-gutter-row {
-  height: 10px;
-  cursor: ns-resize;
-}
-
-.dev-gutter-bottom {
   position: absolute;
   left: 0;
   right: 0;
@@ -709,49 +710,18 @@ button:disabled {
 .dev-gutter::after {
   content: "";
   position: absolute;
+  left: 0;
+  right: 0;
+  top: 3px;
+  height: 4px;
   border-radius: 2px;
   background: var(--accent);
   opacity: 0;
 }
 
-.dev-gutter-col::after,
-.dev-gutter-blank::after {
-  top: 0;
-  bottom: 0;
-  left: 3px;
-  width: 4px;
-}
-
-.dev-gutter-row::after,
-.dev-gutter-bottom::after {
-  left: 0;
-  right: 0;
-  top: 3px;
-  height: 4px;
-}
-
 .dev-gutter:hover::after,
 .dev-gutter.active::after {
   opacity: 1;
-}
-
-/* 移動小卡時標示放開後位置的插入線: 直線插入某列, 橫線自成一列. 位置由程式決定. */
-.dev-drop {
-  position: absolute;
-  z-index: 5;
-  border-radius: 2px;
-  background: var(--accent);
-  pointer-events: none;
-}
-
-.dev-drop-v {
-  width: 4px;
-  transform: translateX(-50%);
-}
-
-.dev-drop-h {
-  height: 4px;
-  transform: translateY(-50%);
 }
 
 /* 移動小卡期間游標一律為抓取的手形. */
@@ -775,7 +745,7 @@ html.moving-card * {
   cursor: default;
 }
 
-/* 拖曳把手, 位於標題列左端, 一直顯示. */
+/* 拖曳把手, 位於裝置小卡標題列與精簡小卡的左端, 一直顯示. */
 .dev-grip {
   display: inline-flex;
   flex: none;
@@ -821,7 +791,7 @@ html.moving-card * {
   padding-left: 28px;
 }
 
-/* 精簡小卡: 裝置標籤與主要數值, 整張小卡為切回顯示曲線圖的按鍵. */
+/* 精簡小卡: 拖曳把手, 裝置標籤與主要數值. 按住整張小卡並拖曳即移動小卡, 游標為手形. */
 .dev-compact {
   min-width: 0;
   box-sizing: border-box;
@@ -829,18 +799,12 @@ html.moving-card * {
   align-items: center;
   gap: 12px;
   padding: 8px 14px;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
+  cursor: grab;
+  user-select: none;
 }
 
-.dev-compact:hover {
-  background: var(--surface-2);
-}
-
-.dev-compact:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+.dev-compact .dev-grip {
+  margin-right: -4px;
 }
 
 .dev-compact .gpu-badge {

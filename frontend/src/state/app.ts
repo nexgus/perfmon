@@ -399,6 +399,25 @@ export async function setSizeUnits(v: SizeUnits): Promise<void> {
   }
 }
 
+// setCardsPerRow 設定裝置區每列的小卡張數 (0 為自動), 寫入失敗時還原.
+export async function setCardsPerRow(n: number): Promise<void> {
+  const old = settingsStore.get()?.cards_per_row;
+  patchSettings({ cards_per_row: n });
+  try {
+    await backend.setCardsPerRow(n);
+  } catch (err) {
+    if (old !== undefined) {
+      patchSettings({ cards_per_row: old });
+    }
+    reportOperation("", err);
+  }
+}
+
+// useCardsPerRow 回傳裝置區每列的小卡張數, 0 為自動; 設定尚未載入時回傳 0.
+export function useCardsPerRow(): number {
+  return useStore(settingsStore, (s) => s?.cards_per_row) ?? 0;
+}
+
 // useSizeUnits 回傳目前的容量單位制; 設定變更時使用它的元件重新繪製.
 export function useSizeUnits(): SizeUnits {
   return useStore(settingsStore, (s) => s?.size_units) ?? "binary";

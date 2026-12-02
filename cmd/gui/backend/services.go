@@ -141,6 +141,11 @@ func (s *SettingsService) SetSizeUnits(v settings.SizeUnits) error {
 	return toErr(s.b.store.SetSizeUnits(v))
 }
 
+// SetCardsPerRow 變更裝置區每列的小卡張數, 0 表示自動.
+func (s *SettingsService) SetCardsPerRow(n int) error {
+	return toErr(s.b.store.SetCardsPerRow(n))
+}
+
 // SetLanguage 變更介面語言.
 func (s *SettingsService) SetLanguage(v settings.Language) error {
 	if err := s.b.store.SetLanguage(v); err != nil {

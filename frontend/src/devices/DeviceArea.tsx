@@ -1,29 +1,25 @@
-// 裝置區: 各裝置的小卡排成多列. 顯示曲線圖時每個裝置一張裝置小卡, 可移動並調整寬度, 列高與
-// 裝置區的高度 (見 devices/layout.ts); 精簡狀態時每個裝置一張只有主要數值的精簡小卡. 監看畫面
-// 與歷史畫面共用.
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+// 裝置區: 各裝置的小卡依一個順序排成網格. 顯示曲線圖時每個裝置一張裝置小卡, 精簡狀態時每個裝置
+// 一張只有主要數值的精簡小卡; 兩者皆可拖曳以改變順序, 裝置小卡另可調整裝置區的高度 (見
+// devices/layout.ts). 監看畫面與歷史畫面共用.
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Devices } from "../api/types";
 import { Chart, ChartLegend, type ChartData, type ChartEdge, type ChartLegendExtra, type ChartMarks, type ChartSeries } from "../chart/Chart";
 import type { SharedHover } from "../chart/hoverStore";
 import { EyeIcon, EyeOffIcon, GripIcon } from "../components/Icons";
 import { useT, type Translator } from "../i18n";
-import { setChartsHidden, setHiddenDevices, type DeviceKey } from "../state/app";
+import { setHiddenDevices, useCardsPerRow, type DeviceKey } from "../state/app";
 import type { Store } from "../state/store";
 import {
   COMPACT_CARD_MIN,
   DEV_CARD_MIN,
   DEV_GAP,
-  displayRows,
+  columns,
+  fullOrder,
   moveCard,
+  placeAt,
   setHostLayout,
-  shownOrder,
-  snapshot,
   useHostLayout,
-  type DisplayRow,
-  type DropTarget,
   type HostLayout,
-  type LayoutRow,
-  type Measured,
 } from "./layout";
 import {
   deviceLabel,
@@ -79,13 +75,8 @@ export interface DeviceAreaProps {
 const noSeries: ChartSeries[] = [];
 const noPicks: LogicalPick[] = [];
 
-// PLOT_MIN 為曲線圖繪圖區本身的最小高度, 與 .chart 的 grid-template-rows 相同. 每列曲線圖
-// (含時間軸) 的最小高度另不低於該列上段的高度 (見 syncChartMin), 小卡中只有曲線圖的高度可伸縮.
-const PLOT_MIN = 92;
-// 按下標題列後移動超過此距離 (像素) 才開始移動小卡, 未超過就放開不改變排列.
+// 按下小卡後移動超過此距離 (像素) 才開始移動小卡, 未超過就放開不改變排列.
 const DRAG_THRESHOLD = 4;
-// 拖曳中游標位於某列頂端或底端此距離 (像素, 至多為列高的 20%) 之內時, 小卡自成一列.
-const NEW_ROW_ZONE = 24;
 
 // 曲線的數值列於讀數時, 讀數兼作圖例: 讀數的標籤前顯示曲線顏色的色塊, 圖例不列該曲線. 讀數無法
 // 表達的資訊才列於圖例: 沒有讀數的曲線 (GPU 時脈, 記憶體時脈與邏輯 CPU) 列出名稱與數值,
@@ -149,15 +140,17 @@ interface DeviceCardProps {
   // legend 為列於圖例的曲線, 為 series 的一部分.
   legend: ChartSeries[];
   marks: DeviceMarks | null;
-  dragging: boolean;
+  // placeholder 為真時此小卡正被拖曳, 其所在的格子即放開後的位置, 只顯示虛線框.
+  placeholder: boolean;
   onWidth: (w: number) => void;
   onHide: () => void;
-  onGrab: (key: DeviceKey, e: React.PointerEvent<HTMLDivElement>) => void;
+  onGrab: (key: DeviceKey, e: React.PointerEvent<HTMLElement>) => void;
 }
 
 // DeviceCard 為一張裝置小卡, 由上而下為上段 (標題列, 讀數與圖例) 與曲線圖, 兩段沿用所在列的
 // 兩段 (見 .dev-row). 標題列左側依序為拖曳把手, 裝置標籤與型號名稱, 右端為隱藏鍵; 按住標題列
 // 隱藏鍵以外的位置並拖曳即移動小卡. 圖例位於上段的底端, 沒有須列於圖例的項目時不顯示.
+// 拖曳中被拖曳的小卡仍位於放開後的格子, 只以虛線框取代其外觀.
 const DeviceCard = memo(function DeviceCard(p: DeviceCardProps) {
   const t = useT();
   const c = p.chart;
@@ -167,7 +160,7 @@ const DeviceCard = memo(function DeviceCard(p: DeviceCardProps) {
   const onWidth = p.onWidth;
   useEffect(() => () => onWidth(0), [onWidth]);
   return (
-    <section className={p.dragging ? "card dev-card dragging" : "card dev-card"} data-key={p.device.key}>
+    <section className={p.placeholder ? "card dev-card dev-placeholder" : "card dev-card"} data-key={p.device.key}>
       <div className="dev-top">
         <div className="dev-head" onPointerDown={(e) => p.onGrab(p.device.key, e)}>
           <span className="dev-grip">
@@ -206,12 +199,23 @@ const DeviceCard = memo(function DeviceCard(p: DeviceCardProps) {
   );
 });
 
-// CompactCard 為精簡小卡: 裝置標籤與該裝置的主要數值, 每個百分比數值附一條細橫條. 整張
-// 小卡為切回顯示曲線圖的按鍵.
-function CompactCard({ label, items }: { label: string; items: { label: string; text: string | null; pct?: number | null; color?: string }[] }) {
+interface CompactCardProps {
+  deviceKey: DeviceKey;
+  label: string;
+  items: { label: string; text: string | null; pct?: number | null; color?: string }[];
+  placeholder: boolean;
+  onGrab: (key: DeviceKey, e: React.PointerEvent<HTMLElement>) => void;
+}
+
+// CompactCard 為精簡小卡: 左端為拖曳把手, 其後為裝置標籤與該裝置的主要數值, 每個百分比數值附
+// 一條細橫條. 按住整張小卡並拖曳即移動小卡, 點選沒有作用. placeholder 的意義同裝置小卡.
+function CompactCard({ deviceKey, label, items, placeholder, onGrab }: CompactCardProps) {
   const t = useT();
   return (
-    <button type="button" className="card dev-compact" title={t("charts.show")} onClick={() => void setChartsHidden(false)}>
+    <div className={placeholder ? "card dev-compact dev-placeholder" : "card dev-compact"} data-key={deviceKey} onPointerDown={(e) => onGrab(deviceKey, e)}>
+      <span className="dev-grip">
+        <GripIcon />
+      </span>
       <span className="gpu-badge">{label}</span>
       <span className="compact-values">
         {items.map((it) => (
@@ -224,7 +228,7 @@ function CompactCard({ label, items }: { label: string; items: { label: string; 
           </span>
         ))}
       </span>
-    </button>
+    </div>
   );
 }
 
@@ -355,87 +359,112 @@ export function DeviceListButton({ hostID, list, disabled }: { hostID: string; l
   );
 }
 
-// compactCard 回傳一個裝置的精簡小卡.
-function compactCard(d: DeviceInfo, r: Readings, t: Translator): ReactNode {
-  const label = deviceLabel(d, t);
+// compactCard 回傳一個裝置的精簡小卡. placeholder 與 onGrab 的意義見 CompactCard.
+function compactCard(
+  d: DeviceInfo,
+  r: Readings,
+  t: Translator,
+  placeholder: boolean,
+  onGrab: (key: DeviceKey, e: React.PointerEvent<HTMLElement>) => void,
+): ReactNode {
+  let items: CompactCardProps["items"];
   if (d.kind === "cpu") {
     const u = r.cpu(d.id)?.util ?? null;
-    return <CompactCard key={d.key} label={label} items={[{ label: t("readout.util"), text: u === null ? null : t("unit.percent", { value: u }), pct: u, color: "--curve-util" }]} />;
-  }
-  if (d.kind === "mem") {
+    items = [{ label: t("readout.util"), text: u === null ? null : t("unit.percent", { value: u }), pct: u, color: "--curve-util" }];
+  } else if (d.kind === "mem") {
     const l1 = r.load?.[0] ?? null;
     const ram = ramPercent(r.memory);
-    return (
-      <CompactCard
-        key={d.key}
-        label={label}
-        items={[
-          { label: t("readout.load"), text: l1 === null ? null : l1.toFixed(1) },
-          { label: t("readout.ram"), text: ram === null ? null : t("unit.percent", { value: ram }), pct: ram, color: "--curve-mem" },
-        ]}
-      />
-    );
+    items = [
+      { label: t("readout.load"), text: l1 === null ? null : l1.toFixed(1) },
+      { label: t("readout.ram"), text: ram === null ? null : t("unit.percent", { value: ram }), pct: ram, color: "--curve-mem" },
+    ];
+  } else {
+    const g = r.gpu(d.id);
+    const u = g?.util ?? null;
+    const total = d.gpu?.mem_total;
+    const mem = g && g.mem_used !== null && total ? Math.round((g.mem_used / total) * 100) : null;
+    items = [
+      { label: t("readout.util"), text: u === null ? null : t("unit.percent", { value: u }), pct: u, color: "--curve-util" },
+      { label: t("readout.mem"), text: mem === null ? null : t("unit.percent", { value: mem }), pct: mem, color: "--curve-mem" },
+    ];
   }
-  const g = r.gpu(d.id);
-  const u = g?.util ?? null;
-  const total = d.gpu?.mem_total;
-  const mem = g && g.mem_used !== null && total ? Math.round((g.mem_used / total) * 100) : null;
-  return (
-    <CompactCard
-      key={d.key}
-      label={label}
-      items={[
-        { label: t("readout.util"), text: u === null ? null : t("unit.percent", { value: u }), pct: u, color: "--curve-util" },
-        { label: t("readout.mem"), text: mem === null ? null : t("unit.percent", { value: mem }), pct: mem, color: "--curve-mem" },
-      ]}
-    />
-  );
+  return <CompactCard key={d.key} deviceKey={d.key} label={deviceLabel(d, t)} items={items} placeholder={placeholder} onGrab={onGrab} />;
 }
 
-// Indicator 為移動小卡時的插入線, 位置相對於各列的容器. vertical 為真時為直線 (插入某列),
-// 否則為橫線 (自成一列).
-interface Indicator {
-  vertical: boolean;
-  x: number;
-  y: number;
-  len: number;
+// Grid 為開始拖曳時量取的格子, 拖曳期間不變. k 為每列的張數, cell 為小卡的寬度; bottoms 為各列
+// 底端相對於各列容器頂端的位置; heights 為裝置小卡各列的高度, 拖曳期間各列固定為此高度, 重排
+// 小卡因此不改變列高, 精簡小卡的列高不隨排列改變而為空. 單位皆為 CSS 像素.
+interface Grid {
+  k: number;
+  cell: number;
+  bottoms: number[];
+  heights: number[];
 }
 
-// Drag 為移動中的小卡. base 為按下時以畫面上的排列為起點的自訂排列, next 為放開後的排列,
-// 放開於目前位置不改變排列時為 null.
+// Drag 為移動中的小卡. started 為真時已超過門檻而開始拖曳, grid 於此時量取. to 為放開後的位置,
+// 即顯示中小卡的序號; 游標位於裝置區之外時為 null, 畫面為拖曳前的排列.
 interface Drag {
   key: DeviceKey;
   pointerId: number;
   x0: number;
   y0: number;
   started: boolean;
-  disp: DisplayRow[];
-  base: LayoutRow[];
-  next: LayoutRow[] | null;
-  indicator: Indicator | null;
+  grid: Grid | null;
+  to: number | null;
 }
 
-// Resize 為拖曳中的間隙: "col" 為同一列相鄰兩張小卡之間, "blank" 為某列最後一張小卡與其右側
-// 空位之間, "row" 為相鄰兩列之間, "bottom" 為最下一列與程序卡片之間.
-interface Resize {
-  kind: "col" | "blank" | "row" | "bottom";
-  id: string;
+// Ghost 為跟隨游標的小卡複本; dx 與 dy 為按下處相對於小卡左上角的位移, 複本因此維持被按住的
+// 位置位於游標之下.
+interface Ghost {
+  el: HTMLElement;
+  dx: number;
+  dy: number;
 }
 
-// measure 讀取畫面上各列與顯示中小卡的尺寸.
-function measure(container: HTMLElement): Measured {
-  const widths = new Map<DeviceKey, number>();
-  const heights = new Map<number, number>();
-  let width = container.clientWidth;
-  for (const row of container.querySelectorAll<HTMLElement>(":scope > .dev-row")) {
-    const rect = row.getBoundingClientRect();
-    heights.set(Number(row.dataset.row), rect.height);
-    width = rect.width;
-    for (const card of row.querySelectorAll<HTMLElement>(":scope > .dev-card")) {
-      widths.set(card.dataset.key as DeviceKey, card.getBoundingClientRect().width);
-    }
+// measureGrid 量取各列容器 container 中的格子. cells 為顯示中的小卡, 依畫面上的順序, 每 k 張
+// 一列.
+function measureGrid(container: HTMLElement, cells: HTMLElement[], k: number): Grid {
+  const box = container.getBoundingClientRect();
+  const bottoms: number[] = [];
+  cells.forEach((c, i) => {
+    const row = Math.floor(i / k);
+    bottoms[row] = Math.max(bottoms[row] ?? -Infinity, c.getBoundingClientRect().bottom - box.top);
+  });
+  const heights = [...container.querySelectorAll<HTMLElement>(":scope > .dev-row")].map((row) => row.getBoundingClientRect().height);
+  return { k, cell: (box.width - (k - 1) * DEV_GAP) / k, bottoms, heights };
+}
+
+// cellAt 回傳游標 (x, y) 所在的格子, 以顯示中小卡的序號表示; box 為各列容器目前的外框, shown
+// 為顯示中小卡的張數. 列與列之間的間隙以中線分屬上下兩列, 欄與欄之間的間隙屬於左側的欄. 游標
+// 位於最後一列的空位或最後一列之下時為最後一格.
+function cellAt(g: Grid, box: DOMRect, x: number, y: number, shown: number): number {
+  const col = Math.min(g.k - 1, Math.max(0, Math.floor((x - box.left) / (g.cell + DEV_GAP))));
+  const row = g.bottoms.findIndex((b) => y - box.top < b + DEV_GAP / 2);
+  if (row < 0) {
+    return shown - 1;
   }
-  return { widths, heights, width };
+  return Math.min(row * g.k + col, shown - 1);
+}
+
+// makeGhost 建立小卡 src 的複本並加入文件, 寬度為 width, 高度與 src 相同. 曲線圖以 canvas 繪製,
+// 複製元素不含其畫面, 因此另行複製每個 canvas 的畫面.
+function makeGhost(src: HTMLElement, width: number): HTMLElement {
+  const el = src.cloneNode(true) as HTMLElement;
+  el.classList.remove("dev-placeholder");
+  el.classList.add("dev-ghost");
+  el.removeAttribute("data-key");
+  el.setAttribute("aria-hidden", "true");
+  el.style.width = `${width}px`;
+  el.style.height = `${src.getBoundingClientRect().height}px`;
+  const from = src.querySelectorAll("canvas");
+  el.querySelectorAll("canvas").forEach((c, i) => {
+    const o = from[i];
+    if (o && o.width > 0 && o.height > 0) {
+      c.getContext("2d")?.drawImage(o, 0, 0);
+    }
+  });
+  document.body.appendChild(el);
+  return el;
 }
 
 // topHeight 回傳一列上段 (標題列, 讀數與圖例) 的高度, 即該列各小卡上段的最大者.
@@ -461,21 +490,8 @@ function syncChartMin(container: HTMLElement): void {
   }
 }
 
-// rowMin 回傳一列的最小高度: 目前高度減去曲線圖多出其最小高度的部分. 曲線圖的最小高度為該列
-// 上段的高度與繪圖區最小高度加上時間軸兩者的較大者.
-function rowMin(row: HTMLElement): number {
-  const chart = row.querySelector<HTMLElement>(":scope > .dev-card > .dev-chart");
-  const plot = chart?.querySelector<HTMLElement>(".chart-plot");
-  if (!chart || !plot) {
-    return row.getBoundingClientRect().height;
-  }
-  const chartH = chart.getBoundingClientRect().height;
-  const ownMin = chartH - plot.getBoundingClientRect().height + PLOT_MIN;
-  return row.getBoundingClientRect().height - chartH + Math.max(ownMin, topHeight(row));
-}
-
 // capture 以 pointer capture 把之後的滑鼠事件鎖定於 el; 該 pointer 已不存在時 (例如按下後
-// 立即放開) 不鎖定, 拖曳照常以 el 上的事件進行.
+// 立即放開) 不鎖定, 拖曳照常以收到的事件進行.
 function capture(el: HTMLElement, id: number): void {
   try {
     el.setPointerCapture(id);
@@ -513,26 +529,27 @@ function pointerDrag(e: React.PointerEvent<HTMLElement>, onMove: (dx: number, dy
   window.addEventListener("blur", end);
 }
 
-const sameOrder = (a: string[][], b: string[][]) => JSON.stringify(a) === JSON.stringify(b);
-
-// DeviceArea 為一台主機的裝置區. 隱藏的裝置不顯示, 所有裝置皆被隱藏時顯示一行說明.
+// DeviceArea 為一台主機的裝置區. 顯示中的小卡依排列的順序每 k 張一列 (k 見 columns), 隱藏的裝置
+// 不顯示, 所有裝置皆被隱藏時顯示一行說明.
 export function DeviceArea(p: DeviceAreaProps) {
   const t = useT();
   const hidden = useHidden(p.hostID);
   const layout = useHostLayout(p.hostID);
+  const setting = useCardsPerRow();
   const list = deviceList(p.devices);
   const byKey = new Map(list.map((d) => [d.key, d]));
   const hiddenKeys = new Set(list.filter((d) => isHidden(hidden, d)).map((d) => d.key));
-  const shownKey = (k: DeviceKey) => byKey.has(k) && !hiddenKeys.has(k);
   const r = p.readings;
   const areaRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [resize, setResize] = useState<Resize | null>(null);
-  const custom = layout.rows !== null;
+  const [resizing, setResizing] = useState(false);
+  const presentKeys = list.map((d) => d.key);
+  // shownKeys 為顯示中的小卡, 依排列的順序; 被隱藏與目前不存在的裝置不佔格子.
+  const shownKeys = fullOrder(layout, presentKeys).filter((k) => byKey.has(k) && !hiddenKeys.has(k));
 
-  // 各列的容器寬度決定預設排列每列的張數與自訂排列是否須換列.
+  // 各列的容器寬度決定每列的張數.
   useLayoutEffect(() => {
     const el = rowsRef.current;
     if (!el) {
@@ -545,11 +562,21 @@ export function DeviceArea(p: DeviceAreaProps) {
     return () => ro.disconnect();
   }, [p.compact]);
 
-  const disp = displayRows(layout, list.map((d) => d.key), hiddenKeys, width, DEV_CARD_MIN);
+  // 拖曳期間沿用開始時的格子. 游標位於裝置區之內時, 畫面為被拖曳的小卡放在放開後位置的排列,
+  // 該小卡為虛線框的空格; 否則為拖曳前的排列.
+  const grid = drag?.started ? drag.grid : null;
+  const k = grid ? grid.k : columns(setting, width, p.compact ? COMPACT_CARD_MIN : DEV_CARD_MIN, shownKeys.length);
+  const to = drag?.started ? drag.to : null;
+  const moving = drag && to !== null ? drag.key : null;
+  const placed = drag && to !== null ? placeAt(shownKeys, drag.key, to) : shownKeys;
+  const rows: DeviceKey[][] = [];
+  for (let i = 0; i < placed.length; i += k) {
+    rows.push(placed.slice(i, i + k));
+  }
 
   // 各列曲線圖的最小高度隨上段的高度更新. 各列的組成改變時 (小卡的增減, 移動與隱藏) 重新觀察
   // 所有上段.
-  const structure = disp.map((r) => r.shown.map((c) => c.key).join(",")).join("|");
+  const structure = rows.map((row) => row.join(",")).join("|");
   useLayoutEffect(() => {
     const el = rowsRef.current;
     if (!el || p.compact) {
@@ -562,77 +589,14 @@ export function DeviceArea(p: DeviceAreaProps) {
     syncChartMin(el);
     return () => ro.disconnect();
   }, [structure, p.compact]);
-  const dispRef = useRef(disp);
-  dispRef.current = disp;
   const layoutRef = useRef<HostLayout>(layout);
   layoutRef.current = layout;
-
-  // base 回傳以畫面上的排列為起點的自訂排列.
-  const base = useCallback((): LayoutRow[] | null => {
-    const el = rowsRef.current;
-    return el ? snapshot(dispRef.current, measure(el)) : null;
-  }, []);
-
-  // 移動小卡: 拖曳中的位置換算為放開後的位置與插入線.
-  const dropAt = useCallback((d: Drag, x: number, y: number): Drag => {
-    const el = rowsRef.current;
-    if (!el) {
-      return d;
-    }
-    const box = el.getBoundingClientRect();
-    const rows = [...el.querySelectorAll<HTMLElement>(":scope > .dev-row")].map((row) => ({
-      index: Number(row.dataset.row),
-      rect: row.getBoundingClientRect(),
-      cards: [...row.querySelectorAll<HTMLElement>(":scope > .dev-card")]
-        .filter((c) => c.dataset.key !== d.key)
-        .map((c) => c.getBoundingClientRect()),
-    }));
-    if (rows.length === 0) {
-      return { ...d, next: null, indicator: null };
-    }
-    let target: DropTarget | null = null;
-    let indicator: Indicator | null = null;
-    const line = (yy: number): Indicator => ({ vertical: false, x: 0, y: yy - box.top, len: box.width });
-    for (let i = 0; i < rows.length && !target; i++) {
-      const row = rows[i];
-      const zone = Math.min(NEW_ROW_ZONE, row.rect.height * 0.2);
-      const prevBottom = i > 0 ? rows[i - 1].rect.bottom : -Infinity;
-      if (y < row.rect.top + zone && y >= prevBottom) {
-        target = { kind: "newRow", row: row.index, index: 0 };
-        indicator = line(i > 0 ? (prevBottom + row.rect.top) / 2 : row.rect.top - DEV_GAP / 2);
-      } else if (y <= row.rect.bottom - zone && y >= row.rect.top + zone) {
-        const index = row.cards.filter((c) => c.left + c.width / 2 < x).length;
-        let xx: number;
-        if (row.cards.length === 0) {
-          xx = row.rect.left;
-        } else if (index === 0) {
-          xx = row.cards[0].left - DEV_GAP / 2;
-        } else if (index === row.cards.length) {
-          xx = row.cards[index - 1].right + DEV_GAP / 2;
-        } else {
-          xx = (row.cards[index - 1].right + row.cards[index].left) / 2;
-        }
-        target = { kind: "into", row: row.index, index };
-        indicator = { vertical: true, x: Math.min(Math.max(xx, box.left + 1), box.right - 1) - box.left, y: row.rect.top - box.top, len: row.rect.height };
-      } else if (y <= row.rect.bottom) {
-        const nextRow = rows[i + 1];
-        target = { kind: "newRow", row: nextRow ? nextRow.index : dispRef.current.length, index: 0 };
-        indicator = line(nextRow ? (row.rect.bottom + nextRow.rect.top) / 2 : row.rect.bottom + DEV_GAP / 2);
-      }
-    }
-    if (!target) {
-      const last = rows[rows.length - 1];
-      target = { kind: "newRow", row: dispRef.current.length, index: 0 };
-      indicator = line(last.rect.bottom + DEV_GAP / 2);
-    }
-    const next = moveCard(d.base, d.disp, d.key, target);
-    if (sameOrder(shownOrder(next, shownKey), shownOrder(d.disp.map((row) => ({ cards: row.all })), shownKey))) {
-      return { ...d, next: null, indicator: null };
-    }
-    return { ...d, next, indicator };
-    // shownKey 只依 byKey 與 hiddenKeys, 拖曳期間不變; 取消移動 (Esc 或失去焦點) 時 endDrag
-    // 清空 dragRef, 其後放開滑鼠因此不套用.
-  }, [byKey, hiddenKeys]);
+  const presentRef = useRef(presentKeys);
+  presentRef.current = presentKeys;
+  const shownRef = useRef(shownKeys);
+  shownRef.current = shownKeys;
+  const kRef = useRef(k);
+  kRef.current = k;
 
   const inArea = useCallback((x: number, y: number) => {
     const a = areaRef.current?.getBoundingClientRect();
@@ -640,11 +604,19 @@ export function DeviceArea(p: DeviceAreaProps) {
   }, []);
 
   const dragRef = useRef<Drag | null>(null);
+  const ghostRef = useRef<Ghost | null>(null);
+  // stopRef 移除按下小卡時加入的滑鼠事件監聽並解除 pointer capture.
+  const stopRef = useRef<(() => void) | null>(null);
   const endDrag = useCallback(() => {
+    stopRef.current?.();
+    stopRef.current = null;
     dragRef.current = null;
     setDrag(null);
+    ghostRef.current?.el.remove();
+    ghostRef.current = null;
     document.documentElement.classList.remove("moving-card");
   }, []);
+  useEffect(() => endDrag, [endDrag]);
 
   // 拖曳中按 Esc 或視窗失去焦點時取消移動. Esc 以擷取階段監聽並 preventDefault, 歷史畫面據此
   // 不清除固定時刻.
@@ -667,182 +639,102 @@ export function DeviceArea(p: DeviceAreaProps) {
     };
   }, [drag?.started, endDrag]);
 
-  const onGrab = useCallback(
-    (key: DeviceKey, e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0 || (e.target as HTMLElement).closest(".dev-hide")) {
+  // commit 把顯示中的小卡 key 移至第 to 格, 寫入移動後的順序; 位置不變時不寫入.
+  const commit = useCallback(
+    (key: DeviceKey, to: number) => {
+      const shown = shownRef.current;
+      if (shown.indexOf(key) === to) {
         return;
       }
-      const rows = base();
-      if (!rows) {
+      const set = new Set(shown);
+      const order = moveCard(fullOrder(layoutRef.current, presentRef.current), (x) => set.has(x), key, to);
+      setHostLayout(p.hostID, { order, height: layoutRef.current.height });
+    },
+    [p.hostID],
+  );
+
+  // 移動小卡: 按下後移動超過門檻即開始拖曳, 量取格子並建立跟隨游標的複本. 滑鼠事件以 pointer
+  // capture 鎖定於裝置區, 被拖曳的小卡於重排時移至其他列而重新建立也不中斷拖曳.
+  const onGrab = useCallback(
+    (key: DeviceKey, e: React.PointerEvent<HTMLElement>) => {
+      const area = areaRef.current;
+      if (e.button !== 0 || dragRef.current || !area || (e.target as HTMLElement).closest(".dev-hide")) {
         return;
       }
       e.preventDefault();
-      const el = e.currentTarget;
-      capture(el, e.pointerId);
-      const start: Drag = {
-        key,
-        pointerId: e.pointerId,
-        x0: e.clientX,
-        y0: e.clientY,
-        started: false,
-        disp: dispRef.current,
-        base: rows,
-        next: null,
-        indicator: null,
+      const id = e.pointerId;
+      capture(area, id);
+      dragRef.current = { key, pointerId: id, x0: e.clientX, y0: e.clientY, started: false, grid: null, to: null };
+      const begin = (d: Drag): Drag | null => {
+        const el = rowsRef.current;
+        if (!el) {
+          return null;
+        }
+        const cells = [...el.querySelectorAll<HTMLElement>(":scope > .dev-row > .dev-card, :scope > .dev-compact")];
+        const src = cells.find((c) => c.dataset.key === d.key);
+        if (!src) {
+          return null;
+        }
+        const g = measureGrid(el, cells, kRef.current);
+        const rect = src.getBoundingClientRect();
+        ghostRef.current = { el: makeGhost(src, g.cell), dx: d.x0 - rect.left, dy: d.y0 - rect.top };
+        document.documentElement.classList.add("moving-card");
+        return { ...d, started: true, grid: g };
       };
-      dragRef.current = start;
-      setDrag(start);
       const move = (ev: PointerEvent) => {
         const d = dragRef.current;
-        if (!d || ev.pointerId !== d.pointerId) {
+        if (!d || ev.pointerId !== id) {
           return;
         }
         if (!d.started && Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) <= DRAG_THRESHOLD) {
           return;
         }
-        if (!d.started) {
-          document.documentElement.classList.add("moving-card");
-        }
-        // 游標位於裝置區之外時放開即取消, 不顯示插入線.
-        const next = inArea(ev.clientX, ev.clientY)
-          ? dropAt({ ...d, started: true }, ev.clientX, ev.clientY)
-          : { ...d, started: true, next: null, indicator: null };
-        dragRef.current = next;
-        setDrag(next);
-      };
-      const up = (ev: PointerEvent) => {
-        const d = dragRef.current;
-        cleanup();
-        if (!d || !d.started) {
-          endDrag();
+        const cur = d.started ? d : begin(d);
+        if (!cur || !cur.grid) {
+          cancel();
           return;
         }
-        if (inArea(ev.clientX, ev.clientY) && d.next) {
-          setHostLayout(p.hostID, { rows: d.next, height: layoutRef.current.height });
+        const ghost = ghostRef.current;
+        if (ghost) {
+          ghost.el.style.left = `${ev.clientX - ghost.dx}px`;
+          ghost.el.style.top = `${ev.clientY - ghost.dy}px`;
+        }
+        const box = rowsRef.current?.getBoundingClientRect();
+        const shown = shownRef.current.length;
+        const at = box && shown > 0 && inArea(ev.clientX, ev.clientY) ? cellAt(cur.grid, box, ev.clientX, ev.clientY, shown) : null;
+        if (cur !== d || at !== d.to) {
+          const next = { ...cur, to: at };
+          dragRef.current = next;
+          setDrag(next);
+        }
+      };
+      const up = (ev: PointerEvent) => {
+        if (ev.pointerId !== id) {
+          return;
+        }
+        const d = dragRef.current;
+        if (d?.started && d.to !== null && inArea(ev.clientX, ev.clientY)) {
+          commit(d.key, d.to);
         }
         endDrag();
       };
-      const cancel = () => {
-        cleanup();
-        endDrag();
-      };
-      const cleanup = () => {
-        el.removeEventListener("pointermove", move);
-        el.removeEventListener("pointerup", up);
-        el.removeEventListener("lostpointercapture", cancel);
-        if (el.hasPointerCapture(start.pointerId)) {
-          el.releasePointerCapture(start.pointerId);
+      const cancel = endDrag;
+      stopRef.current = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", cancel);
+        area.removeEventListener("lostpointercapture", cancel);
+        if (area.hasPointerCapture(id)) {
+          area.releasePointerCapture(id);
         }
       };
-      el.addEventListener("pointermove", move);
-      el.addEventListener("pointerup", up);
-      el.addEventListener("lostpointercapture", cancel);
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", cancel);
+      area.addEventListener("lostpointercapture", cancel);
     },
-    [base, dropAt, endDrag, inArea, p.hostID],
+    [commit, endDrag, inArea],
   );
-
-  // 調整寬度: 只改變間隙兩側的兩張小卡, 兩者皆不小於最小寬度.
-  const onColGutter = (row: number, a: DeviceKey, b: DeviceKey) => (e: React.PointerEvent<HTMLDivElement>) => {
-    const el = rowsRef.current;
-    if (e.button !== 0 || !el) {
-      return;
-    }
-    e.preventDefault();
-    const m = measure(el);
-    const rows = snapshot(dispRef.current, m);
-    const wa = m.widths.get(a) ?? 0;
-    const wb = m.widths.get(b) ?? 0;
-    const height = layoutRef.current.height;
-    setResize({ kind: "col", id: `${a}|${b}` });
-    pointerDrag(
-      e,
-      (dx) => {
-        const sum = wa + wb;
-        const na = sum < 2 * DEV_CARD_MIN ? wa : Math.min(Math.max(wa + dx, DEV_CARD_MIN), sum - DEV_CARD_MIN);
-        const next = rows.map((rr, i) =>
-          i !== row ? rr : { ...rr, cards: rr.cards.map((c) => (c.key === a ? { key: a, w: na } : c.key === b ? { key: b, w: sum - na } : c)) },
-        );
-        setHostLayout(p.hostID, { rows: next, height });
-      },
-      () => setResize(null),
-    );
-  };
-
-  // 調整某列最後一張小卡與其右側空位的寬度: 小卡不小於最小寬度, 空位縮減為零時於放開後消失,
-  // 小卡因此撐滿該列. 拖曳期間保留空位與此間隙, 使放開的事件仍送達此間隙.
-  const onBlankGutter = (row: number, a: DeviceKey) => (e: React.PointerEvent<HTMLDivElement>) => {
-    const el = rowsRef.current;
-    if (e.button !== 0 || !el) {
-      return;
-    }
-    e.preventDefault();
-    const m = measure(el);
-    const rows = snapshot(dispRef.current, m);
-    const wa = m.widths.get(a) ?? 0;
-    const blank = rows[row]?.blank ?? 0;
-    const height = layoutRef.current.height;
-    setResize({ kind: "blank", id: a });
-    const apply = (na: number, left: number) => {
-      const next = rows.map((rr, i) => {
-        if (i !== row) {
-          return rr;
-        }
-        const cards = rr.cards.map((c) => (c.key === a ? { key: a, w: na } : c));
-        return left > 0 ? { ...rr, cards, blank: left } : { h: rr.h, cards };
-      });
-      setHostLayout(p.hostID, { rows: next, height });
-    };
-    let last: [number, number] | null = null;
-    pointerDrag(
-      e,
-      (dx) => {
-        const sum = wa + blank;
-        const na = sum < DEV_CARD_MIN ? wa : Math.min(Math.max(wa + dx, DEV_CARD_MIN), sum);
-        last = [na, sum - na];
-        // 空位至少保留極小的比例, 拖曳期間此間隙因此不消失.
-        apply(na, Math.max(sum - na, 1e-3));
-      },
-      () => {
-        setResize(null);
-        if (last && last[1] < 1) {
-          apply(last[0], 0);
-        }
-      },
-    );
-  };
-
-  // 調整列高: 只改變間隙上下的兩列, 兩者皆不低於該列的最小高度.
-  const onRowGutter = (a: number, b: number) => (e: React.PointerEvent<HTMLDivElement>) => {
-    const el = rowsRef.current;
-    if (e.button !== 0 || !el) {
-      return;
-    }
-    e.preventDefault();
-    const m = measure(el);
-    const rows = snapshot(dispRef.current, m);
-    const rowEl = (i: number) => el.querySelector<HTMLElement>(`:scope > .dev-row[data-row="${i}"]`);
-    const ra = rowEl(a);
-    const rb = rowEl(b);
-    if (!ra || !rb) {
-      return;
-    }
-    const ha = m.heights.get(a) ?? 0;
-    const hb = m.heights.get(b) ?? 0;
-    const minA = rowMin(ra);
-    const minB = rowMin(rb);
-    const height = layoutRef.current.height;
-    setResize({ kind: "row", id: `${a}|${b}` });
-    pointerDrag(
-      e,
-      (_, dy) => {
-        const sum = ha + hb;
-        const na = sum < minA + minB ? ha : Math.min(Math.max(ha + dy, minA), sum - minB);
-        const next = rows.map((rr, i) => (i === a ? { ...rr, h: na } : i === b ? { ...rr, h: sum - na } : rr));
-        setHostLayout(p.hostID, { rows: next, height });
-      },
-      () => setResize(null),
-    );
-  };
 
   // 調整裝置區的高度: 拖曳最下一列與程序卡片之間的間隙. 高度不低於各列最小高度的總和, 也不使
   // 程序卡片低於其最小高度, 兩者皆由版面限制; 放開時記住實際的高度.
@@ -852,21 +744,18 @@ export function DeviceArea(p: DeviceAreaProps) {
       return;
     }
     e.preventDefault();
-    const rows = base();
-    if (!rows) {
-      return;
-    }
     const h0 = area.getBoundingClientRect().height;
+    const save = (height: number) => setHostLayout(p.hostID, { order: layoutRef.current.order, height });
     let moved = false;
-    setResize({ kind: "bottom", id: "bottom" });
+    setResizing(true);
     pointerDrag(
       e,
       (_, dy) => {
         moved = true;
-        setHostLayout(p.hostID, { rows, height: Math.max(0, h0 + dy) });
+        save(Math.max(0, h0 + dy));
       },
       () => {
-        setResize(null);
+        setResizing(false);
         if (!moved) {
           return;
         }
@@ -874,7 +763,7 @@ export function DeviceArea(p: DeviceAreaProps) {
         requestAnimationFrame(() => {
           const h = areaRef.current?.getBoundingClientRect().height;
           if (h !== undefined) {
-            setHostLayout(p.hostID, { rows, height: h });
+            save(h);
           }
         });
       },
@@ -884,14 +773,14 @@ export function DeviceArea(p: DeviceAreaProps) {
   // 所有裝置皆被隱藏時不顯示小卡, 改顯示說明.
   const allHidden = list.length > 0 && hiddenKeys.size === list.length;
   const allHiddenNote = <div className="empty-note">{t("devices.allHidden")}</div>;
+  const columnsTemplate = `repeat(${k}, minmax(0, 1fr))`;
 
   if (p.compact) {
-    // 精簡小卡依裝置小卡的順序 (由上而下, 由左而右) 排成網格, 不套用自訂的寬度與列高.
-    const order = disp.flatMap((row) => row.shown.map((c) => byKey.get(c.key) as DeviceInfo));
+    // 精簡小卡依同一個順序排成網格, 列高為其內容的高度.
     return (
-      <div className="device-area compact" ref={areaRef} style={{ "--dev-card-min": `${COMPACT_CARD_MIN}px` } as CSSProperties}>
-        <div className="device-grid" ref={rowsRef}>
-          {allHidden ? allHiddenNote : order.map((d) => compactCard(d, r, t))}
+      <div className="device-area compact" ref={areaRef}>
+        <div className="device-grid" ref={rowsRef} style={{ gap: DEV_GAP, gridTemplateColumns: allHidden ? undefined : columnsTemplate }}>
+          {allHidden ? allHiddenNote : placed.map((key) => compactCard(byKey.get(key) as DeviceInfo, r, t, key === moving, onGrab))}
         </div>
       </div>
     );
@@ -930,7 +819,7 @@ export function DeviceArea(p: DeviceAreaProps) {
         series={series}
         legend={legendOf(d.kind, series)}
         marks={p.marks}
-        dragging={drag?.started === true && drag.key === d.key}
+        placeholder={d.key === moving}
         onWidth={p.onWidth(d.key)}
         onHide={() => void setHiddenDevices(p.hostID, withHidden(hidden, d, true))}
         onGrab={onGrab}
@@ -946,57 +835,25 @@ export function DeviceArea(p: DeviceAreaProps) {
   const areaStyle: CSSProperties = p.fill
     ? { flex: "1 0 auto" }
     : { flex: grow ? "1 1 auto" : `0 1 ${layout.height !== null ? `${layout.height}px` : "auto"}` };
-  const visible = disp.map((row, i) => ({ row, i })).filter(({ row }) => row.shown.length > 0);
-  // 多出的高度於預設排列由各列平分, 於自訂排列依各列的比例分配. 各列以 grid 的欄依比例分配小卡
-  // 的寬度, 小卡之間為間隙的欄. 不用 flex 分配寬度, 因為 flex 不把小卡的內距計入比例, 實際寬度
-  // 因而與比例不符; minmax(0, fr) 依比例分配整張小卡的寬度.
-  // 有空位的列, 最後一張小卡之後依序為一個間隙的欄與空位的欄.
-  const rowStyle = (row: DisplayRow): CSSProperties => ({
-    flex: custom ? `${row.h} 1 0px` : "1 1 auto",
-    gridTemplateColumns:
-      row.shown.map((c) => `minmax(0, ${c.w}fr)`).join(` ${DEV_GAP}px `) + (row.blank > 0 ? ` ${DEV_GAP}px minmax(0, ${row.blank}fr)` : ""),
-  });
-  const gutterClass = (kind: Resize["kind"], id: string) =>
-    `dev-gutter dev-gutter-${kind}${resize?.kind === kind && resize.id === id ? " active" : ""}`;
+  // 多出的高度由各列平分. 拖曳期間各列固定為開始時的高度 (見 Grid), 不因內容而增高, 格子因此
+  // 與畫面一致; 上段較高的小卡排入較矮的列時, 超出列高的部分 (曲線圖的底端) 於放開前不顯示.
+  const rowStyle = (i: number): CSSProperties => {
+    const h = grid?.heights[i];
+    const size: CSSProperties = h !== undefined ? { flex: "none", height: h, minHeight: 0, overflow: "hidden" } : { flex: "1 1 auto" };
+    return { ...size, gridTemplateColumns: columnsTemplate, columnGap: DEV_GAP };
+  };
 
   return (
     <div className={grow ? "device-area grow" : "device-area"} ref={areaRef} style={areaStyle}>
-      <div className="device-rows" ref={rowsRef}>
+      <div className="device-rows" ref={rowsRef} style={{ rowGap: DEV_GAP }}>
         {allHidden && allHiddenNote}
-        {visible.map(({ row, i }, n) => (
-          <Fragment key={i}>
-            {n > 0 && <div className={gutterClass("row", `${visible[n - 1].i}|${i}`)} onPointerDown={onRowGutter(visible[n - 1].i, i)} />}
-            <div className="dev-row" data-row={i} style={rowStyle(row)}>
-              {row.shown.map((c, j) => (
-                <Fragment key={c.key}>
-                  {j > 0 && (
-                    <div
-                      className={gutterClass("col", `${row.shown[j - 1].key}|${c.key}`)}
-                      onPointerDown={onColGutter(i, row.shown[j - 1].key, c.key)}
-                    />
-                  )}
-                  {card(byKey.get(c.key) as DeviceInfo)}
-                  {j === row.shown.length - 1 && row.blank > 0 && (
-                    <div className={gutterClass("blank", c.key)} onPointerDown={onBlankGutter(i, c.key)} />
-                  )}
-                </Fragment>
-              ))}
-            </div>
-          </Fragment>
+        {rows.map((row, i) => (
+          <div key={i} className="dev-row" style={rowStyle(i)}>
+            {row.map((key) => card(byKey.get(key) as DeviceInfo))}
+          </div>
         ))}
-        {drag?.started && drag.indicator && (
-          <div
-            className={drag.indicator.vertical ? "dev-drop dev-drop-v" : "dev-drop dev-drop-h"}
-            style={
-              drag.indicator.vertical
-                ? { left: drag.indicator.x, top: drag.indicator.y, height: drag.indicator.len }
-                : { left: drag.indicator.x, top: drag.indicator.y, width: drag.indicator.len }
-            }
-          />
-        )}
-        {!p.fill && visible.length > 0 && <div className={gutterClass("bottom", "bottom")} onPointerDown={onBottomGutter} />}
+        {!p.fill && rows.length > 0 && <div className={resizing ? "dev-gutter active" : "dev-gutter"} onPointerDown={onBottomGutter} />}
       </div>
     </div>
   );
 }
-

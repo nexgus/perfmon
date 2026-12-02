@@ -153,7 +153,7 @@ export const ChartIcon = () => (
   </Icon>
 );
 
-// GripIcon 為裝置小卡標題列左端的拖曳把手, 六點排成兩欄三列.
+// GripIcon 為裝置小卡標題列左端與精簡小卡左端的拖曳把手, 六點排成兩欄三列.
 export const GripIcon = () => (
   <svg aria-hidden="true" width={8} height={13} viewBox="0 0 8 13" fill="currentColor" style={{ flex: "none" }}>
     <circle cx="1.5" cy="1.5" r="1.5" />

@@ -244,6 +244,14 @@ func validSizeUnits(v SizeUnits) bool {
 	return v == SizeUnitsBinary || v == SizeUnitsDecimal
 }
 
+// MaxCardsPerRow 為每列張數的上限.
+const MaxCardsPerRow = 12
+
+// validCardsPerRow 判斷每列張數是否合法, 0 表示自動.
+func validCardsPerRow(n int) bool {
+	return n >= 0 && n <= MaxCardsPerRow
+}
+
 func validCurve(v Curve) bool {
 	for _, c := range AllCurves() {
 		if c == v {
@@ -332,6 +340,8 @@ type Data struct {
 	Language   Language   `json:"language"`
 	// SizeUnits 為記憶體與檔案大小的顯示單位制.
 	SizeUnits SizeUnits `json:"size_units"`
+	// CardsPerRow 為裝置區每列的小卡張數, 0 表示自動, 1 至 MaxCardsPerRow 為張數.
+	CardsPerRow int `json:"cards_per_row"`
 
 	// MonitorSpanMS 為監看畫面的顯示範圍長度, 所有主機共用, 單位為毫秒.
 	MonitorSpanMS int64 `json:"monitor_span_ms"`
@@ -458,6 +468,9 @@ func (d *Data) sanitize() {
 	}
 	if !validSizeUnits(d.SizeUnits) {
 		d.SizeUnits = def.SizeUnits
+	}
+	if !validCardsPerRow(d.CardsPerRow) {
+		d.CardsPerRow = def.CardsPerRow
 	}
 	d.MonitorSpanMS = clampInt(d.MonitorSpanMS, MinSpanMS, MaxMonitorSpanMS)
 
