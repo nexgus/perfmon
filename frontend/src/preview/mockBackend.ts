@@ -20,6 +20,8 @@ import type {
   ProcColumn,
   RecordedProcesses,
   RecordedSample,
+  SystemCurves,
+  SystemReading,
   RecordingMaxima,
   FieldMax,
   RecordingGroup,
@@ -214,10 +216,12 @@ const hosts = initialHosts();
 
 // hiddenParam 把網址參數 hide 的內容轉為隱藏的裝置.
 function hiddenParam(v: string): HiddenDevices {
-  const h: HiddenDevices = { cpus: [], memory: false, gpus: [] };
+  const h: HiddenDevices = { system: false, cpus: [], memory: false, gpus: [] };
   for (const x of v.split(",")) {
     const [kind, id] = x.split(":");
-    if (kind === "cpu") {
+    if (kind === "sys") {
+      h.system = true;
+    } else if (kind === "cpu") {
       h.cpus?.push(Number(id));
     } else if (kind === "gpu") {
       h.gpus?.push(Number(id));
@@ -237,7 +241,7 @@ const settings: SettingsData = {
   cards_per_row: Number(params.get("cards") ?? 0),
   monitor_span_ms: Number(params.get("span") ?? 300_000),
   curves: (params.get("curves")?.split(",") as SettingsData["curves"]) ?? ["util", "mem"],
-  // charts=0 為精簡狀態. hide 為主要主機隱藏的裝置, 以逗號分隔, 例如 cpu:1,mem,gpu:2. logical
+  // charts=0 為精簡狀態. hide 為主要主機隱藏的裝置, 以逗號分隔, 例如 sys,cpu:1,mem,gpu:2. logical
   // 為主要主機已加入曲線圖的邏輯 CPU, 依加入的先後以逗號分隔, 例如 3,40,17.
   charts_hidden: params.get("charts") === "0",
   sidebar_collapsed: params.get("sidebar") === "0",
@@ -377,6 +381,39 @@ function memReading(h: MockHost, t: number): MemoryReading | null {
   return out;
 }
 
+// 網址參數 pressure=0 時沒有壓力, 開機時間與程序與執行緒總數, 模擬加入系統小卡之前的記錄檔.
+const sysData = params.get("pressure") !== "0";
+
+// hasSystem 回報假主機是否有系統的資料, 與協定版本 2 以上的主機相同.
+function hasSystem(h: MockHost): boolean {
+  return (h.devices?.protocol ?? 0) >= 2;
+}
+
+// 假主機的開機時刻, 主要主機的開機時間於預覽頁開啟時約為 291 小時.
+const bootTime = Math.floor(now() / 1e6) * 1e6 - (291 * 3600 + 3 * 60 + 12) * 1e6;
+
+// sysReading 回傳假主機的系統讀數. 主要主機的壓力有明顯的起伏, 偶爾為 0; 其餘主機的壓力
+// 較低且起伏較小.
+function sysReading(h: MockHost, t: number): SystemReading | null {
+  if (!hasSystem(h)) {
+    return null;
+  }
+  if (!sysData) {
+    return { pressure_cpu: null, pressure_io: null, pressure_memory: null, tasks: null, uptime: null };
+  }
+  const k = h.seed * 100;
+  const main = h.seed === 1;
+  const press = (seed: number, period: number, gain: number, base: number) =>
+    Math.max(0, Math.min(100, Math.round(100 * gain * (wave(t, k + seed, period) - base))));
+  return {
+    pressure_cpu: main ? press(61, 14, 2.2, 0.3) : press(61, 40, 0.8, 0.3),
+    pressure_io: main ? press(62, 22, 1.4, 0.45) : press(62, 60, 0.5, 0.4),
+    pressure_memory: main ? press(63, 30, 0.9, 0.5) : press(63, 90, 0.3, 0.4),
+    tasks: Math.round((main ? 4600 : 420) + (main ? 120 : 25) * wave(t, k + 64, 60)),
+    uptime: Math.max(0, (t - bootTime) / 1e6 + h.seed * 86400),
+  };
+}
+
 function loadAvg(h: MockHost, t: number): (number | null)[] | null {
   if (!h.mem) {
     return null;
@@ -486,6 +523,7 @@ function makeLive(h: MockHost): Live {
     cpus: has ? (h.devices?.cpus ?? []).map((c) => cpuReading(h, c, t)) : null,
     memory: has ? memReading(h, t) : null,
     load_avg: has ? loadAvg(h, t) : null,
+    system: has ? sysReading(h, t) : null,
     processes: has ? processesOf(h, t) : null,
   };
 }
@@ -602,6 +640,20 @@ function tracksOf(h: MockHost, fields: Field[], logical: number[]): Track[] {
   if (h.mem) {
     out.push({ fn: (t) => memReading(h, t)?.percent ?? null, put: (res, d) => (res.memory = { ram: d }) });
   }
+  if (hasSystem(h)) {
+    const sys = (key: keyof SystemCurves, f: (s: SystemReading) => number | null): Track => ({
+      fn: (t) => {
+        const s = sysReading(h, t);
+        return s ? f(s) : null;
+      },
+      put: (res, d) => {
+        res.system = { pressure_cpu: null, pressure_io: null, pressure_memory: null, ...res.system, [key]: d };
+      },
+    });
+    out.push(sys("pressure_cpu", (s) => s.pressure_cpu));
+    out.push(sys("pressure_io", (s) => s.pressure_io));
+    out.push(sys("pressure_memory", (s) => s.pressure_memory));
+  }
   return out;
 }
 
@@ -636,6 +688,7 @@ function query(
     cpus: [],
     logical_cpus: {},
     memory: null,
+    system: null,
     gaps,
   });
   if (!binned) {
@@ -730,6 +783,13 @@ function readingSeries(h: MockHost, avg: (fn: (t: number) => number | null) => (
     out.load1 = avg((t) => loadAvg(h, t)?.[0] ?? null);
     out.load5 = avg((t) => loadAvg(h, t)?.[1] ?? null);
     out.load15 = avg((t) => loadAvg(h, t)?.[2] ?? null);
+  }
+  if (hasSystem(h)) {
+    out.pressure_cpu = avg((t) => sysReading(h, t)?.pressure_cpu ?? null);
+    out.pressure_io = avg((t) => sysReading(h, t)?.pressure_io ?? null);
+    out.pressure_memory = avg((t) => sysReading(h, t)?.pressure_memory ?? null);
+    out.tasks = avg((t) => sysReading(h, t)?.tasks ?? null);
+    out.uptime = avg((t) => sysReading(h, t)?.uptime ?? null);
   }
   return out;
 }
@@ -907,10 +967,18 @@ function recordingMaxima(r: MockRecording): RecordingMaxima {
     ? {
         mem: maxOf(r, times, (t) => memReading(h, t)?.used ?? null, () => h.mem?.total ?? null),
         swap: h.mem.swap > 0 ? maxOf(r, times, (t) => memReading(h, t)?.swap_used ?? null, () => h.mem?.swap ?? null) : maxOf(r, times, () => 0, () => 0),
-        load: maxOf(r, times, (t) => loadAvg(h, t)?.[0] ?? null),
       }
     : null;
-  return { cpus, memory, gpus };
+  const system = hasSystem(h)
+    ? {
+        pressure_cpu: maxOf(r, times, (t) => sysReading(h, t)?.pressure_cpu ?? null),
+        pressure_io: maxOf(r, times, (t) => sysReading(h, t)?.pressure_io ?? null),
+        pressure_memory: maxOf(r, times, (t) => sysReading(h, t)?.pressure_memory ?? null),
+        load: maxOf(r, times, (t) => loadAvg(h, t)?.[0] ?? null),
+        tasks: maxOf(r, times, (t) => sysReading(h, t)?.tasks ?? null),
+      }
+    : null;
+  return { system, cpus, memory, gpus };
 }
 
 // recordingSample 回傳時刻不晚於 t 的最近一筆取樣, 規則與 internal/history 的 SampleAt 相同.
@@ -939,6 +1007,7 @@ function recordingSample(r: MockRecording, t: number): RecordedSample | null {
     cpus: (h.devices?.cpus ?? []).map((c) => cpuReading(h, c, at)),
     memory: memReading(h, at),
     load_avg: loadAvg(h, at),
+    system: sysReading(h, at),
   };
 }
 

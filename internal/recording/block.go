@@ -209,8 +209,8 @@ func (rf *File) blockBefore(off int64, next *blockHeader, size int64) (h blockHe
 	return rf.prevValid(off, size)
 }
 
-// decodeBlock 解壓縮區塊內容並解出各筆記錄. 解壓失敗, 解壓後長度與區塊開頭不符或記錄無法
-// 解析時 ok 為假, 呼叫端視該區塊為無效.
+// decodeBlock 解壓縮區塊內容並解出各筆記錄, 並以 ExpandUptime 展開開機時間的錨點. 解壓失敗,
+// 解壓後長度與區塊開頭不符或記錄無法解析時 ok 為假, 呼叫端視該區塊為無效.
 func (rf *File) decodeBlock(h *blockHeader, content []byte, withProcs bool) (recs []Record, ok bool) {
 	raw, err := decoder().DecodeAll(content, make([]byte, 0, h.u))
 	if err != nil || len(raw) != int(h.u) {
@@ -230,5 +230,6 @@ func (rf *File) decodeBlock(h *blockHeader, content []byte, withProcs bool) (rec
 			recs = append(recs, rec)
 		}
 	}
+	ExpandUptime(recs)
 	return recs, true
 }

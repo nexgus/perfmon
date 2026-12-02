@@ -329,17 +329,28 @@ const (
 	HostMemCompressed
 	HostMemBuffers
 	HostMemCache
+	// HostPressureCPU, HostPressureIO 與 HostPressureMemory 為 CPU, I/O 與記憶體的壓力, 單位為
+	// 百分比, 由本機以同一次連線相鄰兩筆 sample 訊息的累計停滯時間算出.
+	HostPressureCPU
+	HostPressureIO
+	HostPressureMemory
+	// HostTasks 為程序與執行緒總數.
+	HostTasks
+	// HostUptimeMs 為開機至今的時間, 單位為毫秒. 寫入時只保留每個區塊的第一筆取樣與每次連線的
+	// 第一筆取樣, 作為開機時間的錨點 (見 Writer.AddRecord); 讀取時由 ExpandUptime 展開為每筆取樣
+	// 的開機時間.
+	HostUptimeMs
 	numHostMetrics
 )
 
-// HostValues 為取樣記錄中主機整體的數值, 即 Sample 訊息編號 3 至 15 的欄位.
+// HostValues 為取樣記錄中主機整體的數值, 即 Sample 訊息編號 3 至 20 的欄位.
 type HostValues struct {
 	// LogicalUtil 為各邏輯 CPU 的使用率, 順序與 Topology.Logical 相同, 沒有使用率者為 -1.
 	// 所有邏輯 CPU 皆沒有使用率時為 nil. 讀取時長度依檔案所存者而定, 超出長度的邏輯 CPU
 	// 視為沒有使用率.
 	LogicalUtil []int32
 	// Has 的第 m 個位元為 1 表示 HostMetric m 有值, 無值者其數值為 0.
-	Has           uint16
+	Has           uint32
 	MemTotal      uint64
 	MemUsed       uint64
 	SwapTotal     uint64
@@ -351,6 +362,11 @@ type HostValues struct {
 	MemCompressed uint64
 	MemBuffers    uint64
 	MemCache      uint64
+	PressureCPU   uint64
+	PressureIO    uint64
+	PressureMem   uint64
+	Tasks         uint64
+	UptimeMs      uint64
 }
 
 // Value 回傳欄位 m 的數值與是否有值.
@@ -392,8 +408,62 @@ func (h *HostValues) field(m HostMetric) *uint64 {
 		return &h.MemCompressed
 	case HostMemBuffers:
 		return &h.MemBuffers
+	case HostMemCache:
+		return &h.MemCache
+	case HostPressureCPU:
+		return &h.PressureCPU
+	case HostPressureIO:
+		return &h.PressureIO
+	case HostPressureMemory:
+		return &h.PressureMem
+	case HostTasks:
+		return &h.Tasks
 	}
-	return &h.MemCache
+	return &h.UptimeMs
+}
+
+// Clear 把欄位 m 設為無值.
+func (h *HostValues) Clear(m HostMetric) {
+	if m >= numHostMetrics {
+		return
+	}
+	h.Has &^= 1 << m
+	*h.field(m) = 0
+}
+
+// ExpandUptime 把一個區塊內的開機時間錨點展開為每筆取樣的開機時間, recs 為該區塊依檔案順序的
+// 記錄. 某筆取樣的開機時間為同一次連線中該筆或其前最接近的帶有錨點的取樣的值, 加上兩筆取樣時刻
+// 的差值, 四捨五入至毫秒; 區塊內的連線分界為斷線記錄. 找不到錨點的取樣沒有開機時間. 規則見
+// docs/recording-format-v2.md 取樣記錄編號 20 的讀取方式.
+func ExpandUptime(recs []Record) {
+	has := false
+	var at int64
+	var ms uint64
+	for k := range recs {
+		r := &recs[k]
+		switch r.Kind {
+		case KindDisconnect:
+			has = false
+		case KindSample:
+			if v, ok := r.Host.Value(HostUptimeMs); ok {
+				has, at, ms = true, r.Time, v
+			} else if has {
+				r.Host.Set(HostUptimeMs, uptimeAt(ms, r.Time-at))
+			}
+		}
+	}
+}
+
+// uptimeAt 回傳錨點的值 ms 加上 d 微秒的開機時間, 四捨五入至毫秒, 不小於 0.
+func uptimeAt(ms uint64, d int64) uint64 {
+	if d >= 0 {
+		return ms + uint64((d+500)/1000)
+	}
+	back := uint64((-d + 500) / 1000)
+	if back > ms {
+		return 0
+	}
+	return ms - back
 }
 
 // Util 回傳第 i 個邏輯 CPU (Topology.Logical 的索引) 的使用率; 沒有使用率時 ok 為假.

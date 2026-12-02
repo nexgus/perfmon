@@ -154,10 +154,10 @@ func TestMessageTypeIgnoresUnknownFields(t *testing.T) {
 }
 
 func TestSampleFields(t *testing.T) {
-	if strings.Join(SampleFields, ",") != "util,sm_util,sm_occupancy,tensor_util,mem_used,temp,power_w,clock_gpu,clock_mem,fan,enc,dec,gpu_procs,logical_cpus,memory,load_avg,cpu_procs" {
+	if strings.Join(SampleFields, ",") != "util,sm_util,sm_occupancy,tensor_util,mem_used,temp,power_w,clock_gpu,clock_mem,fan,enc,dec,gpu_procs,logical_cpus,memory,load_avg,tasks,pressure,uptime,cpu_procs" {
 		t.Errorf("unexpected SampleFields %v", SampleFields)
 	}
-	if !IsSampleField("gpu_procs") || !IsSampleField("cpu_procs") || IsSampleField("procs") || IsSampleField("id") || IsSampleField("bogus") {
+	if !IsSampleField("gpu_procs") || !IsSampleField("cpu_procs") || !IsSampleField("tasks") || !IsSampleField("pressure") || !IsSampleField("uptime") || IsSampleField("procs") || IsSampleField("id") || IsSampleField("bogus") {
 		t.Error("IsSampleField mismatch")
 	}
 	if !ValidInterval(200) || !ValidInterval(10000) || ValidInterval(199) || ValidInterval(10001) {
@@ -167,16 +167,22 @@ func TestSampleFields(t *testing.T) {
 
 func TestHostMembersEncoding(t *testing.T) {
 	ppid, ms := 4300, uint64(5234870)
+	tasks, cpu, mem := uint64(4609), uint64(123), uint64(0)
+	up := Uptime(1047672.5)
 	s := Sample{Type: TypeSample, TS: 1730700000.123,
 		LogicalCPUs: []LogicalCPU{{ID: 0, Busy: 81235, Total: 912345}},
 		Memory:      &Memory{Total: 8, Used: 4, SwapTotal: 2, SwapUsed: 0},
 		LoadAvg:     &LoadAvg{0.7, 0.74, 12.1},
+		Tasks:       &tasks,
+		Pressure:    &Pressure{CPU: &cpu, Memory: &mem},
+		Uptime:      &up,
 		CPUProcs:    []CPUProcess{{PID: 1, StartTime: 9, PPID: &ppid, User: "alice", Cmd: "x", CPUTimeMs: &ms}, {PID: 2, StartTime: 3}},
 		GPUs:        []GPUSample{}}
 	want := `{"type":"sample","ts":1730700000.123,` +
 		`"logical_cpus":[{"id":0,"busy":81235,"total":912345}],` +
 		`"memory":{"total":8,"used":4,"swap_total":2,"swap_used":0},` +
 		`"load_avg":[0.70,0.74,12.10],` +
+		`"tasks":4609,"pressure":{"cpu":123,"memory":0},"uptime":1047672.50,` +
 		`"cpu_procs":[{"pid":1,"start_time":9,"ppid":4300,"user":"alice","cmd":"x","cpu_time_ms":5234870},{"pid":2,"start_time":3}],` +
 		`"gpus":[]}`
 	if got := mustJSON(t, s); got != want {

@@ -1,4 +1,4 @@
-// 把曲線查詢的結果換算為實體 CPU 與記憶體小卡的曲線. 監看畫面與歷史畫面共用.
+// 把曲線查詢的結果換算為實體 CPU, 記憶體與系統小卡的曲線. 監看畫面與歷史畫面共用.
 import type { QueryResult, SeriesData } from "../api/types";
 import type { LogicalPick } from "../devices/model";
 import type { Translator } from "../i18n";
@@ -16,6 +16,17 @@ function percentSeries(res: QueryResult, key: string, color: string, label: stri
     max: d?.max,
     widest: t("unit.percent", { value: 100 }),
   };
+}
+
+// sysSeries 回傳系統小卡的曲線, 依序為 CPU, I/O 與記憶體的壓力. 三條曲線的名稱已列於讀數, 不另設
+// 圖例.
+export function sysSeries(res: QueryResult, t: Translator): ChartSeries[] {
+  const s = res.system;
+  return [
+    percentSeries(res, "pressure_cpu", "--curve-util", t("legend.pressureCpu"), s?.pressure_cpu, t),
+    percentSeries(res, "pressure_io", "--curve-fan", t("legend.pressureIo"), s?.pressure_io, t),
+    percentSeries(res, "pressure_memory", "--curve-mem", t("legend.pressureMemory"), s?.pressure_memory, t),
+  ];
 }
 
 // cpuSeries 回傳一張 CPU 小卡的曲線: Util 一律畫出, 其後為已加入的邏輯 CPU, 依加入的先後.

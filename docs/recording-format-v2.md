@@ -1,6 +1,6 @@
 # perfmon 記錄檔格式 (版本 2)
 
-GUI 經由 SSH 執行遠端程式, 把收到的監看資料存成記錄檔, 歷史畫面由記錄檔讀取. 與記錄檔有關的遠端訊息有三種. devices 訊息為連線後的第一則訊息, 列出各實體 CPU 與各 GPU 的資訊; sample 訊息於每次取樣送出, 含邏輯 CPU, 記憶體, swap, 平均負載與各 GPU 的數值, 以及 CPU 與 GPU 的程序列表; error 訊息回報遠端發生的錯誤. 本文件定義記錄檔格式的版本 2. 記錄檔由三部分依序組成, 三者之間沒有填充位元組:
+GUI 經由 SSH 執行遠端程式, 把收到的監看資料存成記錄檔, 歷史畫面由記錄檔讀取. 與記錄檔有關的遠端訊息有三種. devices 訊息為連線後的第一則訊息, 列出各實體 CPU 與各 GPU 的資訊; sample 訊息於每次取樣送出, 含邏輯 CPU, 記憶體, swap, 平均負載, 程序與執行緒總數, 壓力, 開機時間與各 GPU 的數值, 以及 CPU 與 GPU 的程序列表; error 訊息回報遠端發生的錯誤. 本文件定義記錄檔格式的版本 2. 記錄檔由三部分依序組成, 三者之間沒有填充位元組:
 
 - 固定區 (第 3 章), 識別檔案, 格式版本與說明區的長度.
 - 說明區 (第 3 章), 以 JSON 記錄主機, 各實體 CPU 與各 GPU 的資訊.
@@ -149,6 +149,11 @@ N 為 0 且遠端程式的協定版本為 1 時不建立記錄檔, 因為沒有�
 | 13 | `mem_compressed` | optional uint64 | 記憶體的 compressed, 位元組 |
 | 14 | `mem_buffers` | optional uint64 | 記憶體的 buffers, 位元組 |
 | 15 | `mem_cache` | optional uint64 | 記憶體的 cache, 位元組 |
+| 16 | `pressure_cpu` | optional uint32 | CPU 壓力, 百分比 |
+| 17 | `pressure_io` | optional uint32 | I/O 壓力, 百分比 |
+| 18 | `pressure_memory` | optional uint32 | 記憶體壓力, 百分比 |
+| 19 | `tasks` | optional uint32 | 程序與執行緒總數 |
+| 20 | `uptime_ms` | optional uint64 | 開機至今的時間, 毫秒, 只寫入每次連線的第一筆取樣記錄 |
 
 說明區 `devices.cpus` 所列的全部邏輯 CPU 依全域編號遞增排列後共 L 個, `logical_cpu_util` 的第 i 個元素為其中第 i 個邏輯 CPU 的使用率. 所有邏輯 CPU 皆沒有使用率時, `logical_cpu_util` 與 `logical_cpu_missing` 皆沒有元素; 否則 `logical_cpu_util` 恰為 L 個元素, `logical_cpu_missing` 依遞增列出其中沒有使用率者的索引, 索引由 0 起算, 這些索引的元素寫入 0, 讀取端不予採用. sample 訊息中不在說明區的邏輯 CPU 不存入.
 
@@ -180,6 +185,8 @@ sample 訊息內的 GPU 以 `id` 與 `devices.gpus` 元素的 `id` 配對. sampl
 | 12 | `tensor_util` | int64 | tensor 使用率, 百分比 |
 
 編號 10 至 12 的三個欄位只有支援 GPM (GPU Performance Monitoring, NVIDIA 驅動程式函式庫中由兩筆取樣計算效能指標的一組函數) 的 NVIDIA GPU 才有值. 該 GPU 是否支援 GPM 記載於說明區 `devices` 內該 GPU 的 `gpm` 成員, 沒有此成員時視為不支援.
+
+編號 16 至 18 的欄位為本機以該筆與同一次連線前一筆 sample 訊息的 `pressure` 計算的壓力, 算法為該資源 `total` 的差值除以兩筆 `ts` 的差值 (換算為微秒), 乘以 100 後四捨五入為整數, 超過 100 時取 100. 該筆為該次連線的第一筆 sample 訊息, 兩筆中任一筆沒有該資源, `total` 的差值小於 0, 或 `ts` 的差值不大於 0 時沒有數值, 省略該欄位. 編號 19 取自 sample 訊息的 `tasks`. 編號 20 取自 sample 訊息的 `uptime`, 換算為毫秒後四捨五入, 只寫入每個區塊的第一筆取樣記錄, 以及每次連線 (含自動重新連線) 的第一筆取樣記錄; 該筆的 sample 訊息沒有 `uptime` 時不寫入. 只寫入這些記錄是為了不讓每筆取樣重複存入只隨時間遞增的數值, 而每個區塊皆寫入一次, 使讀取任一筆取樣的開機時間時不必讀取其所在區塊以外的資料, 符合 "依時刻定位" 的需求. 讀取時, 某筆取樣的開機時間為同一區塊內, 同一次連線中該筆或其前最接近的帶有編號 20 的取樣的值, 加上兩筆取樣時刻的差值; 找不到時該筆沒有開機時間. 區塊內的連線分界為斷線記錄.
 
 ### 5.3 錯誤記錄與斷線記錄
 

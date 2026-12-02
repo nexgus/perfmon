@@ -25,8 +25,8 @@ function viewKey(p: Params): string {
 // 每筆取樣的更新成本與顯示範圍長度無關; 結果為原始取樣點時, 取樣筆數不多於曲線圖寬度,
 // 直接重新查詢. 同一時間只有一個查詢進行中, 進行中又有新參數時, 於完成後以最新的參數
 // 再查一次. connStart 為本次連線第一筆取樣的時刻, 改變時重新查詢整段. fields 為 GPU 的
-// 欄位, 不可為空 (後端以空陣列表示全部欄位); logical 為要畫出的邏輯 CPU. 實體 CPU 的 UTIL
-// 與記憶體的曲線一律查得. enabled 為假或 width 為 0 時不查詢.
+// 欄位, 不可為空 (後端以空陣列表示全部欄位); logical 為要畫出的邏輯 CPU. 實體 CPU 的 UTIL,
+// 記憶體與系統的曲線一律查得. enabled 為假或 width 為 0 時不查詢.
 export function useLiveCurves(
   id: string,
   enabled: boolean,

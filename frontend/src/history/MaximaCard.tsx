@@ -9,13 +9,17 @@ import { useSizeUnits, type DeviceKey, type MaxColumn, type MaxSelection } from 
 // maxColumns 為最大值卡片的欄位, 依裝置區的順序合併各種裝置小卡的讀數項目, 另加 GPU 時脈與
 // 記憶體時脈. label 為欄位名稱, legend 為曲線圖例中該項目的名稱.
 export const maxColumns: { id: MaxColumn; label: MessageKey; legend: MessageKey }[] = [
+  { id: "pressure_cpu", label: "readout.pressureCpu", legend: "legend.pressureCpu" },
+  { id: "pressure_io", label: "readout.pressureIo", legend: "legend.pressureIo" },
+  { id: "pressure_memory", label: "readout.pressureMemory", legend: "legend.pressureMemory" },
+  { id: "load", label: "readout.load", legend: "legend.load" },
+  { id: "tasks", label: "readout.tasks", legend: "legend.tasks" },
   { id: "util", label: "readout.util", legend: "legend.util" },
   { id: "sm_util", label: "readout.smUtil", legend: "legend.sm_util" },
   { id: "sm_occupancy", label: "readout.smOcc", legend: "legend.sm_occupancy" },
   { id: "tensor_util", label: "readout.tensor", legend: "legend.tensor_util" },
   { id: "mem", label: "readout.mem", legend: "legend.mem" },
   { id: "swap", label: "readout.swap", legend: "legend.swap" },
-  { id: "load", label: "readout.load", legend: "legend.load" },
   { id: "temp", label: "readout.temp", legend: "legend.temp" },
   { id: "fan", label: "readout.fan", legend: "legend.fan" },
   { id: "power", label: "readout.power", legend: "legend.power" },
@@ -40,14 +44,19 @@ const gpuFields: Partial<Record<MaxColumn, Field>> = {
 // gpmColumns 為只適用於支援 GPM 的 GPU 的欄位.
 const gpmColumns: MaxColumn[] = ["sm_util", "sm_occupancy", "tensor_util"];
 
-// applies 回報欄位是否適用於裝置: 實體 CPU 只有 UTIL; 記憶體有 MEM (即 RAM), SWAP 與 LOAD;
-// GPU 有 SWAP 與 LOAD 以外的欄位, 其中 GPM 指標只適用於支援 GPM 的 GPU.
+// systemColumns 為系統的欄位.
+const systemColumns = ["pressure_cpu", "pressure_io", "pressure_memory", "load", "tasks"] as const;
+
+// applies 回報欄位是否適用於裝置: 系統有三項壓力, LOAD 與 TASKS; 實體 CPU 只有 UTIL; 記憶體有
+// MEM (即 RAM) 與 SWAP; GPU 有系統與 SWAP 以外的欄位, 其中 GPM 指標只適用於支援 GPM 的 GPU.
 function applies(d: DeviceInfo, col: MaxColumn): boolean {
   switch (d.kind) {
+    case "sys":
+      return systemColumns.some((c) => c === col);
     case "cpu":
       return col === "util";
     case "mem":
-      return col === "mem" || col === "swap" || col === "load";
+      return col === "mem" || col === "swap";
   }
   return gpuFields[col] !== undefined && (!gpmColumns.includes(col) || !!d.gpu?.gpm);
 }
@@ -58,11 +67,15 @@ export function findMax(maxima: RecordingMaxima | null | undefined, device: Devi
     return undefined;
   }
   const [kind, id] = device.split(":");
+  if (kind === "sys") {
+    const c = systemColumns.find((x) => x === col);
+    return c ? (maxima.system?.[c] ?? undefined) : undefined;
+  }
   if (kind === "cpu") {
     return col === "util" ? (maxima.cpus.find((c) => c.id === Number(id))?.util ?? undefined) : undefined;
   }
   if (kind === "mem") {
-    return col === "mem" || col === "swap" || col === "load" ? (maxima.memory?.[col] ?? undefined) : undefined;
+    return col === "mem" || col === "swap" ? (maxima.memory?.[col] ?? undefined) : undefined;
   }
   const f = gpuFields[col];
   return f ? maxima.gpus.find((g) => g.id === Number(id))?.fields[f] : undefined;
@@ -84,7 +97,7 @@ export function columnLegend(col: MaxColumn, d: DeviceInfo, t: Translator): stri
 }
 
 // maxValueText 回傳最大值的文字, 格式與取整同裝置小卡的讀數. 記憶體與 swap 另回傳佔比,
-// 取不到總量時為 null; 平均負載取一位小數; 功耗不含上限.
+// 取不到總量時為 null; 平均負載取一位小數; 壓力與程序與執行緒總數取整; 功耗不含上限.
 function maxValueText(col: MaxColumn, m: FieldMax, d: DeviceInfo, units: SizeUnits, t: Translator): { text: string; pct: string | null } {
   const n = Math.round(m.value);
   switch (col) {
@@ -93,7 +106,12 @@ function maxValueText(col: MaxColumn, m: FieldMax, d: DeviceInfo, units: SizeUni
     case "sm_occupancy":
     case "tensor_util":
     case "fan":
+    case "pressure_cpu":
+    case "pressure_io":
+    case "pressure_memory":
       return { text: t("unit.percent", { value: n }), pct: null };
+    case "tasks":
+      return { text: String(n), pct: null };
     case "mem":
     case "swap": {
       const total = d.kind === "gpu" ? d.gpu?.mem_total : m.total;

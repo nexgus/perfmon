@@ -110,6 +110,55 @@ func TestParseLoadAvg(t *testing.T) {
 	}
 }
 
+func TestParseTasks(t *testing.T) {
+	v := parseTasks([]byte("0.70 0.05 12.34 3/4609 5678\n"))
+	if v == nil || *v != 4609 {
+		t.Errorf("got %v", v)
+	}
+	for _, bad := range []string{"0.1 0.2 0.3", "0.1 0.2 0.3 4609 1", "0.1 0.2 0.3 3/x 1", "0.1 0.2 0.3 3/-1 1"} {
+		if parseTasks([]byte(bad)) != nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestParsePressure(t *testing.T) {
+	const cpu = "some avg10=1.50 avg60=0.80 avg300=0.20 total=123456789\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
+	if v, ok := parsePressure([]byte(cpu)); !ok || v != 123456789 {
+		t.Errorf("cpu %d %v", v, ok)
+	}
+	// full 行在前時仍取 some 行.
+	const io = "full avg10=0.00 avg60=0.00 avg300=0.00 total=5\nsome avg10=0.00 avg60=0.00 avg300=0.00 total=7\n"
+	if v, ok := parsePressure([]byte(io)); !ok || v != 7 {
+		t.Errorf("io %d %v", v, ok)
+	}
+	for _, bad := range []string{"", "full avg10=0.00 total=5\n", "some avg10=0.00\n", "some total=x\n", "some total=-1\n"} {
+		if _, ok := parsePressure([]byte(bad)); ok {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestParseUptime(t *testing.T) {
+	u := parseUptime([]byte("1047672.53 16409893.12\n"))
+	if u == nil {
+		t.Fatal("nil")
+	}
+	b, err := json.Marshal(u)
+	if err != nil || string(b) != "1047672.53" {
+		t.Errorf("got %s, %v", b, err)
+	}
+	u = parseUptime([]byte("5 1\n"))
+	if b, _ := json.Marshal(u); string(b) != "5.00" {
+		t.Errorf("got %s", b)
+	}
+	for _, bad := range []string{"", "x 1", "-1.00 2"} {
+		if parseUptime([]byte(bad)) != nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
 func TestParseProcStat(t *testing.T) {
 	// comm 含空白與括號; ppid 為 4, utime 為 14, stime 為 15, starttime 為 22.
 	line := "42 (a b) c(d) S 7 1 1 0 -1 4194560 100 0 0 0 250 50 0 0 20 0 1 0 9876 1000 10 18446744073709551615\n"
@@ -238,6 +287,9 @@ func TestSample(t *testing.T) {
 	write(t, filepath.Join(proc, "stat"), "cpu 4 0 0 0\ncpu0 4 0 0 0\n")
 	write(t, filepath.Join(proc, "meminfo"), "MemTotal: 10 kB\nMemFree: 4 kB\n")
 	write(t, filepath.Join(proc, "loadavg"), "1.00 2.00 3.00 1/1 1\n")
+	write(t, filepath.Join(proc, "uptime"), "12.34 56.78\n")
+	write(t, filepath.Join(proc, "pressure/cpu"), "some avg10=0.00 avg60=0.00 avg300=0.00 total=100\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
+	write(t, filepath.Join(proc, "pressure/memory"), "some avg10=0.00 avg60=0.00 avg300=0.00 total=300\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
 	write(t, filepath.Join(proc, "self/auxv"), "")
 	// 一般程序.
 	write(t, filepath.Join(proc, "100/stat"), "100 (py thon) S 1 0 0 0 0 0 0 0 0 0 200 100 0 0 0 0 0 0 555 0\n")
@@ -255,12 +307,23 @@ func TestSample(t *testing.T) {
 	if c.clkTck != 100 {
 		t.Errorf("clkTck = %d", c.clkTck)
 	}
-	if s := c.Sample(Want{}); s.LogicalCPUs != nil || s.Memory != nil || s.LoadAvg != nil || s.CPUProcs != nil {
+	if s := c.Sample(Want{}); s.LogicalCPUs != nil || s.Memory != nil || s.LoadAvg != nil || s.Tasks != nil ||
+		s.Pressure != nil || s.Uptime != nil || s.CPUProcs != nil {
 		t.Errorf("unrequested members read: %+v", s)
 	}
-	s := c.Sample(Want{LogicalCPUs: true, Memory: true, LoadAvg: true, CPUProcs: true})
+	if s := c.Sample(Want{Tasks: true}); s.LoadAvg != nil || s.Tasks == nil || *s.Tasks != 1 {
+		t.Errorf("tasks only: %+v", s)
+	}
+	s := c.Sample(Want{LogicalCPUs: true, Memory: true, LoadAvg: true, Tasks: true, Pressure: true, Uptime: true, CPUProcs: true})
 	if len(s.LogicalCPUs) != 1 || s.Memory == nil || s.Memory.Used != 6*1024 || s.LoadAvg == nil || s.LoadAvg[2] != 3 {
 		t.Errorf("sample %+v", s)
+	}
+	if s.Tasks == nil || *s.Tasks != 1 || s.Uptime == nil || *s.Uptime != 12.34 {
+		t.Errorf("tasks %v uptime %v", s.Tasks, s.Uptime)
+	}
+	// 沒有 io 檔案時自物件中省略.
+	if b, _ := json.Marshal(s.Pressure); string(b) != `{"cpu":100,"memory":300}` {
+		t.Errorf("pressure %s", b)
 	}
 	if len(s.CPUProcs) != 2 {
 		t.Fatalf("procs %+v", s.CPUProcs)
@@ -286,8 +349,8 @@ func TestSample(t *testing.T) {
 
 func TestSampleMissingFiles(t *testing.T) {
 	proc, sys := fakeRoots(t)
-	s := New(proc, sys).Sample(Want{LogicalCPUs: true, Memory: true, LoadAvg: true, CPUProcs: true})
-	if s.LogicalCPUs != nil || s.Memory != nil || s.LoadAvg != nil || s.CPUProcs != nil {
+	s := New(proc, sys).Sample(Want{LogicalCPUs: true, Memory: true, LoadAvg: true, Tasks: true, Pressure: true, Uptime: true, CPUProcs: true})
+	if s.LogicalCPUs != nil || s.Memory != nil || s.LoadAvg != nil || s.Tasks != nil || s.Pressure != nil || s.Uptime != nil || s.CPUProcs != nil {
 		t.Errorf("sample %+v", s)
 	}
 }

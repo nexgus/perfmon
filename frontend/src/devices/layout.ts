@@ -3,7 +3,7 @@
 // 兩者依主機保留於記憶體, 監看畫面與歷史畫面共用, 程式結束時捨棄, 不寫入設定檔.
 import type { DeviceKey } from "../state/app";
 import { Store, useStore } from "../state/store";
-import { memKey } from "./model";
+import { memKey, sysKey } from "./model";
 
 // DEV_CARD_MIN 與 COMPACT_CARD_MIN 為裝置小卡與精簡小卡的最小寬度. 裝置小卡以 GPU 小卡最寬的
 // 一行讀數 (TEMP, FAN 與含上限的 POWER) 可完整顯示, 且繁體中文與十進位單位下 MEM 一行的橫條仍
@@ -62,14 +62,17 @@ export function columns(setting: number, width: number, min: number, shown: numb
   return Math.max(1, Math.min(setting > 0 ? setting : shown, fit));
 }
 
-// rank 回傳裝置於預設順序中的排序依據: 各實體 CPU, 記憶體, 各 GPU, 實體 CPU 與 GPU 各依編號
-// 遞增.
+// rank 回傳裝置於預設順序中的排序依據: 系統, 各實體 CPU, 記憶體, 各 GPU, 實體 CPU 與 GPU 各依
+// 編號遞增.
 function rank(key: DeviceKey): [number, number] {
+  if (key === sysKey) {
+    return [0, 0];
+  }
   if (key === memKey) {
-    return [1, 0];
+    return [2, 0];
   }
   const [kind, id] = key.split(":");
-  return [kind === "cpu" ? 0 : 2, Number(id)];
+  return [kind === "cpu" ? 1 : 3, Number(id)];
 }
 
 function isDefaultOrder(order: DeviceKey[]): boolean {

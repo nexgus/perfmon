@@ -50,7 +50,7 @@ const HeartbeatInterval = 5 * time.Second
 // 同一時間.
 const WatchdogTimeout = 15 * time.Second
 
-// sample 訊息內可由 set_fields 選取的欄位名稱. 前段為每張 GPU 的欄位, 後四者
+// sample 訊息內可由 set_fields 選取的欄位名稱. 前段為每張 GPU 的欄位, 後七者
 // 為主機整體的成員, 以整個成員為單位選取.
 const (
 	FieldUtil        = "util"
@@ -69,6 +69,9 @@ const (
 	FieldLogicalCPUs = "logical_cpus"
 	FieldMemory      = "memory"
 	FieldLoadAvg     = "load_avg"
+	FieldTasks       = "tasks"
+	FieldPressure    = "pressure"
+	FieldUptime      = "uptime"
 	FieldCPUProcs    = "cpu_procs"
 )
 
@@ -77,7 +80,7 @@ var SampleFields = []string{
 	FieldUtil, FieldSMUtil, FieldSMOccupancy, FieldTensorUtil, FieldMemUsed,
 	FieldTemp, FieldPowerW, FieldClockGPU, FieldClockMem, FieldFan, FieldEnc,
 	FieldDec, FieldGPUProcs, FieldLogicalCPUs, FieldMemory, FieldLoadAvg,
-	FieldCPUProcs,
+	FieldTasks, FieldPressure, FieldUptime, FieldCPUProcs,
 }
 
 // IsSampleField 回報 name 是否為可由 set_fields 選取的欄位名稱.
@@ -171,7 +174,7 @@ type Device struct {
 
 // Sample 為每個取樣週期輸出一行的訊息.
 //
-// 主機整體的四個成員取不到或未被 set_fields 選取時為 nil, 自訊息中省略.
+// 主機整體的七個成員取不到或未被 set_fields 選取時為 nil, 自訊息中省略.
 type Sample struct {
 	Type string    `json:"type"`
 	TS   Timestamp `json:"ts"`
@@ -179,6 +182,12 @@ type Sample struct {
 	LogicalCPUs []LogicalCPU `json:"logical_cpus,omitzero"`
 	Memory      *Memory      `json:"memory,omitempty"`
 	LoadAvg     *LoadAvg     `json:"load_avg,omitempty"`
+	// Tasks 為程序與執行緒總數, 即 /proc/loadavg 第四欄斜線之後的數字.
+	Tasks *uint64 `json:"tasks,omitempty"`
+	// Pressure 為 CPU, I/O 與記憶體壓力的累計停滯時間, 由本機相減算出百分比.
+	Pressure *Pressure `json:"pressure,omitempty"`
+	// Uptime 為開機至今的秒數, 即 /proc/uptime 的第一欄.
+	Uptime *Uptime `json:"uptime,omitempty"`
 	// CPUProcs 為主機上所有程序; 取得但沒有程序時為非 nil 的空 slice.
 	CPUProcs []CPUProcess `json:"cpu_procs,omitzero"`
 	GPUs     []GPUSample  `json:"gpus"`
@@ -223,6 +232,26 @@ func (l LoadAvg) MarshalJSON() ([]byte, error) {
 		b = strconv.AppendFloat(b, v, 'f', 2, 64)
 	}
 	return append(b, ']'), nil
+}
+
+// Pressure 為 /proc/pressure 下各檔案 some 行的 total, 即開機以來至少有一個程序因等待該資源
+// 而停滯的累計時間, 單位為微秒. 讀不到的資源為 nil, 自物件中省略.
+type Pressure struct {
+	CPU    *uint64 `json:"cpu,omitempty"`
+	IO     *uint64 `json:"io,omitempty"`
+	Memory *uint64 `json:"memory,omitempty"`
+}
+
+// Uptime 為開機至今的時間, 單位為秒.
+type Uptime float64
+
+// MarshalJSON 以固定 2 位小數輸出, 與 /proc/uptime 的寫法一致.
+func (u Uptime) MarshalJSON() ([]byte, error) {
+	f := float64(u)
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil, fmt.Errorf("protocol: invalid uptime %v", f)
+	}
+	return strconv.AppendFloat(nil, f, 'f', 2, 64), nil
 }
 
 // CPUProcess 為主機上的一個程序. PID 與 StartTime 一律提供, 其餘取不到的成員

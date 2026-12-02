@@ -21,9 +21,9 @@ const (
 	sampleGPUs           = 2
 	sampleLogicalUtil    = 3
 	sampleLogicalMissing = 4
-	// sampleMemTotal 至 sampleMemCache (5 至 15) 依序對應 HostMetric 的各值.
+	// sampleMemTotal 至 sampleUptimeMs (5 至 20) 依序對應 HostMetric 的各值.
 	sampleMemTotal = 5
-	sampleMemCache = 15
+	sampleUptimeMs = 20
 
 	textText = 1
 
@@ -164,7 +164,7 @@ func encodeSample(r *Record) []byte {
 	return appendHostValues(b, &r.Host)
 }
 
-// appendHostValues 寫入編號 3 至 11 的欄位. 所有邏輯 CPU 皆沒有使用率時, 編號 3 與 4 皆不寫入;
+// appendHostValues 寫入編號 3 至 20 的欄位. 所有邏輯 CPU 皆沒有使用率時, 編號 3 與 4 皆不寫入;
 // 否則編號 3 恰為全部邏輯 CPU 的使用率, 沒有使用率者寫 0 並把其索引列於編號 4.
 func appendHostValues(b []byte, h *HostValues) []byte {
 	var util, missing []byte
@@ -437,7 +437,7 @@ func decodeSample(b []byte, ids []int, rec *Record) error {
 			util, err = decodeCleared(util, f)
 		case f.num == sampleLogicalMissing:
 			missing, err = decodeCleared(missing, f)
-		case f.num >= sampleMemTotal && f.num <= sampleMemCache && f.typ == protowire.VarintType:
+		case f.num >= sampleMemTotal && f.num <= sampleUptimeMs && f.typ == protowire.VarintType:
 			rec.Host.Set(HostMetric(f.num-sampleMemTotal), f.v)
 		}
 		return err

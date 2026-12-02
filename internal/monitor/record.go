@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"math"
 	"slices"
 	"sync"
 
@@ -90,7 +89,8 @@ func (r *recorder) begin(cs connStart) {
 
 // addSample 加入一筆取樣, 程序列表有變動時另加程序變動記錄, 回傳記錄檔所用的時刻; 沒有
 // 記錄檔時 ok 為假. s 的 GPUs 不必填寫, 由 gpus 換算; s.Host.LogicalUtil 須依本次連線 devices
-// 訊息的組成排列, 與記錄檔相同 (見 begin).
+// 訊息的組成排列, 與記錄檔相同 (見 begin). s.Host 的開機時間每筆皆可提供, 由記錄檔決定寫入
+// 哪些取樣記錄.
 func (r *recorder) addSample(s recording.Sample, gpus []protocol.GPUSample) (t int64, ok bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -107,16 +107,14 @@ func (r *recorder) addSample(s recording.Sample, gpus []protocol.GPUSample) (t i
 		}
 	}
 	s.GPUs = rs
-	t, err := r.w.Add(s)
+	rec, err := r.w.AddRecord(s)
 	if err != nil {
 		r.log.Warn("cannot record processes", "err", err)
 	}
-	r.pending = append(r.pending, recording.Record{
-		Kind: recording.KindSample, Time: t, IntervalMS: uint32(min(max(s.IntervalMS, 0), math.MaxUint32)),
-		GPUs: recording.SampleValues(r.w.GPUIDs(), rs), Host: s.Host,
-	})
+	// pending 保留實際寫入的取樣記錄, 其開機時間與存檔後的區塊相同, 只有錨點有值.
+	r.pending = append(r.pending, rec)
 	r.peaks.Add(&r.pending[len(r.pending)-1])
-	return t, true
+	return rec.Time, true
 }
 
 // addError 加入一則遠端送出的 error 訊息.

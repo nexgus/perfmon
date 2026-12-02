@@ -75,17 +75,19 @@ type engine struct {
 	nGPU    int
 	nSer    int
 	gpuIDs  []int
-	// cpuIDs, logIDs 與 hasMem 為結果中的實體 CPU, 邏輯 CPU 與是否有記憶體; 其序列依序接在
-	// GPU 的序列之後, 起點為 cpuBase, logBase 與 memSer.
+	// cpuIDs, logIDs 與 hasMem 為結果中的實體 CPU, 邏輯 CPU 與是否有記憶體 (亦即是否有系統);
+	// 其序列依序接在 GPU 的序列之後, 起點為 cpuBase, logBase 與 memSer. 有記憶體時其後另有系統的
+	// 三條壓力曲線, 起點為 sysSer.
 	cpuIDs  []int
 	logIDs  []int
 	hasMem  bool
 	cpuBase int
 	logBase int
 	memSer  int
-	// nCurve 為曲線序列 (GPU, 實體 CPU, 邏輯 CPU 與記憶體佔比) 的數目, 只有這些序列記錄最小值
-	// 與最大值. 其後為讀數序列, 只記錄平均值: 先是全部邏輯 CPU 的使用率 (rlogIDs, 起點 rlogBase),
-	// 再是主機整體的數值 (hostRead, 起點 rhostBase, 沒有記憶體時為 -1).
+	sysSer  int
+	// nCurve 為曲線序列 (GPU, 實體 CPU, 邏輯 CPU, 記憶體佔比與系統的壓力) 的數目, 只有這些序列
+	// 記錄最小值與最大值. 其後為讀數序列, 只記錄平均值: 先是全部邏輯 CPU 的使用率 (rlogIDs,
+	// 起點 rlogBase), 再是主機整體的數值 (hostRead, 起點 rhostBase, 沒有記憶體時為 -1).
 	nCurve    int
 	rlogIDs   []int
 	rlogBase  int
@@ -151,7 +153,7 @@ func QueryRangePending(ctx context.Context, paths []string, pending []Pending, q
 	if err != nil {
 		return nil, err
 	}
-	e := &engine{q: q, span: span, fields: fields, metrics: metricsOf(fields), rawOK: true, memSer: -1}
+	e := &engine{q: q, span: span, fields: fields, metrics: metricsOf(fields), rawOK: true, memSer: -1, sysSer: -1}
 	e.setup(files)
 	for _, qf := range files {
 		if e.done {
@@ -282,6 +284,8 @@ func (e *engine) setupHost(files []*queryFile) {
 	if e.hasMem {
 		e.memSer = e.nSer
 		e.nSer++
+		e.sysSer = e.nSer
+		e.nSer += len(systemCurves)
 	}
 	e.nCurve = e.nSer
 	e.rhostBase = -1
@@ -476,15 +480,23 @@ func (e *engine) checkGap(rec *recording.Record) bool {
 }
 
 // hostRead 為讀數序列中主機整體的數值, 依序列的先後. 平均負載於記錄檔為乘以 100 的整數, 讀數
-// 還原為原值 (兩位小數) 再平均; 其後另有 swap 佔比的序列, 每筆取樣先四捨五入為整數再平均.
+// 還原為原值 (兩位小數) 再平均; swap 佔比的序列每筆取樣先四捨五入為整數再平均; 開機時間於記錄檔
+// 為毫秒, 讀取時已由區塊內的錨點展開 (見 recording.ExpandUptime), 換算為秒再平均.
 var hostRead = []recording.HostMetric{
 	recording.HostMemTotal, recording.HostMemUsed, recording.HostSwapTotal, recording.HostSwapUsed,
 	recording.HostLoad1, recording.HostLoad5, recording.HostLoad15, swapPercentSeries,
 	recording.HostMemShared, recording.HostMemCompressed, recording.HostMemBuffers, recording.HostMemCache,
+	recording.HostPressureCPU, recording.HostPressureIO, recording.HostPressureMemory, recording.HostTasks,
+	recording.HostUptimeMs,
 }
 
 // swapPercentSeries 為 hostRead 中 swap 佔比序列的標記, 不是記錄檔的欄位.
 const swapPercentSeries = recording.HostMetric(255)
+
+// systemCurves 為系統小卡的曲線, 依序為 CPU, I/O 與記憶體的壓力.
+var systemCurves = []recording.HostMetric{
+	recording.HostPressureCPU, recording.HostPressureIO, recording.HostPressureMemory,
+}
 
 // fieldMetric 為各欄位對應的記錄檔數值欄位.
 var fieldMetric = map[Field]recording.Metric{
@@ -560,6 +572,11 @@ func (e *engine) addSample(rec *recording.Record, bin int) {
 		if v, ok := RAMPercent(used, total); ok && okU && okT {
 			e.put(rowStart, e.memSer, bin, float64(v))
 		}
+		for j, m := range systemCurves {
+			if v, ok := h.Value(m); ok {
+				e.put(rowStart, e.sysSer+j, bin, float64(v))
+			}
+		}
 	}
 	if e.q.Readings {
 		for k, i := range e.cur.rlogMap {
@@ -585,6 +602,12 @@ func (e *engine) addSample(rec *recording.Record, bin int) {
 						continue
 					}
 					x = float64(v) / 100
+				case recording.HostUptimeMs:
+					v, ok := h.Value(m)
+					if !ok {
+						continue
+					}
+					x = float64(v) / 1000
 				default:
 					v, ok := h.Value(m)
 					if !ok {
@@ -699,6 +722,8 @@ func (e *engine) result(files []*queryFile) *Result {
 	}
 	if e.hasMem {
 		res.Memory = &MemoryCurves{RAM: curve(e.memSer)}
+		res.System = &SystemCurves{PressureCPU: curve(e.sysSer), PressureIO: curve(e.sysSer + 1),
+			PressureMemory: curve(e.sysSer + 2)}
 	}
 	if e.q.Readings {
 		r := &ReadingSeries{LogicalCPUs: make(map[int]Values, len(e.rlogIDs))}
@@ -710,6 +735,8 @@ func (e *engine) result(files []*queryFile) *Result {
 			r.MemTotal, r.MemUsed, r.SwapTotal, r.SwapUsed = at(0), at(1), at(2), at(3)
 			r.Load1, r.Load5, r.Load15, r.SwapPercent = at(4), at(5), at(6), at(7)
 			r.MemShared, r.MemCompressed, r.MemBuffers, r.MemCache = at(8), at(9), at(10), at(11)
+			r.PressureCPU, r.PressureIO, r.PressureMemory, r.Tasks = at(12), at(13), at(14), at(15)
+			r.Uptime = at(16)
 		}
 		res.Readings = r
 	}

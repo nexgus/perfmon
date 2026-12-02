@@ -1,11 +1,11 @@
 // 裝置區的裝置清單, 隱藏狀態與邏輯 CPU 曲線的選擇. 監看畫面與歷史畫面共用.
 import { useMemo } from "react";
-import type { CPU, CPUReading, Device, Devices, HiddenDevices, LiveGPU, MemoryReading } from "../api/types";
+import type { CPU, CPUReading, Device, Devices, HiddenDevices, LiveGPU, MemoryReading, SystemReading } from "../api/types";
 import type { Translator } from "../i18n";
 import { choicesStore, setLogicalCPUCurves, settingsStore, type DeviceKey } from "../state/app";
 import { useStore } from "../state/store";
 
-export type DeviceKind = "cpu" | "mem" | "gpu";
+export type DeviceKind = "sys" | "cpu" | "mem" | "gpu";
 
 // DeviceInfo 為裝置區的一個裝置. cpu 與 gpu 為該裝置於 devices 訊息中的靜態資訊.
 export interface DeviceInfo {
@@ -16,6 +16,7 @@ export interface DeviceInfo {
   gpu?: Device;
 }
 
+export const sysKey: DeviceKey = "sys";
 export const cpuKey = (id: number): DeviceKey => `cpu:${id}`;
 export const memKey: DeviceKey = "mem";
 export const gpuKey = (id: number): DeviceKey => `gpu:${id}`;
@@ -25,13 +26,21 @@ export function hasMemory(d: Devices | null | undefined): boolean {
   return (d?.protocol ?? 0) >= 2;
 }
 
-// deviceList 回傳主機的全部裝置, 依裝置區的順序: 各實體 CPU, 記憶體, 各 GPU, 實體 CPU 與
+// hasSystem 回報主機是否有系統的資料; 與記憶體相同, 協定版本 1 的主機與舊記錄檔沒有.
+export function hasSystem(d: Devices | null | undefined): boolean {
+  return (d?.protocol ?? 0) >= 2;
+}
+
+// deviceList 回傳主機的全部裝置, 依裝置區的順序: 系統, 各實體 CPU, 記憶體, 各 GPU, 實體 CPU 與
 // GPU 各依編號遞增.
 export function deviceList(d: Devices | null | undefined): DeviceInfo[] {
   if (!d) {
     return [];
   }
   const out: DeviceInfo[] = [];
+  if (hasSystem(d)) {
+    out.push({ key: sysKey, kind: "sys", id: 0 });
+  }
   for (const c of [...(d.cpus ?? [])].sort((a, b) => a.id - b.id)) {
     out.push({ key: cpuKey(c.id), kind: "cpu", id: c.id, cpu: c });
   }
@@ -44,9 +53,11 @@ export function deviceList(d: Devices | null | undefined): DeviceInfo[] {
   return out;
 }
 
-// deviceLabel 回傳裝置標籤, 例如 "CPU 0", "MEM" 與 "GPU 1".
+// deviceLabel 回傳裝置標籤, 例如 "SYS", "CPU 0", "MEM" 與 "GPU 1".
 export function deviceLabel(d: DeviceInfo, t: Translator): string {
   switch (d.kind) {
+    case "sys":
+      return t("device.sys");
     case "cpu":
       return t("device.cpu", { id: d.id });
     case "mem":
@@ -55,9 +66,12 @@ export function deviceLabel(d: DeviceInfo, t: Translator): string {
   return t("monitor.gpu", { id: d.id });
 }
 
-// deviceName 回傳裝置的型號名稱; 記憶體為 "Memory", 實體 CPU 取不到型號時為空字串.
+// deviceName 回傳裝置的型號名稱; 系統為 "System", 記憶體為 "Memory", 實體 CPU 取不到型號時為
+// 空字串.
 export function deviceName(d: DeviceInfo, t: Translator): string {
   switch (d.kind) {
+    case "sys":
+      return t("device.sysName");
     case "cpu":
       return d.cpu?.name ?? "";
     case "mem":
@@ -66,7 +80,7 @@ export function deviceName(d: DeviceInfo, t: Translator): string {
   return d.gpu?.name ?? "";
 }
 
-const noHidden: HiddenDevices = { cpus: [], memory: false, gpus: [] };
+const noHidden: HiddenDevices = { system: false, cpus: [], memory: false, gpus: [] };
 
 // useHidden 回傳一台主機隱藏的裝置.
 export function useHidden(hostID: string): HiddenDevices {
@@ -75,6 +89,8 @@ export function useHidden(hostID: string): HiddenDevices {
 
 export function isHidden(h: HiddenDevices, d: DeviceInfo): boolean {
   switch (d.kind) {
+    case "sys":
+      return h.system;
     case "cpu":
       return (h.cpus ?? []).includes(d.id);
     case "mem":
@@ -90,6 +106,8 @@ export function withHidden(h: HiddenDevices, d: DeviceInfo, hide: boolean): Hidd
     return hide ? [...rest, d.id] : rest;
   };
   switch (d.kind) {
+    case "sys":
+      return { ...h, system: hide };
     case "cpu":
       return { ...h, cpus: set(h.cpus) };
     case "mem":
@@ -116,6 +134,7 @@ export function rangeText(ids: number[]): string {
 
 // Readings 為裝置區各裝置目前所示的讀數; undefined 表示該裝置沒有讀數, 顯示 N/A.
 export interface Readings {
+  system: SystemReading | undefined;
   cpu: (id: number) => CPUReading | undefined;
   memory: MemoryReading | undefined;
   load: (number | null)[] | undefined;

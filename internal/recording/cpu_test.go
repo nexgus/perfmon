@@ -6,6 +6,8 @@ import (
 	"math"
 	"reflect"
 	"testing"
+
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
 // cpuDevices 為協定版本 2 的 devices 訊息, 含兩顆實體 CPU 與 gpus 張 GPU.
@@ -125,6 +127,13 @@ func TestHostValuesRoundTrip(t *testing.T) {
 			t.Fatalf("memory breakdown metric %d = %d, %v", m, v, ok)
 		}
 	}
+	// 後兩筆的開機時間由第一筆的錨點展開, 其餘欄位皆無值.
+	for i, want := range []uint64{15200, 15400} {
+		if v, ok := recs[i+1].Host.Value(HostUptimeMs); !ok || v != want {
+			t.Fatalf("expanded uptime %d = %d %v", i+1, v, ok)
+		}
+		recs[i+1].Host.Clear(HostUptimeMs)
+	}
 	if !reflect.DeepEqual(recs[1].Host, HostValues{}) || !reflect.DeepEqual(recs[2].Host, HostValues{}) {
 		t.Fatalf("all missing or wrong length = %+v / %+v", recs[1].Host, recs[2].Host)
 	}
@@ -221,5 +230,140 @@ func TestCPUProcResetBlock(t *testing.T) {
 	cur, _, err := f.ProcessesAt(recs[2].Time)
 	if err != nil || cur == nil || len(cur.CPUProcs) != 1 || *cur.CPUProcs[0].Cmd != "a" {
 		t.Fatalf("restored %v %v", cur, err)
+	}
+}
+
+func TestSystemFields(t *testing.T) {
+	if sampleUptimeMs-sampleMemTotal+1 != int(numHostMetrics) {
+		t.Fatal("HostMetric does not cover fields 5 to 20")
+	}
+	var h HostValues
+	for i, m := range []HostMetric{HostPressureCPU, HostPressureIO, HostPressureMemory, HostTasks, HostUptimeMs} {
+		h.Set(m, uint64(i+1))
+	}
+	body := sampleBody(t, &Record{Kind: KindSample, Time: 1, Host: h})
+	var want []byte
+	for num := 16; num <= 20; num++ {
+		want = appendVarintField(want, protowire.Number(num), uint64(num-15))
+	}
+	if !bytes.Equal(body, want) {
+		t.Fatalf("sample bytes % x, want % x", body, want)
+	}
+	var rec Record
+	if err := decodeSample(body, nil, &rec); err != nil || !reflect.DeepEqual(rec.Host, h) {
+		t.Fatalf("decoded %+v, %v", rec.Host, err)
+	}
+	h.Clear(HostTasks)
+	if _, ok := h.Value(HostTasks); ok || h.Tasks != 0 {
+		t.Fatal("Clear")
+	}
+	if v, ok := h.Value(HostUptimeMs); !ok || v != 5 {
+		t.Fatal("Clear affected another field")
+	}
+}
+
+func TestExpandUptime(t *testing.T) {
+	anchor := func(tm int64, ms uint64) Record {
+		r := Record{Kind: KindSample, Time: tm}
+		r.Host.Set(HostUptimeMs, ms)
+		return r
+	}
+	plain := func(tm int64) Record { return Record{Kind: KindSample, Time: tm} }
+	recs := []Record{
+		anchor(t0, 5000), // 區塊開頭的錨點.
+		plain(t0 + sec + 1499),
+		{Kind: KindError, Time: t0 + 2*sec},
+		plain(t0 + 3*sec),
+		{Kind: KindDisconnect, Time: t0 + 4*sec},
+		plain(t0 + 5*sec), // 斷線之後的連線沒有錨點 (舊版遠端程式), 不沿用斷線之前的錨點.
+		{Kind: KindDisconnect, Time: t0 + 6*sec},
+		anchor(t0+7*sec, 100),
+		plain(t0 + 7*sec + 500),
+	}
+	ExpandUptime(recs)
+	want := []any{uint64(5000), uint64(6001), nil, uint64(8000), nil, nil, nil, uint64(100), uint64(101)}
+	for i := range recs {
+		var got any
+		if v, ok := recs[i].Host.Value(HostUptimeMs); ok {
+			got = v
+		}
+		if got != want[i] {
+			t.Errorf("record %d: %v, want %v", i, got, want[i])
+		}
+	}
+	// 區塊內沒有錨點 (加入開機時間之前的記錄檔) 時皆無值.
+	old := []Record{plain(t0), plain(t0 + sec)}
+	ExpandUptime(old)
+	for _, r := range old {
+		if _, ok := r.Host.Value(HostUptimeMs); ok {
+			t.Fatal("uptime without anchor")
+		}
+	}
+}
+
+// 開機時間只寫入每個區塊的第一筆取樣與每次連線的第一筆取樣, 讀取時於區塊內展開.
+func TestUptimeAnchors(t *testing.T) {
+	w := newCPUWriter(t, 0)
+	ms := func(v uint64) HostValues {
+		var h HostValues
+		h.Set(HostUptimeMs, v)
+		return h
+	}
+	var written []any
+	add := func(ts float64, h HostValues) {
+		t.Helper()
+		rec, err := w.AddRecord(Sample{TS: ts, IntervalMS: 1000, Host: h})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, ok := rec.Host.Value(HostUptimeMs); ok {
+			written = append(written, v)
+		} else {
+			written = append(written, nil)
+		}
+	}
+	add(ts0, ms(7000))   // 區塊與連線的第一筆.
+	add(ts0+1, ms(8000)) // 同一區塊與連線, 不寫入.
+	add(ts0+2, ms(9000))
+	if err := w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	// 區塊的第一筆記錄為錯誤記錄時, 其後的第一筆取樣仍為區塊的第一筆取樣.
+	w.AddError(ts0+2.5, "e")
+	add(ts0+3, ms(10000))
+	add(ts0+4, ms(11000))
+	// 同一區塊中段的斷線與重新連線, 新連線的第一筆寫入, 斷線之前沿用區塊開頭的錨點.
+	w.AddDisconnect(t0+5*sec, "lost")
+	w.BeginConnection(t0+6*sec, ts0+100)
+	add(ts0+100, ms(500))
+	add(ts0+101, ms(1500))
+	// 重新連線後的遠端程式沒有開機時間時, 該次連線不寫入.
+	w.AddDisconnect(t0+8*sec, "lost")
+	w.BeginConnection(t0+9*sec, ts0+200)
+	add(ts0+200, HostValues{})
+	add(ts0+201, ms(42))
+	if err := w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	add(ts0+202, HostValues{}) // 區塊的第一筆取樣沒有開機時間時不寫入.
+	add(ts0+203, ms(43))
+	w.Close()
+	if want := []any{uint64(7000), nil, nil, uint64(10000), nil, uint64(500), nil, nil, nil, nil, nil}; !reflect.DeepEqual(written, want) {
+		t.Fatalf("written %v, want %v", written, want)
+	}
+	var got []any
+	for _, rec := range readAll(t, open(t, w.Path())) {
+		if rec.Kind != KindSample {
+			continue
+		}
+		if v, ok := rec.Host.Value(HostUptimeMs); ok {
+			got = append(got, v)
+		} else {
+			got = append(got, nil)
+		}
+	}
+	want := []any{uint64(7000), uint64(8000), uint64(9000), uint64(10000), uint64(11000), uint64(500), uint64(1500), nil, nil, nil, nil}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("expanded %v, want %v", got, want)
 	}
 }

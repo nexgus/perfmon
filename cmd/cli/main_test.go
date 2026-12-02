@@ -115,8 +115,8 @@ func TestValidate(t *testing.T) {
 	if err != nil || len(fs.list()) != len(protocol.SampleFields) {
 		t.Errorf("all fields = %v, %v", fs.list(), err)
 	}
-	fs, err = validateFields([]string{"cpu_procs", "load_avg", "gpu_procs", "util", "logical_cpus", "memory"})
-	if err != nil || strings.Join(fs.list(), ",") != "util,gpu_procs,logical_cpus,memory,load_avg,cpu_procs" {
+	fs, err = validateFields([]string{"cpu_procs", "uptime", "load_avg", "pressure", "gpu_procs", "tasks", "util", "logical_cpus", "memory"})
+	if err != nil || strings.Join(fs.list(), ",") != "util,gpu_procs,logical_cpus,memory,load_avg,tasks,pressure,uptime,cpu_procs" {
 		t.Errorf("fields = %v, %v", fs.list(), err)
 	}
 	if _, err := validateFields([]string{"util", "id"}); err == nil {
@@ -249,6 +249,18 @@ func (f *fakeHost) Sample(w host.Want) host.Sample {
 	if w.LoadAvg {
 		s.LoadAvg = &protocol.LoadAvg{0.7, 0.5, 0.25}
 	}
+	if w.Tasks {
+		n := uint64(4609)
+		s.Tasks = &n
+	}
+	if w.Pressure {
+		cpu := uint64(1000)
+		s.Pressure = &protocol.Pressure{CPU: &cpu}
+	}
+	if w.Uptime {
+		u := protocol.Uptime(12.5)
+		s.Uptime = &u
+	}
 	if w.CPUProcs {
 		s.CPUProcs = []protocol.CPUProcess{{PID: 1, StartTime: 5}}
 	}
@@ -322,7 +334,7 @@ func TestRunLoopHost(t *testing.T) {
 		done <- runLoop(loopConfig{intervalMs: 10000, stdin: pr, watchdog: time.Hour, host: hc}, col, &out, &errOut, "h", "0.1.0")
 	}()
 	time.Sleep(100 * time.Millisecond)
-	io.WriteString(pw, `{"cmd":"set_fields","fields":["memory","load_avg","gpu_procs"]}`+"\n")
+	io.WriteString(pw, `{"cmd":"set_fields","fields":["memory","uptime","load_avg","gpu_procs"]}`+"\n")
 	time.Sleep(50 * time.Millisecond)
 	io.WriteString(pw, "/sample_now\n")
 	time.Sleep(100 * time.Millisecond)
@@ -336,20 +348,28 @@ func TestRunLoopHost(t *testing.T) {
 	if len(cpus) != 1 || cpus[0].(map[string]any)["name"] != "Fake CPU" {
 		t.Errorf("devices %v", msgs[0])
 	}
-	for _, k := range []string{"logical_cpus", "memory", "load_avg", "cpu_procs"} {
+	for _, k := range []string{"logical_cpus", "memory", "load_avg", "tasks", "pressure", "uptime", "cpu_procs"} {
 		if _, ok := msgs[1][k]; !ok {
 			t.Errorf("first sample lacks %s: %v", k, msgs[1])
 		}
 	}
-	if msgs[2]["type"] != "ack" || strings.Join(toStrings(msgs[2]["fields"].([]any)), ",") != "gpu_procs,memory,load_avg" {
+	if msgs[1]["tasks"] != 4609.0 || msgs[1]["uptime"] != 12.5 || msgs[1]["pressure"].(map[string]any)["cpu"] != 1000.0 {
+		t.Errorf("system members %v", msgs[1])
+	}
+	if msgs[2]["type"] != "ack" || strings.Join(toStrings(msgs[2]["fields"].([]any)), ",") != "gpu_procs,memory,load_avg,uptime" {
 		t.Errorf("ack %v", msgs[2])
 	}
 	last := msgs[3]
 	if _, ok := last["logical_cpus"]; ok {
 		t.Errorf("unselected logical_cpus present: %v", last)
 	}
-	if _, ok := last["cpu_procs"]; ok {
-		t.Errorf("unselected cpu_procs present: %v", last)
+	for _, k := range []string{"cpu_procs", "tasks", "pressure"} {
+		if _, ok := last[k]; ok {
+			t.Errorf("unselected %s present: %v", k, last)
+		}
+	}
+	if last["uptime"] != 12.5 {
+		t.Errorf("uptime %v", last["uptime"])
 	}
 	if la := last["load_avg"].([]any); len(la) != 3 || la[0] != 0.7 {
 		t.Errorf("load_avg %v", la)
@@ -360,7 +380,7 @@ func TestRunLoopHost(t *testing.T) {
 	hc.mu.Lock()
 	w := hc.wants[len(hc.wants)-1]
 	hc.mu.Unlock()
-	if w.LogicalCPUs || w.CPUProcs || !w.Memory || !w.LoadAvg {
+	if w.LogicalCPUs || w.CPUProcs || w.Tasks || w.Pressure || !w.Memory || !w.LoadAvg || !w.Uptime {
 		t.Errorf("last want %+v", w)
 	}
 }

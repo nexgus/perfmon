@@ -101,6 +101,14 @@ type MemoryCurves struct {
 	RAM *Curve `json:"ram"`
 }
 
+// SystemCurves 為系統小卡的曲線, 依序為 CPU, I/O 與記憶體的壓力, 單位為百分比. 沒有壓力資料的
+// 取樣 (每次連線的第一筆, 加入系統小卡之前的記錄檔) 為留空的點.
+type SystemCurves struct {
+	PressureCPU    *Curve `json:"pressure_cpu"`
+	PressureIO     *Curve `json:"pressure_io"`
+	PressureMemory *Curve `json:"pressure_memory"`
+}
+
 // ReadingSeries 為歷史畫面文字讀數用的序列, 只有平均值, 長度與點的對應方式與 Result.Times 相同,
 // 留空的點無值. 查詢條件的 Readings 為真時才回傳.
 //
@@ -108,20 +116,28 @@ type MemoryCurves struct {
 // 鍵. 其餘為記憶體與主機整體的數值, 只於有記憶體的資料時提供: 用量與總量的單位為位元組, 各自
 // 平均; SwapPercent 為 swap 的佔比, 每筆取樣先四捨五入為整數再平均, 算法與 MemoryCurves.RAM
 // 相同; MemShared, MemCompressed, MemBuffers 與 MemCache 為記憶體已使用量分項的平均, 單位為位元組, 舊記錄檔沒有分項時皆為留空的點; Load1, Load5 與 Load15 為平均負載的原值 (兩位小數). RAM 的佔比讀數取 Memory.RAM 的平均.
+// PressureCPU, PressureIO 與 PressureMemory 為三項壓力的平均, 單位為百分比; Tasks 為程序與執行緒
+// 總數的平均; Uptime 為開機時間的平均, 單位為秒, 由區塊內的開機時間錨點展開 (見
+// recording.ExpandUptime). 舊記錄檔沒有這些數值時皆為留空的點.
 type ReadingSeries struct {
-	LogicalCPUs   map[int]Values `json:"logical_cpus"`
-	MemTotal      Values         `json:"mem_total,omitempty"`
-	MemUsed       Values         `json:"mem_used,omitempty"`
-	SwapTotal     Values         `json:"swap_total,omitempty"`
-	SwapUsed      Values         `json:"swap_used,omitempty"`
-	SwapPercent   Values         `json:"swap_percent,omitempty"`
-	MemShared     Values         `json:"mem_shared,omitempty"`
-	MemCompressed Values         `json:"mem_compressed,omitempty"`
-	MemBuffers    Values         `json:"mem_buffers,omitempty"`
-	MemCache      Values         `json:"mem_cache,omitempty"`
-	Load1         Values         `json:"load1,omitempty"`
-	Load5         Values         `json:"load5,omitempty"`
-	Load15        Values         `json:"load15,omitempty"`
+	LogicalCPUs    map[int]Values `json:"logical_cpus"`
+	MemTotal       Values         `json:"mem_total,omitempty"`
+	MemUsed        Values         `json:"mem_used,omitempty"`
+	SwapTotal      Values         `json:"swap_total,omitempty"`
+	SwapUsed       Values         `json:"swap_used,omitempty"`
+	SwapPercent    Values         `json:"swap_percent,omitempty"`
+	MemShared      Values         `json:"mem_shared,omitempty"`
+	MemCompressed  Values         `json:"mem_compressed,omitempty"`
+	MemBuffers     Values         `json:"mem_buffers,omitempty"`
+	MemCache       Values         `json:"mem_cache,omitempty"`
+	Load1          Values         `json:"load1,omitempty"`
+	Load5          Values         `json:"load5,omitempty"`
+	Load15         Values         `json:"load15,omitempty"`
+	PressureCPU    Values         `json:"pressure_cpu,omitempty"`
+	PressureIO     Values         `json:"pressure_io,omitempty"`
+	PressureMemory Values         `json:"pressure_memory,omitempty"`
+	Tasks          Values         `json:"tasks,omitempty"`
+	Uptime         Values         `json:"uptime,omitempty"`
 }
 
 // GapReason 為無資料時段的原因種類, 供畫面依語言設定顯示.
@@ -163,8 +179,8 @@ type Gap struct {
 // 至查詢當下的最大值, 不受查詢範圍與欄位限制; 其餘查詢為 nil.
 //
 // CPUs 為與範圍重疊的檔案所列的各實體 CPU, 依編號遞增. LogicalCPUs 以邏輯 CPU 的全域編號為鍵,
-// 只含查詢條件 LogicalCPUs 所列且存在於這些檔案者. Memory 於這些檔案皆沒有記憶體的資料時為
-// nil. 三者的點與 Times 的對應方式與 GPUs 相同. Readings 只於查詢條件的 Readings 為真時提供.
+// 只含查詢條件 LogicalCPUs 所列且存在於這些檔案者. Memory 與 System 於這些檔案皆沒有記憶體的
+// 資料 (協定版本 1) 時為 nil. 四者的點與 Times 的對應方式與 GPUs 相同. Readings 只於查詢條件的 Readings 為真時提供.
 type Result struct {
 	From        int64          `json:"from"`
 	To          int64          `json:"to"`
@@ -179,6 +195,7 @@ type Result struct {
 	CPUs        []CPUCurves    `json:"cpus"`
 	LogicalCPUs map[int]*Curve `json:"logical_cpus"`
 	Memory      *MemoryCurves  `json:"memory"`
+	System      *SystemCurves  `json:"system"`
 	Readings    *ReadingSeries `json:"readings,omitempty"`
 	Gaps        []Gap          `json:"gaps"`
 	FileMax     []GPUFileMax   `json:"file_max,omitempty"`

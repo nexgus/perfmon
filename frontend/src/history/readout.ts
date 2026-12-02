@@ -1,5 +1,5 @@
 import { CURSOR_SNAP_PX } from "../chart/Chart";
-import type { CPU, CPUReading, Field, LiveGPU, MemoryReading, QueryResult, RecordedSample, SeriesData, SeriesValues } from "../api/types";
+import type { CPU, CPUReading, Field, LiveGPU, MemoryReading, QueryResult, RecordedSample, SeriesData, SeriesValues, SystemReading } from "../api/types";
 
 // historyFields 為歷史畫面查詢的欄位. 文字讀數顯示全部數值, 與曲線選單的選擇無關,
 // 故一律查詢讀數用到的欄位.
@@ -112,6 +112,29 @@ export function loadAt(res: QueryResult | null, t: number): (number | null)[] | 
   const series = [r.load1, r.load5, r.load15];
   const i = nearestPoint(res, t, (k) => series.some((s) => s?.[k] != null));
   return i < 0 ? undefined : series.map((s) => s?.[i] ?? null);
+}
+
+// systemAt 回傳系統小卡在時刻 t 的讀數 (不含平均負載, 見 loadAt), 為最接近 t 且有任一項數值的
+// 像素的平均值. 三項壓力與程序與執行緒總數四捨五入, 開機時間無條件捨去為整秒; 沒有資料或距 t
+// 超過游標吸附的距離時為 undefined.
+export function systemAt(res: QueryResult | null, t: number): SystemReading | undefined {
+  const r = res?.readings;
+  if (!res || !r) {
+    return undefined;
+  }
+  const series = [r.pressure_cpu, r.pressure_io, r.pressure_memory, r.tasks, r.uptime];
+  const i = nearestPoint(res, t, (k) => series.some((s) => s?.[k] != null));
+  if (i < 0) {
+    return undefined;
+  }
+  const up = r.uptime?.[i];
+  return {
+    pressure_cpu: roundedAt(r.pressure_cpu, i),
+    pressure_io: roundedAt(r.pressure_io, i),
+    pressure_memory: roundedAt(r.pressure_memory, i),
+    tasks: roundedAt(r.tasks, i),
+    uptime: up === null || up === undefined ? null : Math.floor(up),
+  };
 }
 
 // liveAt 回傳某張 GPU 在時刻 t (Unix 微秒) 的數值, 供文字讀數使用. 取最接近 t 且有

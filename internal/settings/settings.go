@@ -158,9 +158,11 @@ func (f ProcFilter) empty() bool {
 	return len(f.GPUs) == 0 && !f.NoGPU && f.User == "" && f.Command == ""
 }
 
-// HiddenDevices 為一台主機隱藏的裝置. CPUs 為實體 CPU 的編號, GPUs 為 GPU 的編號 (devices
-// 訊息的 id), 皆由小到大且不重複; Memory 為記憶體是否隱藏.
+// HiddenDevices 為一台主機隱藏的裝置. System 為系統是否隱藏, 設定檔缺少此成員時為 false; CPUs 為
+// 實體 CPU 的編號, GPUs 為 GPU 的編號 (devices 訊息的 id), 皆由小到大且不重複; Memory 為記憶體
+// 是否隱藏.
 type HiddenDevices struct {
+	System bool  `json:"system"`
 	CPUs   []int `json:"cpus"`
 	Memory bool  `json:"memory"`
 	GPUs   []int `json:"gpus"`
@@ -168,7 +170,7 @@ type HiddenDevices struct {
 
 // empty 回傳是否沒有隱藏任何裝置.
 func (h HiddenDevices) empty() bool {
-	return len(h.CPUs) == 0 && !h.Memory && len(h.GPUs) == 0
+	return !h.System && len(h.CPUs) == 0 && !h.Memory && len(h.GPUs) == 0
 }
 
 // normalize 捨棄負數的編號, 去除重複並由小到大排列.

@@ -25,6 +25,9 @@ type Want struct {
 	LogicalCPUs bool
 	Memory      bool
 	LoadAvg     bool
+	Tasks       bool
+	Pressure    bool
+	Uptime      bool
 	CPUProcs    bool
 }
 
@@ -33,6 +36,9 @@ type Sample struct {
 	LogicalCPUs []protocol.LogicalCPU
 	Memory      *protocol.Memory
 	LoadAvg     *protocol.LoadAvg
+	Tasks       *uint64
+	Pressure    *protocol.Pressure
+	Uptime      *protocol.Uptime
 	CPUProcs    []protocol.CPUProcess
 }
 
@@ -79,15 +85,52 @@ func (c *Collector) Sample(want Want) Sample {
 			s.Memory = parseMeminfo(b)
 		}
 	}
-	if want.LoadAvg {
+	if want.LoadAvg || want.Tasks {
 		if b, err := os.ReadFile(filepath.Join(c.procRoot, "loadavg")); err == nil {
-			s.LoadAvg = parseLoadAvg(b)
+			if want.LoadAvg {
+				s.LoadAvg = parseLoadAvg(b)
+			}
+			if want.Tasks {
+				s.Tasks = parseTasks(b)
+			}
+		}
+	}
+	if want.Pressure {
+		s.Pressure = c.readPressure()
+	}
+	if want.Uptime {
+		if b, err := os.ReadFile(filepath.Join(c.procRoot, "uptime")); err == nil {
+			s.Uptime = parseUptime(b)
 		}
 	}
 	if want.CPUProcs {
 		s.CPUProcs = c.readProcs()
 	}
 	return s
+}
+
+// readPressure 讀取 /proc/pressure 下 CPU, I/O 與記憶體三個檔案 some 行的 total. 讀不到或
+// 無法解析的資源為 nil; 三者皆讀不到時回傳 nil.
+func (c *Collector) readPressure() *protocol.Pressure {
+	var p protocol.Pressure
+	found := false
+	for _, r := range []struct {
+		name string
+		dst  **uint64
+	}{{"cpu", &p.CPU}, {"io", &p.IO}, {"memory", &p.Memory}} {
+		b, err := os.ReadFile(filepath.Join(c.procRoot, "pressure", r.name))
+		if err != nil {
+			continue
+		}
+		if v, ok := parsePressure(b); ok {
+			*r.dst = &v
+			found = true
+		}
+	}
+	if !found {
+		return nil
+	}
+	return &p
 }
 
 // readProcs 讀取 procRoot 下所有程序. 目錄無法讀取時回傳 nil.

@@ -3,6 +3,7 @@ package host
 import (
 	"bytes"
 	"encoding/binary"
+	"math"
 	"strconv"
 	"strings"
 
@@ -146,6 +147,58 @@ func parseLoadAvg(b []byte) *protocol.LoadAvg {
 		l[i] = v
 	}
 	return &l
+}
+
+// parseTasks 解析 /proc/loadavg 第四欄斜線之後的數字, 即程序與執行緒總數, 例如 "3/4609"
+// 中的 4609. 該欄不存在或無法解析時回傳 nil.
+func parseTasks(b []byte) *uint64 {
+	f := strings.Fields(string(b))
+	if len(f) < 4 {
+		return nil
+	}
+	_, after, ok := strings.Cut(f[3], "/")
+	if !ok {
+		return nil
+	}
+	v, err := strconv.ParseUint(after, 10, 64)
+	if err != nil {
+		return nil
+	}
+	return &v
+}
+
+// parsePressure 解析 /proc/pressure/<資源> 的 some 行, 回傳其 total, 單位為微秒. 該行格式為
+// "some avg10=0.00 avg60=0.00 avg300=0.00 total=12345". 沒有 some 行或其中沒有可解析的 total
+// 時 ok 為假.
+func parsePressure(b []byte) (v uint64, ok bool) {
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 || f[0] != "some" {
+			continue
+		}
+		for _, kv := range f[1:] {
+			if val, found := strings.CutPrefix(kv, "total="); found {
+				n, err := strconv.ParseUint(val, 10, 64)
+				return n, err == nil
+			}
+		}
+		return 0, false
+	}
+	return 0, false
+}
+
+// parseUptime 解析 /proc/uptime 的第一欄, 即開機至今的秒數. 無法解析或為負值時回傳 nil.
+func parseUptime(b []byte) *protocol.Uptime {
+	f := strings.Fields(string(b))
+	if len(f) == 0 {
+		return nil
+	}
+	v, err := strconv.ParseFloat(f[0], 64)
+	if err != nil || v < 0 || math.IsInf(v, 0) || math.IsNaN(v) {
+		return nil
+	}
+	u := protocol.Uptime(v)
+	return &u
 }
 
 // procStat 為 /proc/<pid>/stat 中取用的欄位.

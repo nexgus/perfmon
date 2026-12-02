@@ -4,7 +4,7 @@ import type { CPU, Curve, Device, Field, HostStatus, Live, Process, QueryResult 
 import { CURSOR_SNAP_PX, type ChartSeries } from "../chart/Chart";
 import { createHoverStore } from "../chart/hoverStore";
 import { fieldsFor, gpuSeries, toChartData } from "../chart/gpuSeries";
-import { cpuSeries, memSeries } from "../chart/hostSeries";
+import { cpuSeries, memSeries, sysSeries } from "../chart/hostSeries";
 import { DeviceArea, type DeviceChartProps } from "../devices/DeviceArea";
 import {
   deviceList,
@@ -18,7 +18,7 @@ import {
 import { useChartWidth } from "../devices/useChartWidth";
 import { formatClock } from "../format";
 import { useT } from "../i18n";
-import { cpuReadingAt, historyFields, liveAt, loadAt, memoryAt } from "../history/readout";
+import { cpuReadingAt, historyFields, liveAt, loadAt, memoryAt, systemAt } from "../history/readout";
 import { emptyLive, liveStore, setProcessesCollapsed, type DeviceKey } from "../state/app";
 import { useStore } from "../state/store";
 import { gridFor, gridRange } from "./liveCurves";
@@ -77,7 +77,7 @@ export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
   const logicalIDs = logicalQuery(logical.picks, shownCPUs);
   const logicalKey = logicalIDs.join(",");
   const query = useMemo(() => logicalIDs, [logicalKey]);
-  // 後端以空的欄位清單表示全部欄位; 沒有勾選任何 GPU 曲線時只查使用率, 以取得實體 CPU 與記憶體的曲線.
+  // 後端以空的欄位清單表示全部欄位; 沒有勾選任何 GPU 曲線時只查使用率, 以取得實體 CPU, 記憶體與系統的曲線.
   const fields = useMemo(() => {
     const f = fieldsFor(p.curves);
     return f.length > 0 ? f : fieldsFor(["util"]);
@@ -90,7 +90,9 @@ export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
     const m = new Map<DeviceKey, ChartSeries[]>();
     if (result) {
       for (const d of list) {
-        if (d.kind === "cpu") {
+        if (d.kind === "sys") {
+          m.set(d.key, sysSeries(result, t));
+        } else if (d.kind === "cpu") {
           m.set(d.key, cpuSeries(result, d.id, logical.picks.get(d.id) ?? [], t, (id) => removeLogicalCurve(host.id, id)));
         } else if (d.kind === "mem") {
           m.set(d.key, memSeries(result, t));
@@ -123,6 +125,7 @@ export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
   const readings = useMemo((): Readings => {
     if (readAt !== null) {
       return {
+        system: systemAt(atHover, readAt),
         cpu: (id) => {
           const cpu = cpus.find((c) => c.id === id);
           return cpu ? cpuReadingAt(atHover, cpu, readAt) : undefined;
@@ -133,6 +136,7 @@ export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
       };
     }
     return {
+      system: live.system ?? undefined,
       cpu: (id) => live.cpus?.find((c) => c.id === id),
       memory: live.memory ?? undefined,
       load: live.load_avg ?? undefined,

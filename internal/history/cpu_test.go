@@ -260,7 +260,8 @@ func TestQueryCPUCurves(t *testing.T) {
 		C []CPUCurves
 		L map[int]*Curve
 		M *MemoryCurves
-	}{o.CPUs, o.LogicalCPUs, o.Memory}); string(b) != `{"C":[],"L":{},"M":null}` {
+		S *SystemCurves
+	}{o.CPUs, o.LogicalCPUs, o.Memory, o.System}); string(b) != `{"C":[],"L":{},"M":null,"S":null}` {
 		t.Fatalf("old file = %s", b)
 	}
 }
@@ -275,7 +276,8 @@ func TestSampleAtHost(t *testing.T) {
 	}
 	b, _ := json.Marshal(r)
 	want := `{"time":` + fmt.Sprint(tm) + `,"gpus":[],"cpus":[{"id":0,"util":16,"logical":[10,21]},{"id":1,"util":30,"logical":[null,30]}],` +
-		`"memory":{"total":1000,"used":250,"shared":null,"compressed":null,"buffers":null,"cache":null,"swap_total":500,"swap_used":0,"percent":25,"swap_percent":0},"load_avg":[0.91,2.5,0]}`
+		`"memory":{"total":1000,"used":250,"shared":null,"compressed":null,"buffers":null,"cache":null,"swap_total":500,"swap_used":0,"percent":25,"swap_percent":0},"load_avg":[0.91,2.5,0],` +
+		`"system":{"pressure_cpu":null,"pressure_io":null,"pressure_memory":null,"tasks":null,"uptime":null}}`
 	if string(b) != want {
 		t.Fatalf("got  %s\nwant %s", b, want)
 	}
@@ -284,7 +286,7 @@ func TestSampleAtHost(t *testing.T) {
 	ot := add(old, 0, 1000, 5, 0)
 	flush(t, old)
 	r, _ = SampleAt(old.Path(), ot)
-	if r.CPUs == nil || len(r.CPUs) != 0 || r.Memory != nil || r.LoadAvg != nil {
+	if r.CPUs == nil || len(r.CPUs) != 0 || r.Memory != nil || r.LoadAvg != nil || r.System != nil {
 		t.Fatalf("old file = %+v", r.HostReading)
 	}
 }
@@ -313,9 +315,10 @@ func TestMaximaHost(t *testing.T) {
 		Memory: &MemoryMaxima{
 			Mem:  &FieldMax{Value: 400, Runs: [][2]int64{{t0, t1}, {t3, t3}, {t5, t5}}, Total: up(1000)},
 			Swap: &FieldMax{Value: 7, Runs: [][2]int64{{t3, t3}, {t5, t5}}, Total: up(507)},
-			Load: &FieldMax{Value: 1.5, Runs: [][2]int64{{t0, t1}, {t5, t5}}},
 		},
-		GPUs: []GPUMaxima{},
+		// 加入系統小卡之前的記錄檔只有平均負載.
+		System: &SystemMaxima{Load: &FieldMax{Value: 1.5, Runs: [][2]int64{{t0, t1}, {t5, t5}}}},
+		GPUs:   []GPUMaxima{},
 	}
 	if !reflect.DeepEqual(m, want) {
 		a, _ := json.Marshal(m)
@@ -412,4 +415,20 @@ func TestQueryReadings(t *testing.T) {
 	if b, _ := json.Marshal(q(2, false)); strings.Contains(string(b), "readings") {
 		t.Fatalf("json has readings: %s", b)
 	}
+
+	// 加入系統小卡之前的記錄檔照常有系統的曲線與讀數序列, 只有平均負載有值.
+	if c := raw; c != nil {
+		near(c.PressureCPU, nn, nn, nn)
+		near(c.PressureIO, nn, nn, nn)
+		near(c.PressureMemory, nn, nn, nn)
+		near(c.Tasks, nn, nn, nn)
+		near(c.Uptime, nn, nn, nn)
+	}
+	sys := q(100, false).System
+	if sys == nil {
+		t.Fatal("no system curves")
+	}
+	near(sys.PressureCPU.Avg, nn, nn, nn)
+	near(sys.PressureIO.Avg, nn, nn, nn)
+	near(sys.PressureMemory.Avg, nn, nn, nn)
 }

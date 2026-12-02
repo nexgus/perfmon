@@ -87,6 +87,10 @@ type Writer struct {
 	bufFirst int64
 	bufLast  int64
 	bufReset bool
+	// bufSample 表示緩衝中已有取樣記錄, connFirst 表示目前連線尚未加入取樣記錄; 兩者決定開機時間
+	// 的錨點寫入哪些取樣記錄 (見 AddRecord).
+	bufSample bool
+	connFirst bool
 	// prevTotal 為前一個區塊的總長度, lastReset 為最近的列表重設區塊於記錄區內的位移.
 	prevTotal uint32
 	lastReset int64
@@ -169,6 +173,8 @@ func Create(dataDir string, h Header) (*Writer, error) {
 		base:    int64(len(out)),
 		gpuPrev: map[gpuKey]*GPUProc{},
 		cpuPrev: map[cpuKey]*CPUProc{},
+		// 第一次連線始於建立檔案.
+		connFirst: true,
 	}, nil
 }
 
@@ -200,6 +206,7 @@ func (w *Writer) BeginConnection(tBase int64, tsBase float64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.tBase, w.tsBase = tBase, tsBase
+	w.connFirst = true
 }
 
 // Time 依目前連線的時間基準將 ts 換算為時刻.
@@ -268,8 +275,17 @@ type Sample struct {
 
 // Add 加入一筆取樣記錄, 並在 GPU 與 CPU 程序列表各自與前一次取樣不同時, 依序緊接加入一筆
 // 該種類的程序變動記錄, 回傳這些記錄的時刻. 不是 JSON 物件或沒有整數識別欄位的程序元素不列入
-// 程序列表, 並回報於 err, 其他記錄照常加入.
+// 程序列表, 並回報於 err, 其他記錄照常加入. 開機時間的處理見 AddRecord.
 func (w *Writer) Add(s Sample) (int64, error) {
+	rec, err := w.AddRecord(s)
+	return rec.Time, err
+}
+
+// AddRecord 與 Add 相同, 回傳所寫入的取樣記錄. s.Host 的開機時間 (HostUptimeMs) 只寫入每個區塊
+// 的第一筆取樣記錄與每次連線的第一筆取樣記錄, 作為錨點; 其餘取樣記錄不寫入, 讀取時由錨點展開.
+// 該筆沒有開機時間時不寫入. 區塊的第一筆取樣記錄為緩衝中尚無取樣記錄時加入者, 存檔失敗而保留
+// 的緩衝仍屬同一區塊.
+func (w *Writer) AddRecord(s Sample) (Record, error) {
 	var gpuCur []GPUProc
 	var cpuCur []CPUProc
 	var errs []error
@@ -297,9 +313,14 @@ func (w *Writer) Add(s Sample) (int64, error) {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.bufSample && !w.connFirst {
+		host.Clear(HostUptimeMs)
+	}
+	w.bufSample, w.connFirst = true, false
 	t := w.clampTime(w.timeLocked(s.TS))
 	iv := uint32(min(max(s.IntervalMS, 0), math.MaxUint32))
-	w.addRecord(&Record{Kind: KindSample, Time: t, IntervalMS: iv, GPUs: SampleValues(w.ids, s.GPUs), Host: host})
+	rec := Record{Kind: KindSample, Time: t, IntervalMS: iv, GPUs: SampleValues(w.ids, s.GPUs), Host: host}
+	w.addRecord(&rec)
 	if changes := diffGPU(w.gpuPrev, gpuCur); len(changes) > 0 {
 		w.addRecord(&Record{Kind: KindGPUProcs, Time: t, GPUProcs: changes})
 	}
@@ -320,7 +341,7 @@ func (w *Writer) Add(s Sample) (int64, error) {
 		}
 	}
 	w.cpuPrev = cpuNext
-	return t, errors.Join(errs...)
+	return rec, errors.Join(errs...)
 }
 
 // hasUtil 回報 util 中是否有任一邏輯 CPU 有使用率.
@@ -409,6 +430,7 @@ func (w *Writer) flushLocked() error {
 		w.lastReset = off
 	}
 	w.buf = w.buf[:0]
+	w.bufSample = false
 	return nil
 }
 

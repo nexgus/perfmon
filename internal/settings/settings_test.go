@@ -79,6 +79,7 @@ func TestRoundTrip(t *testing.T) {
 	must(s.SetHiddenDevices("alice@10.0.0.5:2222", HiddenDevices{CPUs: []int{1, 0, 1}, Memory: true, GPUs: []int{1, 0}}))
 	must(s.SetHiddenDevices("gpu02", HiddenDevices{GPUs: []int{0}}))
 	must(s.SetHiddenDevices("gpu02", HiddenDevices{}))
+	must(s.SetHiddenDevices("sys01", HiddenDevices{System: true}))
 	must(s.SetLogicalCPUCurves("alice@10.0.0.5:2222", []int{17, 3, 17, 40}))
 	must(s.SetLogicalCPUCurves("gpu02", []int{1}))
 	must(s.SetLogicalCPUCurves("gpu02", nil))
@@ -100,6 +101,9 @@ func TestRoundTrip(t *testing.T) {
 	}
 	if _, ok := s2.Snapshot().HiddenDevices["gpu02"]; ok {
 		t.Errorf("empty hidden entry should be removed")
+	}
+	if got := s2.HiddenDevices("sys01"); !reflect.DeepEqual(got, HiddenDevices{System: true, CPUs: []int{}, GPUs: []int{}}) {
+		t.Errorf("hidden system = %+v", got)
 	}
 	if got := s2.LogicalCPUCurves("alice@10.0.0.5:2222"); !reflect.DeepEqual(got, []int{17, 3, 40}) {
 		t.Errorf("logical CPU curves = %v", got)
@@ -376,7 +380,7 @@ func TestLoadOutOfRangeAndInvalid(t *testing.T) {
 	    {"addr": "e"}
 	  ],
 	  "collapsed_gpus": {"u@a": [2, 1, 2, -4], "u@b": [], "x": [-1], "u@c": [5]},
-	  "hidden_devices": {"u@c": {"cpus": [3, -1, 0, 3], "memory": false, "gpus": [1]}, "u@d": {"cpus": [], "gpus": [-2]}, "": {"memory": true}},
+	  "hidden_devices": {"u@c": {"cpus": [3, -1, 0, 3], "memory": false, "gpus": [1]}, "u@d": {"cpus": [], "gpus": [-2]}, "": {"memory": true}, "u@e": {"system": true}, "u@f": {"system": false}},
 	  "logical_cpu_curves": {"u@a": [9, -1, 2, 9], "u@b": [-3], "": [1]},
 	  "collapsed_procs": ["u@a", "", "u@b", "u@a"],
 	  "collapsed_maxima": ["u@b", "", "u@b", "u@a"],
@@ -421,9 +425,10 @@ func TestLoadOutOfRangeAndInvalid(t *testing.T) {
 	if !reflect.DeepEqual(d.CollapsedMaxima, []string{"u@b", "u@a"}) {
 		t.Errorf("collapsed maxima = %v", d.CollapsedMaxima)
 	}
-	// 舊版的 collapsed_gpus 併入隱藏的 GPU.
+	// 舊版的 collapsed_gpus 併入隱藏的 GPU. 只隱藏系統的主機照常存放, 全部為預設值的主機不存放.
 	if !reflect.DeepEqual(d.HiddenDevices, map[string]HiddenDevices{
-		"u@a": {CPUs: []int{}, GPUs: []int{1, 2}}, "u@c": {CPUs: []int{0, 3}, GPUs: []int{1, 5}}}) {
+		"u@a": {CPUs: []int{}, GPUs: []int{1, 2}}, "u@c": {CPUs: []int{0, 3}, GPUs: []int{1, 5}},
+		"u@e": {System: true, CPUs: []int{}, GPUs: []int{}}}) {
 		t.Errorf("hidden devices = %+v", d.HiddenDevices)
 	}
 	if !reflect.DeepEqual(d.LogicalCPUCurves, map[string][]int{"u@a": {9, 2}}) {

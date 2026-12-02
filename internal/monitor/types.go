@@ -255,8 +255,9 @@ type Live struct {
 	// IntervalMS 為該筆取樣所附的取樣間隔.
 	IntervalMS int       `json:"interval_ms"`
 	GPUs       []LiveGPU `json:"gpus"`
-	// HostReading 為實體 CPU, 記憶體與平均負載的讀數, JSON 成員為 cpus, memory 與 load_avg,
-	// 算法與歷史畫面的 SampleAt 相同.
+	// HostReading 為實體 CPU, 記憶體, 平均負載與系統小卡的讀數, JSON 成員為 cpus, memory, load_avg
+	// 與 system, 算法與歷史畫面的 SampleAt 相同. system 的壓力以本筆與本次連線上一筆 sample 訊息
+	// 算出, 開機時間取自本筆 sample 訊息.
 	history.HostReading
 	// Processes 為程序卡片的各列, 由 CPU 與 GPU 程序列表合併而成, 見 history.MergeProcesses.
 	// GPU 程序的使用率, NVIDIA 取自遠端, AMD 與 Intel 由本機以累計值算出.

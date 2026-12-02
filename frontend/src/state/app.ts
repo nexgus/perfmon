@@ -71,18 +71,23 @@ export interface HistoryState {
   maxSel: MaxSelection | null;
 }
 
-// DeviceKey 為裝置的識別: 實體 CPU 為 "cpu:<編號>", 記憶體為 "mem", GPU 為 "gpu:<編號>".
+// DeviceKey 為裝置的識別: 系統為 "sys", 實體 CPU 為 "cpu:<編號>", 記憶體為 "mem", GPU 為
+// "gpu:<編號>".
 export type DeviceKey = string;
 
 // MaxColumn 為最大值卡片的數值欄位.
 export type MaxColumn =
+  | "pressure_cpu"
+  | "pressure_io"
+  | "pressure_memory"
+  | "load"
+  | "tasks"
   | "util"
   | "sm_util"
   | "sm_occupancy"
   | "tensor_util"
   | "mem"
   | "swap"
-  | "load"
   | "temp"
   | "fan"
   | "power"
@@ -294,6 +299,7 @@ export function emptyLive(id: string): Live {
     cpus: null,
     memory: null,
     load_avg: null,
+    system: null,
     processes: null,
   };
 }
@@ -478,9 +484,9 @@ const sortIDs = (ids: Iterable<number>) => [...new Set(ids)].sort((a, b) => a - 
 // setHiddenDevices 以 hidden 取代一台主機隱藏的裝置; 監看畫面與歷史畫面共用. 沒有隱藏任何
 // 裝置時清除該主機的記錄.
 export async function setHiddenDevices(hostID: string, hidden: HiddenDevices): Promise<void> {
-  const h: HiddenDevices = { cpus: sortIDs(hidden.cpus ?? []), memory: hidden.memory, gpus: sortIDs(hidden.gpus ?? []) };
+  const h: HiddenDevices = { system: hidden.system, cpus: sortIDs(hidden.cpus ?? []), memory: hidden.memory, gpus: sortIDs(hidden.gpus ?? []) };
   const all = { ...(settingsStore.get()?.hidden_devices ?? {}) };
-  if ((h.cpus?.length ?? 0) === 0 && !h.memory && (h.gpus?.length ?? 0) === 0) {
+  if (!h.system && (h.cpus?.length ?? 0) === 0 && !h.memory && (h.gpus?.length ?? 0) === 0) {
     delete all[hostID];
   } else {
     all[hostID] = h;

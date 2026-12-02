@@ -39,16 +39,28 @@ type CPUMaxima struct {
 }
 
 // MemoryMaxima 為記憶體裝置的最大值. Mem 與 Swap 為記憶體與 swap 已使用量 (位元組) 的最大值,
-// 附第一處出現處的總量; Load 為 1 分鐘平均負載的最大值. 整個記錄檔皆沒有數值者為 null.
+// 附第一處出現處的總量. 整個記錄檔皆沒有數值者為 null.
 type MemoryMaxima struct {
 	Mem  *FieldMax `json:"mem"`
 	Swap *FieldMax `json:"swap"`
-	Load *FieldMax `json:"load"`
+}
+
+// SystemMaxima 為系統的最大值. PressureCPU, PressureIO 與 PressureMemory 為三項壓力 (百分比)
+// 的最大值, Load 為 1 分鐘平均負載的最大值, Tasks 為程序與執行緒總數的最大值. 開機時間的最大值
+// 必為最後一筆, 不列入. 整個記錄檔皆沒有數值者為 null.
+type SystemMaxima struct {
+	PressureCPU    *FieldMax `json:"pressure_cpu"`
+	PressureIO     *FieldMax `json:"pressure_io"`
+	PressureMemory *FieldMax `json:"pressure_memory"`
+	Load           *FieldMax `json:"load"`
+	Tasks          *FieldMax `json:"tasks"`
 }
 
 // MaximaResult 為整個記錄檔的最大值. CPUs 與 GPUs 依 id 遞增; 記錄檔沒有 CPU 的資料時 CPUs
-// 為空陣列, 沒有記憶體的資料 (協定版本 1 與加入 CPU 監看之前的記錄檔) 時 Memory 為 null.
+// 為空陣列, 沒有記憶體的資料 (協定版本 1 與加入 CPU 監看之前的記錄檔) 時 Memory 與 System 為
+// null. 加入系統小卡之前的協定版本 2 記錄檔, System 照常提供, 只有 Load 可能有值.
 type MaximaResult struct {
+	System *SystemMaxima `json:"system"`
 	CPUs   []CPUMaxima   `json:"cpus"`
 	Memory *MemoryMaxima `json:"memory"`
 	GPUs   []GPUMaxima   `json:"gpus"`
@@ -125,7 +137,11 @@ func Maxima(path string) (*MaximaResult, error) {
 	}
 	topo := f.Topology()
 	cpuTr := make([]maxTracker, len(topo.CPUs))
-	var memTr, swapTr, loadTr maxTracker
+	var memTr, swapTr maxTracker
+	// sysTr 依序為三項壓力, 1 分鐘平均負載與程序與執行緒總數.
+	var sysTr [5]maxTracker
+	sysMetrics := [5]recording.HostMetric{recording.HostPressureCPU, recording.HostPressureIO,
+		recording.HostPressureMemory, recording.HostLoad1, recording.HostTasks}
 	it, err := f.SeekTime(math.MinInt64, false)
 	if err != nil {
 		return nil, err
@@ -176,10 +192,17 @@ func Maxima(path string) (*MaximaResult, error) {
 						mt.tr.skip()
 					}
 				}
-				if v, ok := h.Value(recording.HostLoad1); ok {
-					loadTr.add(float64(v)/100, rec.Time, broken)
-				} else {
-					loadTr.skip()
+				for si, m := range sysMetrics {
+					v, ok := h.Value(m)
+					if !ok {
+						sysTr[si].skip()
+						continue
+					}
+					x := float64(v)
+					if m == recording.HostLoad1 {
+						x /= 100
+					}
+					sysTr[si].add(x, rec.Time, broken)
 				}
 				broken = false
 			}
@@ -190,7 +213,9 @@ func Maxima(path string) (*MaximaResult, error) {
 		res.CPUs[ci] = CPUMaxima{ID: c.ID, Util: cpuTr[ci].result(false)}
 	}
 	if topo.HostMetrics {
-		res.Memory = &MemoryMaxima{Mem: memTr.result(true), Swap: swapTr.result(true), Load: loadTr.result(false)}
+		res.Memory = &MemoryMaxima{Mem: memTr.result(true), Swap: swapTr.result(true)}
+		res.System = &SystemMaxima{PressureCPU: sysTr[0].result(false), PressureIO: sysTr[1].result(false),
+			PressureMemory: sysTr[2].result(false), Load: sysTr[3].result(false), Tasks: sysTr[4].result(false)}
 	}
 	seen := map[int]bool{}
 	for gi, id := range ids {
@@ -288,8 +313,8 @@ type SampleGPU struct {
 	ClockMem    *int64  `json:"clock_mem"`
 }
 
-// SampleAtResult 為 SampleAt 選到的取樣. 內嵌的 HostReading 為實體 CPU, 記憶體與平均負載的
-// 讀數, JSON 成員為 cpus, memory 與 load_avg.
+// SampleAtResult 為 SampleAt 選到的取樣. 內嵌的 HostReading 為實體 CPU, 記憶體, 平均負載與系統
+// 小卡的讀數, JSON 成員為 cpus, memory, load_avg 與 system.
 type SampleAtResult struct {
 	Time int64       `json:"time"`
 	GPUs []SampleGPU `json:"gpus"`
@@ -298,6 +323,7 @@ type SampleAtResult struct {
 
 // SampleAt 回傳記錄檔中時刻不晚於 t (含 t) 的最近一筆取樣, 選取規則與 ProcessesAt 相同.
 // 沒有這樣的取樣, t 與該筆取樣相隔超過其取樣間隔的 2 倍, 或兩者之間有斷線記錄時回傳 nil.
+// 開機時間已於讀取區塊時由區塊內的錨點展開.
 func SampleAt(path string, t int64) (*SampleAtResult, error) {
 	f, err := recording.Open(path)
 	if err != nil {

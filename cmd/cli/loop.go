@@ -193,6 +193,9 @@ func runLoop(cfg loopConfig, col collector, stdout, stderr io.Writer, hostname, 
 			LogicalCPUs: fields[protocol.FieldLogicalCPUs],
 			Memory:      fields[protocol.FieldMemory],
 			LoadAvg:     fields[protocol.FieldLoadAvg],
+			Tasks:       fields[protocol.FieldTasks],
+			Pressure:    fields[protocol.FieldPressure],
+			Uptime:      fields[protocol.FieldUptime],
 			CPUProcs:    fields[protocol.FieldCPUProcs],
 		}
 		ts := clk.now()
@@ -236,7 +239,8 @@ func runLoop(cfg loopConfig, col collector, stdout, stderr io.Writer, hostname, 
 			smp := protocol.Sample{
 				Type: protocol.TypeSample, TS: r.ts,
 				LogicalCPUs: r.host.LogicalCPUs, Memory: r.host.Memory,
-				LoadAvg: r.host.LoadAvg, CPUProcs: r.host.CPUProcs,
+				LoadAvg: r.host.LoadAvg, Tasks: r.host.Tasks, Pressure: r.host.Pressure,
+				Uptime: r.host.Uptime, CPUProcs: r.host.CPUProcs,
 				GPUs: r.gpus,
 			}
 			if err := out.send(smp); err != nil {

@@ -85,13 +85,30 @@ export const backend: Backend = {
     });
     const cpus = ((m?.cpus ?? []) as any[]).map((c) => ({ id: c.id, util: fieldMax(c.util) }));
     const mem = m?.memory;
-    const memory = mem ? { mem: fieldMax(mem.mem), swap: fieldMax(mem.swap), load: fieldMax(mem.load) } : null;
-    return { cpus, memory, gpus };
+    const memory = mem ? { mem: fieldMax(mem.mem), swap: fieldMax(mem.swap) } : null;
+    const sys = m?.system;
+    const system = sys
+      ? {
+          pressure_cpu: fieldMax(sys.pressure_cpu),
+          pressure_io: fieldMax(sys.pressure_io),
+          pressure_memory: fieldMax(sys.pressure_memory),
+          load: fieldMax(sys.load),
+          tasks: fieldMax(sys.tasks),
+        }
+      : null;
+    return { system, cpus, memory, gpus };
   },
   sampleAt: async (path, t) => {
     const s = await recording.SampleAt(path, int(t));
     return s
-      ? { time: s.time, gpus: s.gpus ?? [], cpus: s.cpus ?? [], memory: s.memory ?? null, load_avg: s.load_avg ?? null }
+      ? {
+          time: s.time,
+          gpus: s.gpus ?? [],
+          cpus: s.cpus ?? [],
+          memory: s.memory ?? null,
+          load_avg: s.load_avg ?? null,
+          system: s.system ?? null,
+        }
       : null;
   },
 

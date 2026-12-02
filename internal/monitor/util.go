@@ -100,6 +100,12 @@ type cpuTracker struct {
 	procs   map[cpuKey]uint64
 	hasPrev bool
 	prevT   int64
+	// pressure 為上一筆 sample 訊息 CPU, I/O 與記憶體的累計停滯時間, hasPressure 表示上一筆有該
+	// 資源; hasHost 表示已有上一筆 sample 訊息, hostTS 為其 ts.
+	pressure    [3]uint64
+	hasPressure [3]bool
+	hasHost     bool
+	hostTS      float64
 }
 
 // cpuKey 以 PID 與啟動時刻識別一個 CPU 程序.
@@ -112,9 +118,11 @@ func newCPUTracker() *cpuTracker {
 	return &cpuTracker{logical: map[int]protocol.LogicalCPU{}, procs: map[cpuKey]uint64{}}
 }
 
-// hostValues 以一筆 sample 訊息更新邏輯 CPU 的上一筆, 回傳記錄檔取樣記錄所用的主機數值:
-// 依 topo 排列的邏輯 CPU 使用率, 記憶體, swap 與平均負載. 上一筆與本筆任一筆沒有某個邏輯 CPU
-// 時, 該邏輯 CPU 沒有使用率.
+// hostValues 以一筆 sample 訊息更新邏輯 CPU 與壓力的上一筆, 回傳記錄檔取樣記錄所用的主機數值:
+// 依 topo 排列的邏輯 CPU 使用率, 記憶體, swap, 平均負載, 壓力, 程序與執行緒總數與開機時間.
+// 上一筆與本筆任一筆沒有某個邏輯 CPU 時, 該邏輯 CPU 沒有使用率. 壓力以本筆與上一筆的累計停滯
+// 時間及 ts 算出, 算法見 history.PressurePercent; 上一筆或本筆沒有該資源時沒有數值. 開機時間
+// 每筆皆設定, 寫入記錄檔時由 recording.Writer 決定保留為錨點的取樣記錄.
 func (c *cpuTracker) hostValues(topo recording.Topology, smp *protocol.Sample) recording.HostValues {
 	util := map[int]int{}
 	next := make(map[int]protocol.LogicalCPU, len(smp.LogicalCPUs))
@@ -152,6 +160,30 @@ func (c *cpuTracker) hostValues(topo recording.Topology, smp *protocol.Sample) r
 		for i, m := range []recording.HostMetric{recording.HostLoad1, recording.HostLoad5, recording.HostLoad15} {
 			h.Set(m, uint64(max(math.Round(l[i]*100), 0)))
 		}
+	}
+	ts := float64(smp.TS)
+	var cur [3]*uint64
+	if p := smp.Pressure; p != nil {
+		cur = [3]*uint64{p.CPU, p.IO, p.Memory}
+	}
+	for i, m := range []recording.HostMetric{recording.HostPressureCPU, recording.HostPressureIO, recording.HostPressureMemory} {
+		if cur[i] == nil {
+			c.hasPressure[i] = false
+			continue
+		}
+		if c.hasHost && c.hasPressure[i] {
+			if v, ok := history.PressurePercent(c.pressure[i], *cur[i], (ts-c.hostTS)*1e6); ok {
+				h.Set(m, uint64(v))
+			}
+		}
+		c.pressure[i], c.hasPressure[i] = *cur[i], true
+	}
+	c.hasHost, c.hostTS = true, ts
+	if smp.Tasks != nil {
+		h.Set(recording.HostTasks, *smp.Tasks)
+	}
+	if u := smp.Uptime; u != nil {
+		h.Set(recording.HostUptimeMs, uint64(max(math.Round(float64(*u)*1000), 0)))
 	}
 	return h
 }

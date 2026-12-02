@@ -8,6 +8,7 @@ import type {
   FieldMax,
   LiveGPU,
   MemoryReading,
+  SystemReading,
   Process,
   QueryResult,
   RecordingInfo,
@@ -16,7 +17,7 @@ import type {
 import type { ChartEdge, ChartGap, ChartSeries } from "../chart/Chart";
 import { createHoverStore } from "../chart/hoverStore";
 import { gpuSeries, toChartData, type FileMaxValues } from "../chart/gpuSeries";
-import { cpuSeries, memSeries } from "../chart/hostSeries";
+import { cpuSeries, memSeries, sysSeries } from "../chart/hostSeries";
 import { DeviceArea, type DeviceChartProps, type DeviceMarks } from "../devices/DeviceArea";
 import {
   deviceList,
@@ -41,7 +42,7 @@ import {
 } from "../state/app";
 import { useStore } from "../state/store";
 import { columnLegend, findMax, MaximaCard } from "./MaximaCard";
-import { cpuReadingAt, historyFields, liveAt, loadAt, memoryAt, sampleGPU } from "./readout";
+import { cpuReadingAt, historyFields, liveAt, loadAt, memoryAt, sampleGPU, systemAt } from "./readout";
 import { useMaxima } from "./useMaxima";
 import { useProcessesAt } from "./useProcessesAt";
 import { useSampleAt } from "./useSampleAt";
@@ -73,6 +74,7 @@ function queryRecording(path: string, from: number, to: number, width: number, f
 
 // Shown 為讀數最近一次所示的內容, 供固定時刻的取樣查得之前維持前一個畫面的讀數.
 interface Shown {
+  system: SystemReading | undefined;
   gpus: Map<number, LiveGPU | undefined>;
   cpus: Map<number, CPUReading | undefined>;
   memory: MemoryReading | undefined;
@@ -109,7 +111,7 @@ export interface HistoryBlockProps {
 // 滑鼠在曲線圖上所指的時刻; 滑鼠不在曲線圖上時, 有固定時刻則顯示固定時刻, 否則顯示顯示
 // 範圍右緣的時刻. 固定時刻的讀數為當筆取樣的實際數值, 不取曲線查詢的平均值. 其餘時刻的
 // 所有讀數 (含精簡狀態), 取曲線查詢於所指像素的平均值: 曲線查詢另附讀數用的序列, 涵蓋 GPU 的
-// 各項, 各實體 CPU 的 UTIL, 邏輯 CPU 小格, 記憶體, swap 與平均負載, 使同一張小卡上的數值
+// 各項, 各實體 CPU 的 UTIL, 邏輯 CPU 小格, 記憶體, swap, 平均負載與系統小卡的讀數, 使同一張小卡上的數值
 // 出自同一個像素.
 export const HistoryBlock = memo(function HistoryBlock({
   info,
@@ -193,7 +195,9 @@ export const HistoryBlock = memo(function HistoryBlock({
     const m = new Map<DeviceKey, ChartSeries[]>();
     if (curveResult) {
       for (const d of list) {
-        if (d.kind === "cpu") {
+        if (d.kind === "sys") {
+          m.set(d.key, sysSeries(curveResult, t));
+        } else if (d.kind === "cpu") {
           m.set(d.key, cpuSeries(curveResult, d.id, logical.picks.get(d.id) ?? [], t, (id) => removeLogicalCurve(info.host, id)));
         } else if (d.kind === "mem") {
           m.set(d.key, memSeries(curveResult, t));
@@ -224,10 +228,15 @@ export const HistoryBlock = memo(function HistoryBlock({
   const fromSample = hover === null && pinned !== null;
   const sample = useSampleAt(info.path, pinned);
   const sampleReady = sample !== undefined && sample.path === info.path && sample.t === pinned;
-  const last = useRef<Shown>({ gpus: new Map(), cpus: new Map(), memory: undefined, load: undefined });
+  const last = useRef<Shown>({ system: undefined, gpus: new Map(), cpus: new Map(), memory: undefined, load: undefined });
   const exact = fromSample ? (sampleReady ? (sample?.sample ?? null) : undefined) : null;
 
   const readings: Readings = {
+    system: (() => {
+      const v = fromSample ? (exact === undefined ? last.current.system : (exact?.system ?? undefined)) : systemAt(result, readAt);
+      last.current.system = v;
+      return v;
+    })(),
     cpu: (id) => {
       let v: CPUReading | undefined;
       if (fromSample) {

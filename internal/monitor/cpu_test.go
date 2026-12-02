@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"reflect"
 	"testing"
 
@@ -84,7 +85,8 @@ func TestLiveCPU(t *testing.T) {
 	lv, _ = e.m.Live(id)
 	b, _ := json.Marshal(lv.HostReading)
 	want := `{"cpus":[{"id":0,"util":36,"logical":[30,41]},{"id":1,"util":null,"logical":[null,null]}],` +
-		`"memory":{"total":1000,"used":333,"shared":null,"compressed":null,"buffers":null,"cache":null,"swap_total":0,"swap_used":0,"percent":33,"swap_percent":null},"load_avg":[0.91,1.5,0]}`
+		`"memory":{"total":1000,"used":333,"shared":null,"compressed":null,"buffers":null,"cache":null,"swap_total":0,"swap_used":0,"percent":33,"swap_percent":null},"load_avg":[0.91,1.5,0],` +
+		`"system":{"pressure_cpu":null,"pressure_io":null,"pressure_memory":null,"tasks":null,"uptime":null}}`
 	if string(b) != want {
 		t.Fatalf("readings %s\nwant     %s", b, want)
 	}
@@ -146,14 +148,14 @@ func TestLiveProtocol1(t *testing.T) {
 	l.sendLine(`{"type":"sample","ts":1000,"gpus":[{"id":0,"util":5,"procs":[{"pid":4,"user":"u","cmd":"c","util":2}]}]}`)
 	e.waitLiveTime(id, t0)
 	lv, _ := e.m.Live(id)
-	if b, _ := json.Marshal(lv.HostReading); string(b) != `{"cpus":[],"memory":null,"load_avg":null}` {
+	if b, _ := json.Marshal(lv.HostReading); string(b) != `{"cpus":[],"memory":null,"load_avg":null,"system":null}` {
 		t.Fatalf("readings %s", b)
 	}
 	if p := lv.Processes; len(p) != 1 || p[0].PID != 4 || p[0].StartTime != nil || p[0].CPUUtil != nil || *p[0].GPUUtil != 2 || p[0].Cmd != "c" {
 		t.Fatalf("processes %+v", p)
 	}
 	res, err := e.m.Query(context.Background(), id, history.Query{From: t0, To: t0 + 1, Width: 10})
-	if err != nil || len(res.CPUs) != 0 || res.Memory != nil {
+	if err != nil || len(res.CPUs) != 0 || res.Memory != nil || res.System != nil {
 		t.Fatalf("query %+v %v", res, err)
 	}
 }
@@ -228,5 +230,101 @@ func TestRecordingNewFileOnCPUChange(t *testing.T) {
 				t.Fatalf("first %q second %q", first, second)
 			}
 		})
+	}
+}
+
+// TestLiveSystem 確認系統小卡的讀數. 壓力以同一次連線相鄰兩筆 sample 訊息算出, 開機時間於記錄檔
+// 只存錨點, 歷史畫面讀取時展開為每筆取樣的開機時間, 數值與監看畫面相同.
+func TestLiveSystem(t *testing.T) {
+	e := newEnv(t, testTiming())
+	id := e.addHost("alice", "cpu01")
+	ls := newLinks()
+	e.dialer.set(okDialer(ls, "alice", cpuDevices([][]int{{0}}, 0)))
+	t0 := e.clock.now().UnixMicro()
+	e.m.Connect(id)
+	l := ls.next(t)
+	e.waitState(id, StateConnected)
+	sys := func(ts float64, cpu, io uint64, tasks uint64, uptime float64) protocol.Sample {
+		s := cpuSample(ts, nil, nil, protocol.GPUSample{ID: 0})
+		s.Pressure = &protocol.Pressure{CPU: &cpu, IO: &io}
+		s.Tasks = &tasks
+		u := protocol.Uptime(uptime)
+		s.Uptime = &u
+		return s
+	}
+	system := func() string {
+		t.Helper()
+		lv, _ := e.m.Live(id)
+		b, _ := json.Marshal(lv.System)
+		return string(b)
+	}
+	l.send(sys(1000, 0, 0, 4000, 100))
+	e.waitLiveTime(id, t0)
+	if got := system(); got != `{"pressure_cpu":null,"pressure_io":null,"pressure_memory":null,"tasks":4000,"uptime":100}` {
+		t.Fatalf("first sample %s", got)
+	}
+	l.send(sys(1000.5, 250_000, 600_000, 4001, 100.5))
+	e.waitLiveTime(id, t0+500_000)
+	if got := system(); got != `{"pressure_cpu":50,"pressure_io":100,"pressure_memory":null,"tasks":4001,"uptime":100.5}` {
+		t.Fatalf("second sample %s", got)
+	}
+
+	// 自動重新連線後, 第一筆沒有壓力.
+	e.clock.set(t0 + 1_000_000)
+	l.die(nil)
+	l2 := ls.next(t)
+	e.waitState(id, StateConnected)
+	t1 := t0 + 20_000_000
+	e.clock.set(t1)
+	l2.send(sys(5, 900_000, 0, 10, 200))
+	e.waitLiveTime(id, t1)
+	if got := system(); got != `{"pressure_cpu":null,"pressure_io":null,"pressure_memory":null,"tasks":10,"uptime":200}` {
+		t.Fatalf("first sample after reconnecting %s", got)
+	}
+	l2.send(sys(6, 1_000_000, 0, 11, 201))
+	e.waitLiveTime(id, t1+1_000_000)
+	want := `{"pressure_cpu":10,"pressure_io":0,"pressure_memory":null,"tasks":11,"uptime":201}`
+	if got := system(); got != want {
+		t.Fatalf("second sample after reconnecting %s", got)
+	}
+
+	// 監看畫面的曲線與讀數序列合併尚未存檔的取樣.
+	res, err := e.m.Query(context.Background(), id, history.Query{From: t1, To: t1 + 1_000_000, Width: 100, Readings: true})
+	if err != nil || res.System == nil || len(res.System.PressureCPU.Avg) != 2 || !math.IsNaN(res.System.PressureCPU.Avg[0]) ||
+		res.System.PressureCPU.Avg[1] != 10 || res.Readings.Uptime[0] != 200 || res.Readings.Uptime[1] != 201 {
+		t.Fatalf("query %+v %v", res, err)
+	}
+
+	path := e.status(id).Recording
+	e.m.Disconnect(id)
+	_, recs := readAll(t, path)
+	if got := kinds(recs); !reflect.DeepEqual(got, []recording.Kind{kS, kS, kD, kS, kS}) {
+		t.Fatalf("records %v", got)
+	}
+	// 讀取時已由區塊內的錨點展開, 每筆取樣皆有開機時間.
+	var anchors []any
+	for _, r := range recs {
+		if r.Kind != kS {
+			continue
+		}
+		if v, ok := r.Host.Value(recording.HostUptimeMs); ok {
+			anchors = append(anchors, v)
+		} else {
+			anchors = append(anchors, nil)
+		}
+	}
+	if !reflect.DeepEqual(anchors, []any{uint64(100000), uint64(100500), uint64(200000), uint64(201000)}) {
+		t.Fatalf("uptime %v", anchors)
+	}
+	s, err := history.SampleAt(path, t1+1_000_000)
+	if err != nil || s == nil {
+		t.Fatal(err)
+	}
+	if b, _ := json.Marshal(s.System); string(b) != want {
+		t.Fatalf("history system %s", b)
+	}
+	s, _ = history.SampleAt(path, t0+500_000)
+	if b, _ := json.Marshal(s.System); string(b) != `{"pressure_cpu":50,"pressure_io":100,"pressure_memory":null,"tasks":4001,"uptime":100.5}` {
+		t.Fatalf("history system before reconnecting %s", b)
 	}
 }

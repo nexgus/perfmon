@@ -1,6 +1,6 @@
-// 裝置小卡的讀數: 實體 CPU, 記憶體與 GPU 各一種. 監看畫面與歷史畫面共用.
+// 裝置小卡的讀數: 系統, 實體 CPU, 記憶體與 GPU 各一種. 監看畫面與歷史畫面共用.
 import { memo, useState, type MouseEvent } from "react";
-import type { CPU, CPUReading, Curve, Device, LiveGPU, MemoryReading, SizeUnits } from "../api/types";
+import type { CPU, CPUReading, Curve, Device, LiveGPU, MemoryReading, SizeUnits, SystemReading } from "../api/types";
 import { curveColor } from "../chart/gpuSeries";
 import { FloatTip } from "../components/FloatTip";
 import { memGiga, memGigaKey } from "../format";
@@ -182,6 +182,52 @@ export function loadText(load: (number | null)[] | null | undefined, t: Translat
   return load.map((x) => (x === null ? t("value.na") : x.toFixed(1))).join(" / ");
 }
 
+// uptimeText 回傳開機時間的 "時:分:秒", 分與秒固定兩位, 小時不設上限, 秒數取整 (無條件捨去);
+// 取不到時為 null.
+export function uptimeText(sec: number | null | undefined): string | null {
+  if (sec === null || sec === undefined) {
+    return null;
+  }
+  const n = Math.floor(sec);
+  const two = (x: number) => String(x).padStart(2, "0");
+  return `${Math.floor(n / 3600)}:${two(Math.floor(n / 60) % 60)}:${two(n % 60)}`;
+}
+
+// SysReadouts 為系統小卡的讀數: CPU PRESSURE, I/O PRESSURE, MEM PRESSURE 三條橫條, LOAD AVG
+// 一行, 以及 UPTIME 與 TASKS 並列的一行. system 為 undefined 時 (尚無取樣) 全部顯示 N/A.
+// load 與 drawn 的意義同 MemReadouts 與 GpuReadouts.
+export const SysReadouts = memo(function SysReadouts({
+  system,
+  load,
+  drawn,
+}: {
+  system: SystemReading | undefined;
+  load: (number | null)[] | undefined;
+  drawn: ReadonlySet<string>;
+}) {
+  const t = useT();
+  const sw = (key: string, color: string) => (drawn.has(key) ? color : null);
+  const tasks = v(system?.tasks);
+  return (
+    <>
+      <Meter label={t("readout.pressureCpu")} swatch={sw("pressure_cpu", "--curve-util")} pct={v(system?.pressure_cpu)} color="--curve-util" />
+      <Meter label={t("readout.pressureIo")} swatch={sw("pressure_io", "--curve-fan")} pct={v(system?.pressure_io)} color="--curve-fan" />
+      <Meter label={t("readout.pressureMemory")} swatch={sw("pressure_memory", "--curve-mem")} pct={v(system?.pressure_memory)} color="--curve-mem" />
+      <TextLine label={t("readout.loadAvg")} text={loadText(load, t)} />
+      <div className="readout-small">
+        <span className="readout-cell">
+          <Label text={t("readout.uptime")} />
+          <Value text={uptimeText(system?.uptime)} />
+        </span>
+        <span className="readout-cell">
+          <Label text={t("readout.tasks")} />
+          <Value text={tasks === null ? null : String(tasks)} />
+        </span>
+      </div>
+    </>
+  );
+});
+
 // ramPercent 回傳記憶體讀數的 RAM 佔比; 後端未附佔比時由用量與總量算出.
 export function ramPercent(m: MemoryReading | undefined): number | null {
   if (!m) {
@@ -244,19 +290,11 @@ function RamParts({ parts, units }: { parts: number[]; units: SizeUnits }) {
   );
 }
 
-// MemReadouts 為主記憶體小卡的讀數: RAM, RAM 分項, SWAP 與 LOAD AVG. RAM 橫條有分項的資料時
+// MemReadouts 為主記憶體小卡的讀數: RAM, RAM 分項與 SWAP. RAM 橫條有分項的資料時
 // 依 used, shared, compressed, buffers, cache 五段上色, 其下一行為 RAM 分項; 沒有分項的資料時
 // 以 used 段的顏色單色顯示, 不顯示 RAM 分項. swap 總量為 0 時 SWAP 一行以 "No swap" 取代數值,
 // 不畫橫條. drawn 的意義同 GpuReadouts.
-export const MemReadouts = memo(function MemReadouts({
-  memory,
-  load,
-  drawn,
-}: {
-  memory: MemoryReading | undefined;
-  load: (number | null)[] | undefined;
-  drawn: ReadonlySet<string>;
-}) {
+export const MemReadouts = memo(function MemReadouts({ memory, drawn }: { memory: MemoryReading | undefined; drawn: ReadonlySet<string> }) {
   const t = useT();
   const units = useSizeUnits();
   const m = memory;
@@ -285,7 +323,6 @@ export const MemReadouts = memo(function MemReadouts({
           color="--curve-mem"
         />
       )}
-      <TextLine label={t("readout.loadAvg")} text={loadText(load, t)} />
     </>
   );
 });

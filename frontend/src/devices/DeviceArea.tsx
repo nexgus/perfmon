@@ -33,7 +33,7 @@ import {
   type LogicalPick,
   type Readings,
 } from "./model";
-import { Bar, CpuReadouts, GpuReadouts, MemReadouts, ramPercent } from "./Readouts";
+import { Bar, CpuReadouts, GpuReadouts, MemReadouts, ramPercent, SysReadouts } from "./Readouts";
 
 // DeviceChartProps 為同一畫面所有曲線圖共用的參數, 意義見 Chart 的同名參數.
 export interface DeviceChartProps {
@@ -82,6 +82,7 @@ const DRAG_THRESHOLD = 4;
 // 表達的資訊才列於圖例: 沒有讀數的曲線 (GPU 時脈, 記憶體時脈與邏輯 CPU) 列出名稱與數值,
 // TEMP, FAN, POWER 的曲線以滿刻度換算, 列出名稱與滿刻度說明, 數值已列於讀數而不重複.
 const inReadouts: Record<DeviceInfo["kind"], ReadonlySet<string>> = {
+  sys: new Set(["pressure_cpu", "pressure_io", "pressure_memory"]),
   cpu: new Set(["util"]),
   mem: new Set(["ram"]),
   gpu: new Set(["util", "sm_util", "sm_occupancy", "tensor_util", "mem"]),
@@ -122,7 +123,7 @@ function legendValues(d: DeviceInfo, r: Readings, t: Translator): Record<string,
     });
     return out;
   }
-  if (d.kind === "mem") {
+  if (d.kind === "sys" || d.kind === "mem") {
     return {};
   }
   const g = r.gpu(d.id);
@@ -232,7 +233,7 @@ function CompactCard({ deviceKey, label, items, placeholder, onGrab }: CompactCa
   );
 }
 
-// DeviceList 為裝置清單: 依 CPU, MEMORY, GPU 三組列出主機的全部裝置, 勾選代表顯示, 勾選
+// DeviceList 為裝置清單: 依 SYSTEM, CPU, MEMORY, GPU 四組列出主機的全部裝置, 勾選代表顯示, 勾選
 // 或取消勾選立即生效. 最大高度為按鍵下方至視窗底端並保留間距, 超出時只有中間的裝置列捲動.
 function DeviceList({ hostID, list, onClose, anchor }: { hostID: string; list: DeviceInfo[]; onClose: () => void; anchor: HTMLElement | null }) {
   const t = useT();
@@ -279,6 +280,7 @@ function DeviceList({ hostID, list, onClose, anchor }: { hostID: string; list: D
 
   const anyHidden = list.some((d) => isHidden(hidden, d));
   const groups: { name: string; items: DeviceInfo[] }[] = [
+    { name: t("devices.groupSystem"), items: list.filter((d) => d.kind === "sys") },
     { name: t("devices.groupCpu"), items: list.filter((d) => d.kind === "cpu") },
     { name: t("devices.groupMemory"), items: list.filter((d) => d.kind === "mem") },
     { name: t("devices.groupGpu"), items: list.filter((d) => d.kind === "gpu") },
@@ -292,7 +294,7 @@ function DeviceList({ hostID, list, onClose, anchor }: { hostID: string; list: D
           type="button"
           className="btn btn-sm"
           disabled={!anyHidden}
-          onClick={() => void setHiddenDevices(hostID, { cpus: [], memory: false, gpus: [] })}
+          onClick={() => void setHiddenDevices(hostID, { system: false, cpus: [], memory: false, gpus: [] })}
         >
           {t("devices.showAll")}
         </button>
@@ -368,14 +370,19 @@ function compactCard(
   onGrab: (key: DeviceKey, e: React.PointerEvent<HTMLElement>) => void,
 ): ReactNode {
   let items: CompactCardProps["items"];
-  if (d.kind === "cpu") {
+  if (d.kind === "sys") {
+    const p = r.system?.pressure_cpu ?? null;
+    const l1 = r.load?.[0] ?? null;
+    items = [
+      { label: t("readout.pressureCpu"), text: p === null ? null : t("unit.percent", { value: p }), pct: p, color: "--curve-util" },
+      { label: t("readout.load"), text: l1 === null ? null : l1.toFixed(1) },
+    ];
+  } else if (d.kind === "cpu") {
     const u = r.cpu(d.id)?.util ?? null;
     items = [{ label: t("readout.util"), text: u === null ? null : t("unit.percent", { value: u }), pct: u, color: "--curve-util" }];
   } else if (d.kind === "mem") {
-    const l1 = r.load?.[0] ?? null;
     const ram = ramPercent(r.memory);
     items = [
-      { label: t("readout.load"), text: l1 === null ? null : l1.toFixed(1) },
       { label: t("readout.ram"), text: ram === null ? null : t("unit.percent", { value: ram }), pct: ram, color: "--curve-mem" },
     ];
   } else {
@@ -790,7 +797,9 @@ export function DeviceArea(p: DeviceAreaProps) {
     const series = p.series.get(d.key) ?? noSeries;
     const drawn = drawnOf(series);
     let readouts: ReactNode;
-    if (d.kind === "cpu" && d.cpu) {
+    if (d.kind === "sys") {
+      readouts = <SysReadouts system={r.system} load={r.load} drawn={drawn} />;
+    } else if (d.kind === "cpu" && d.cpu) {
       const cpu = d.cpu;
       readouts = (
         <CpuReadouts
@@ -803,7 +812,7 @@ export function DeviceArea(p: DeviceAreaProps) {
         />
       );
     } else if (d.kind === "mem") {
-      readouts = <MemReadouts memory={r.memory} load={r.load} drawn={drawn} />;
+      readouts = <MemReadouts memory={r.memory} drawn={drawn} />;
     } else if (d.gpu) {
       readouts = <GpuReadouts device={d.gpu} gpu={r.gpu(d.id)} drawn={drawn} />;
     }

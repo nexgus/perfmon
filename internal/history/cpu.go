@@ -46,6 +46,16 @@ func ProcCPUUtil(prevMS, curMS uint64, dtUS int64) (v int, ok bool) {
 	return int(math.Round(float64(curMS-prevMS) * 100000 / float64(dtUS))), true
 }
 
+// PressurePercent 以某資源前後兩筆的累計停滯時間 (微秒) 回傳其壓力百分比, 為累計值的差值除以
+// 兩筆取樣相隔的微秒數 dtUS, 乘以 100 後四捨五入為整數, 超過 100 時取 100 (docs/perfmon-design.md
+// 6.2 的 "系統小卡"). 累計值變小, 或相隔不為正時沒有數值, ok 為假.
+func PressurePercent(prevUS, curUS uint64, dtUS float64) (v int, ok bool) {
+	if curUS < prevUS || !(dtUS > 0) {
+		return 0, false
+	}
+	return int(min(math.Round(float64(curUS-prevUS)*100/dtUS), 100)), true
+}
+
 // RAMPercent 回傳記憶體或 swap 的佔比, 為已使用量除以總量, 乘以 100 後四捨五入為整數; 總量
 // 為 0 時 ok 為假. 記憶體小卡的曲線與讀數共用此算法.
 func RAMPercent(used, total uint64) (v int, ok bool) {
@@ -82,6 +92,17 @@ type MemoryReading struct {
 	SwapPercent *int    `json:"swap_percent"`
 }
 
+// SystemReading 為系統小卡某一筆取樣的讀數, 取不到的數值為 null. PressureCPU, PressureIO 與
+// PressureMemory 為 CPU, I/O 與記憶體的壓力, 整數百分比; Tasks 為程序與執行緒總數; Uptime 為
+// 開機至今的時間, 單位為秒, 精確至毫秒. 平均負載不在此列, 見 HostReading.LoadAvg.
+type SystemReading struct {
+	PressureCPU    *int     `json:"pressure_cpu"`
+	PressureIO     *int     `json:"pressure_io"`
+	PressureMemory *int     `json:"pressure_memory"`
+	Tasks          *uint64  `json:"tasks"`
+	Uptime         *float64 `json:"uptime"`
+}
+
 // HostReading 為主機整體某一筆取樣的讀數.
 type HostReading struct {
 	// CPUs 依實體 CPU 的編號遞增; 沒有 CPU 的資料 (協定版本 1 與加入 CPU 監看之前的記錄檔)
@@ -91,9 +112,14 @@ type HostReading struct {
 	Memory *MemoryReading `json:"memory"`
 	// LoadAvg 為 1, 5, 15 分鐘的平均負載, 三個元素, 取不到者為 null; 三者皆取不到時為 null.
 	LoadAvg []*float64 `json:"load_avg"`
+	// System 為系統小卡的其餘讀數; 資料來源的協定版本為 1 (沒有主機整體的數值) 時為 null.
+	// 加入系統小卡之前的記錄檔與遠端程式照常提供, 各成員為 null.
+	System *SystemReading `json:"system"`
 }
 
-// NewHostReading 依記錄檔的組成把一筆取樣的主機數值轉為讀數.
+// NewHostReading 依記錄檔的組成把一筆取樣的主機數值轉為讀數. h 的 HostUptimeMs 須為該筆取樣
+// 的開機時間; 讀自記錄檔的取樣已於讀取區塊時展開, 尚未存檔的記錄須先以 recording.ExpandUptime
+// 展開.
 func NewHostReading(topo recording.Topology, h *recording.HostValues) HostReading {
 	r := HostReading{CPUs: make([]CPUReading, len(topo.CPUs))}
 	for i, c := range topo.CPUs {
@@ -141,6 +167,29 @@ func NewHostReading(topo recording.Topology, h *recording.HostValues) HostReadin
 	}
 	if found {
 		r.LoadAvg = load
+	}
+	if topo.HostMetrics {
+		sys := &SystemReading{}
+		for _, f := range []struct {
+			m   recording.HostMetric
+			dst **int
+		}{
+			{recording.HostPressureCPU, &sys.PressureCPU}, {recording.HostPressureIO, &sys.PressureIO},
+			{recording.HostPressureMemory, &sys.PressureMemory},
+		} {
+			if v, ok := h.Value(f.m); ok {
+				x := int(min(v, math.MaxInt32))
+				*f.dst = &x
+			}
+		}
+		if v, ok := h.Value(recording.HostTasks); ok {
+			sys.Tasks = &v
+		}
+		if v, ok := h.Value(recording.HostUptimeMs); ok {
+			x := float64(v) / 1000
+			sys.Uptime = &x
+		}
+		r.System = sys
 	}
 	return r
 }

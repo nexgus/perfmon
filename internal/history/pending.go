@@ -2,6 +2,7 @@ package history
 
 import (
 	"path/filepath"
+	"slices"
 
 	"perfmon/internal/recording"
 )
@@ -56,7 +57,11 @@ type pendingSource struct {
 	recs []recording.Record
 }
 
+// newPendingSource 以 recs 的副本展開開機時間的錨點. recs 為存檔後將成為一個區塊的記錄, 展開的
+// 方式因此與讀取該區塊相同.
 func newPendingSource(f *recording.File, recs []recording.Record) *pendingSource {
+	recs = slices.Clone(recs)
+	recording.ExpandUptime(recs)
 	return &pendingSource{f: f, recs: recs}
 }
 

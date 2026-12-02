@@ -17,7 +17,7 @@ const shorthandHelp = `Commands (JSON lines starting with '{', or shorthand star
   /sample_now               {"cmd":"sample_now"}              take a sample immediately
   /ping                     {"cmd":"ping"}                    reply with pong
   /help                     print this help to stderr (shorthand only)
-Fields: util sm_util sm_occupancy tensor_util mem_used temp power_w clock_gpu clock_mem fan enc dec gpu_procs logical_cpus memory load_avg cpu_procs
+Fields: util sm_util sm_occupancy tensor_util mem_used temp power_w clock_gpu clock_mem fan enc dec gpu_procs logical_cpus memory load_avg tasks pressure uptime cpu_procs
 `
 
 // errBlank 表示該行為空白行, 不視為指令也不回應錯誤.

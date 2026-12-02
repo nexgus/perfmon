@@ -148,6 +148,18 @@ export interface MemoryReading {
   swap_percent?: number | null;
 }
 
+// SystemReading 為系統小卡除平均負載以外的讀數, 取不到的數值為 null. pressure_cpu,
+// pressure_io 與 pressure_memory 為 CPU, I/O 與記憶體的壓力, 整數百分比, 每次連線的第一筆取樣,
+// 遠端主機沒有該資源的壓力檔案, 以及加入系統小卡之前的記錄檔與遠端程式為 null. tasks 為程序
+// 與執行緒總數 (個). uptime 為開機至今的時間, 單位為秒, 可帶小數 (精確至毫秒).
+export interface SystemReading {
+  pressure_cpu: number | null;
+  pressure_io: number | null;
+  pressure_memory: number | null;
+  tasks: number | null;
+  uptime: number | null;
+}
+
 // ProcessGPU 為一個程序在一張 GPU 上的用量.
 export interface ProcessGPU {
   gpu: number;
@@ -187,8 +199,9 @@ export interface LiveGPU {
   util_computed: boolean;
 }
 
-// Live 為一台主機的即時資料; time 為 Unix 微秒. has_sample 為假時 cpus, memory, load_avg
-// 與 processes 皆為 null. load_avg 為 1, 5, 15 分鐘的平均負載, 三者皆取不到時為 null.
+// Live 為一台主機的即時資料; time 為 Unix 微秒. has_sample 為假時 cpus, memory, load_avg,
+// system 與 processes 皆為 null. load_avg 為 1, 5, 15 分鐘的平均負載, 三者皆取不到時為 null.
+// system 於資料來源的協定版本為 1 時為 null; 協定版本 2 時一律為物件, 取不到的成員為 null.
 export interface Live {
   host: string;
   devices: Devices | null;
@@ -201,6 +214,7 @@ export interface Live {
   cpus: CPUReading[] | null;
   memory: MemoryReading | null;
   load_avg: (number | null)[] | null;
+  system: SystemReading | null;
   processes: Process[] | null;
 }
 
@@ -330,7 +344,8 @@ export interface GPUFileMax {
   fields: Partial<Record<Field, number>>;
 }
 
-// CPUCurves 為一顆實體 CPU 的 UTIL 曲線; MemoryCurves 為記憶體的 RAM 佔比曲線.
+// CPUCurves 為一顆實體 CPU 的 UTIL 曲線; MemoryCurves 為記憶體的 RAM 佔比曲線; SystemCurves 為
+// 系統小卡的三條壓力曲線, 單位為百分比, 沒有壓力資料的取樣為留空的點.
 export interface CPUCurves {
   id: number;
   util: SeriesData | null;
@@ -340,11 +355,19 @@ export interface MemoryCurves {
   ram: SeriesData | null;
 }
 
+export interface SystemCurves {
+  pressure_cpu: SeriesData | null;
+  pressure_io: SeriesData | null;
+  pressure_memory: SeriesData | null;
+}
+
 // ReadingSeries 為文字讀數用的序列, 只有平均值, 與 QueryResult.times 逐點對應, 留空的
 // 點為 null. logical_cpus 以邏輯 CPU 的全域編號為鍵. 其餘只於有記憶體的資料時提供: 用量與
 // 總量的單位為位元組, swap_percent 為 swap 佔比 (每筆取樣先取整再平均), mem_shared,
 // mem_compressed, mem_buffers 與 mem_cache 為記憶體已使用量的分項, 算法同 mem_used, 舊記錄檔
-// 沒有分項時為留空的點, load1, load5 與 load15 為平均負載的原值. 意義見 internal/history 的
+// 沒有分項時為留空的點, load1, load5 與 load15 為平均負載的原值. pressure_cpu, pressure_io 與
+// pressure_memory 為三項壓力 (百分比) 的平均, tasks 為程序與執行緒總數的平均, uptime 為開機
+// 時間 (秒) 的平均, 舊記錄檔或該次連線沒有這些資料時為留空的點. 意義見 internal/history 的
 // ReadingSeries.
 export interface ReadingSeries {
   logical_cpus?: Record<string, SeriesValues | null | undefined> | null;
@@ -360,13 +383,19 @@ export interface ReadingSeries {
   load1?: SeriesValues | null;
   load5?: SeriesValues | null;
   load15?: SeriesValues | null;
+  pressure_cpu?: SeriesValues | null;
+  pressure_io?: SeriesValues | null;
+  pressure_memory?: SeriesValues | null;
+  tasks?: SeriesValues | null;
+  uptime?: SeriesValues | null;
 }
 
 // QueryResult 為曲線查詢的結果, 意義見 internal/history 的 Result.
 // last 為範圍內最後一筆取樣的時刻; counts 只於以 stats 查詢且降採樣時提供, 為各像素
 // 範圍內的取樣筆數. file_max 只於監看畫面的查詢提供, 為寫入中的記錄檔 (含尚未存檔的
-// 取樣) 至查詢當下的最大值. cpus 與 memory 一律回傳; logical_cpus 以邏輯 CPU 的全域編號
-// 為鍵, 只含查詢所列且存在者. readings 只於查詢要求讀數序列時提供, 即歷史畫面, 以及監看
+// 取樣) 至查詢當下的最大值, 只含 GPU. cpus, memory 與 system 一律回傳, memory 與 system 於
+// 資料來源的協定版本為 1 時為 null; logical_cpus 以邏輯 CPU 的全域編號為鍵, 只含查詢所列且
+// 存在者. readings 只於查詢要求讀數序列時提供, 即歷史畫面, 以及監看
 // 畫面滑鼠位於曲線圖上時.
 export interface QueryResult {
   from: number;
@@ -382,6 +411,7 @@ export interface QueryResult {
   cpus?: CPUCurves[] | null;
   logical_cpus?: Record<string, SeriesData | null | undefined> | null;
   memory?: MemoryCurves | null;
+  system?: SystemCurves | null;
   readings?: ReadingSeries | null;
   gaps: Gap[] | null;
   file_max?: GPUFileMax[] | null;
@@ -402,8 +432,10 @@ export interface GPUMaxima {
   fields: Partial<Record<Field, FieldMax>>;
 }
 
-// CPUMaxima 為一顆實體 CPU 的 UTIL 最大值; MemoryMaxima 為記憶體, swap 與 1 分鐘平均負載的
-// 最大值. 整個記錄檔沒有數值者為 null.
+// CPUMaxima 為一顆實體 CPU 的 UTIL 最大值; MemoryMaxima 為記憶體與 swap 的最大值;
+// SystemMaxima 為系統的三項壓力 (百分比), 1 分鐘平均負載與程序與執行緒總數 (個) 的最大值.
+// 整個記錄檔沒有數值者為 null. RecordingMaxima 的 memory 與 system 於協定版本 1 的記錄檔為
+// null; 加入系統小卡之前的協定版本 2 記錄檔, system 照常提供, 只有 load 可能有值.
 export interface CPUMaxima {
   id: number;
   util: FieldMax | null;
@@ -412,10 +444,18 @@ export interface CPUMaxima {
 export interface MemoryMaxima {
   mem: FieldMax | null;
   swap: FieldMax | null;
+}
+
+export interface SystemMaxima {
+  pressure_cpu: FieldMax | null;
+  pressure_io: FieldMax | null;
+  pressure_memory: FieldMax | null;
   load: FieldMax | null;
+  tasks: FieldMax | null;
 }
 
 export interface RecordingMaxima {
+  system: SystemMaxima | null;
   cpus: CPUMaxima[];
   memory: MemoryMaxima | null;
   gpus: GPUMaxima[];
@@ -436,13 +476,15 @@ export interface SampleGPU {
   tensor_util: number | null;
 }
 
-// RecordedSample 為記錄檔中的一筆取樣; time 為該筆的時刻 (Unix 微秒).
+// RecordedSample 為記錄檔中的一筆取樣; time 為該筆的時刻 (Unix 微秒). system 的意義與 Live
+// 相同, 其 uptime 由該次連線的開機時間錨點展開, 該次連線沒有錨點時為 null.
 export interface RecordedSample {
   time: number;
   gpus: SampleGPU[];
   cpus: CPUReading[];
   memory: MemoryReading | null;
   load_avg: (number | null)[] | null;
+  system: SystemReading | null;
 }
 
 // RecordingFile 為記錄檔清單中的一個檔案. start 與 end 為檔案內第一筆與最後一筆
@@ -519,8 +561,9 @@ export interface ProcFilter {
   command: string;
 }
 
-// HiddenDevices 為一台主機隱藏的裝置: 實體 CPU 編號, 記憶體是否隱藏與 GPU 編號.
+// HiddenDevices 為一台主機隱藏的裝置: 系統是否隱藏, 實體 CPU 編號, 記憶體是否隱藏與 GPU 編號.
 export interface HiddenDevices {
+  system: boolean;
   cpus: number[] | null;
   memory: boolean;
   gpus: number[] | null;
