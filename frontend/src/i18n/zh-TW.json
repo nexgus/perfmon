@@ -42,7 +42,7 @@
 
   "device.cpu": "CPU {id}",
   "device.mem": "MEM",
-  "device.memName": "記憶體",
+  "device.memName": "主記憶體",
   "device.hide": "隱藏 {label}",
   "device.chart": "{label} 的曲線圖",
   "devices.title": "裝置",
@@ -129,8 +129,6 @@
   "logical.pCore": "效能核心",
   "logical.eCore": "節能核心",
   "logical.limit": "至多可畫出 {max} 個邏輯 CPU。請先移除一個再加入。",
-  "logical.scaleMin": "0%",
-  "logical.scaleMax": "100%",
 
   "proc.filter": "過濾",
   "proc.removeFilter": "移除過濾條件",

@@ -621,6 +621,11 @@ button:disabled {
   flex: none;
 }
 
+/* 裝置區為預設高度時取得內容區多出的高度, 其後的程序卡片維持最小高度. */
+.device-area.grow + .procs {
+  flex-grow: 0;
+}
+
 .device-rows {
   position: relative;
   flex: 1 1 auto;
@@ -629,28 +634,42 @@ button:disabled {
   flex-direction: column;
 }
 
-/* 同一列的小卡等高, 列高不低於該列各小卡最小高度的最大者. 欄寬由程式設定. */
+/* 同一列的小卡等高, 列高不低於該列各小卡最小高度的最大者. 欄寬由程式設定. 每列分為上下兩段,
+   上段為各小卡的標題列, 讀數與圖例, 高度取同列最高者; 下段為曲線圖, 取得其餘的高度, 最小高度
+   為上段的高度 (--chart-min, 由程式設定), 曲線圖因此至少佔小卡一半. 小卡以 subgrid 沿用這兩段,
+   同一列各小卡的曲線圖因此上下對齊且等高. */
 .dev-row {
   display: grid;
+  grid-template-rows: auto minmax(var(--chart-min, 0px), 1fr);
+  row-gap: 8px;
 }
 
+/* 精簡小卡排成網格; 只有一列時撐滿該列, 多列時最後一列的小卡與其上各列等寬. */
 .device-grid {
   flex: 1 1 auto;
   min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--dev-card-min), 1fr));
+  align-content: start;
   gap: 10px;
 }
 
-/* 裝置小卡由上而下為標題列, 讀數與曲線圖; 曲線圖填滿小卡的剩餘高度. */
+/* 裝置小卡由上而下為上段 (標題列, 讀數與圖例) 與曲線圖, 兩段沿用所在列的兩段. */
 .dev-card {
+  grid-row: 1 / -1;
   min-width: 0;
   box-sizing: border-box;
+  display: grid;
+  grid-template-rows: subgrid;
+  padding: 8px 14px 10px;
+}
+
+/* 上段: 讀數較同列其他小卡少時, 多出的高度位於讀數與圖例之間, 圖例因此緊貼繪圖區上方. */
+.dev-top {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 14px 10px;
 }
 
 /* 移動中的小卡於原位置以半透明顯示. */
@@ -658,14 +677,17 @@ button:disabled {
   opacity: 0.45;
 }
 
-/* 可拖曳的間隙: 同一列相鄰小卡之間調整寬度, 相鄰列之間調整列高, 最下一列與程序卡片之間調整
-   裝置區的高度. 滑鼠停留或拖曳中時, 間隙中央顯示一條強調色的細條. */
+/* 可拖曳的間隙: 同一列相鄰小卡之間調整寬度, 最後一張小卡與右側空位之間調整該小卡與空位的
+   寬度, 相鄰列之間調整列高, 最下一列與程序卡片之間調整裝置區的高度. 滑鼠停留或拖曳中時,
+   間隙中央顯示一條強調色的細條. */
 .dev-gutter {
   position: relative;
   flex: none;
 }
 
-.dev-gutter-col {
+.dev-gutter-col,
+.dev-gutter-blank {
+  grid-row: 1 / -1;
   width: 10px;
   cursor: ew-resize;
 }
@@ -692,7 +714,8 @@ button:disabled {
   opacity: 0;
 }
 
-.dev-gutter-col::after {
+.dev-gutter-col::after,
+.dev-gutter-blank::after {
   top: 0;
   bottom: 0;
   left: 3px;
@@ -776,35 +799,30 @@ html.moving-card * {
   margin-right: -6px;
 }
 
-/* 讀數區分為標籤, 橫條與數值三欄, 每項讀數佔一行; 同一張小卡內各行的標籤與數值因此上下
-   對齊, 橫條取得其餘的寬度. 沒有橫條的一行由標籤與數值組成, 數值靠右; 邏輯 CPU 小格, RAM
-   分項與 TEMP, FAN, POWER 一行橫跨三欄. */
+/* 讀數區由上而下逐項排列. */
 .dev-readouts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) max-content;
-  align-items: center;
-  gap: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
   min-width: 0;
 }
 
 .dev-chart {
-  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
 }
 
-/* 曲線圖的圖例位於繪圖區上方, 與繪圖區左緣對齊, 過長時換行. */
-.dev-chart > .chart-legend {
+/* 曲線圖的圖例位於上段的底端, 緊貼繪圖區上方, 與繪圖區左緣對齊, 過長時換行. */
+.dev-top > .chart-legend {
   justify-content: flex-start;
+  margin-top: auto;
   margin-left: 0;
   padding-left: 28px;
 }
 
 /* 精簡小卡: 裝置標籤與主要數值, 整張小卡為切回顯示曲線圖的按鍵. */
 .dev-compact {
-  flex: 1 1 var(--dev-card-min);
   min-width: 0;
   box-sizing: border-box;
   display: flex;
@@ -1049,9 +1067,8 @@ html.moving-card * {
 }
 
 /* 邏輯 CPU 小格. 顏色深淺代表使用率, 沒有數值的小格只畫外框; 加入曲線的小格加上與曲線同色的
-   粗外框. 第一個標籤列的右端為色階圖例. */
+   粗外框. */
 .lcpu-area {
-  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1074,22 +1091,6 @@ html.moving-card * {
 .lcpu-range {
   font-family: var(--font-mono);
   letter-spacing: normal;
-}
-
-.lcpu-scale {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--text-3);
-}
-
-.lcpu-scale-bar {
-  width: 48px;
-  height: 6px;
-  border-radius: 2px;
-  background: linear-gradient(to right, var(--grid), var(--curve-util));
 }
 
 .lcpu-grid {
@@ -1148,46 +1149,61 @@ html.moving-card * {
   font-weight: 600;
 }
 
-/* 數值欄靠右, 各行的百分比因此上下對齊. 有用量與百分比兩個數值時, 百分比在右. */
-.readout-num {
-  justify-self: end;
-  white-space: nowrap;
-}
-
-.readout-group {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-}
-
-.readout-group .readout-big:not(:last-child) {
-  color: var(--text-2);
-  font-weight: 500;
-}
-
-/* 沒有橫條的一行, 數值橫跨橫條與數值兩欄並靠右. */
-.readout-text {
-  grid-column: 2 / 4;
-  justify-self: end;
-  white-space: nowrap;
-}
-
-.readout-value {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.readout-big.na,
-.readout-value.na {
+.readout-big.na {
   color: var(--text-3);
   font-weight: 400;
 }
 
+/* 讀數標籤前的曲線色塊, 表示該讀數的曲線畫在曲線圖上. */
+.readout-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 2px;
+}
+
+/* 記憶體類讀數的用量, 位於佔比左側, 以次要文字色顯示. */
+.readout-sub {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+/* 橫條讀數佔兩行: 上一行左側為標籤, 右側為數值, 下一行為佔滿寬度的橫條. */
+.meter {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.meter-head,
+.readout-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.meter-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+/* 支援 GPM 的 GPU 的四項使用率排成兩行兩欄. */
+.meter-pairs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 5px 18px;
+}
+
 .bar {
   display: flex;
-  height: 5px;
+  height: 4px;
   border-radius: 3px;
   background: var(--grid);
   overflow: hidden;
@@ -1204,7 +1220,6 @@ html.moving-card * {
 
 /* TEMP, FAN, POWER 並列的一行, 各項依內容決定寬度, 平均分散於整行, 不換行. */
 .readout-small {
-  grid-column: 1 / -1;
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -1219,7 +1234,6 @@ html.moving-card * {
 
 /* RAM 分項: 位於 RAM 橫條的下一行, 依橫條的順序列出各段的色塊, 名稱與用量, 寬度不足時換行. */
 .ram-parts {
-  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   gap: 2px 12px;
@@ -1520,7 +1534,8 @@ html.moving-card * {
   transform: none;
 }
 
-/* 程序卡片. 展開時取得內容區中 GPU 卡片下方剩餘的高度, 卡片底緣貼齊內容區底部. */
+/* 程序卡片. 展開時取得內容區中裝置區下方剩餘的高度, 卡片底緣貼齊內容區底部; 裝置區為預設高度時
+   維持最小高度 (見 .device-area.grow). */
 .procs {
   padding: 8px 14px 12px;
   flex: 1 0 auto;

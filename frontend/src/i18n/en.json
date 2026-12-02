@@ -44,7 +44,7 @@
 
   "device.cpu": "CPU {id}",
   "device.mem": "MEM",
-  "device.memName": "Memory",
+  "device.memName": "Main Memory",
   "device.hide": "Hide {label}",
   "device.chart": "{label} history",
   "devices.title": "Devices",
@@ -132,8 +132,6 @@
   "logical.pCore": "P-core",
   "logical.eCore": "E-core",
   "logical.limit": "Up to {max} logical CPUs can be drawn. Remove one to add another.",
-  "logical.scaleMin": "0%",
-  "logical.scaleMax": "100%",
 
   "value.na": "N/A",
   "value.pair": "{used} / {total}",

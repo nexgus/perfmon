@@ -79,46 +79,63 @@ export interface DeviceAreaProps {
 const noSeries: ChartSeries[] = [];
 const noPicks: LogicalPick[] = [];
 
-// PLOT_MIN 為曲線圖繪圖區的最小高度, 與 .chart 的 grid-template-rows 相同. 小卡中只有繪圖區
-// 的高度可伸縮, 小卡的最小高度因此為目前高度減去繪圖區多出最小高度的部分.
+// PLOT_MIN 為曲線圖繪圖區本身的最小高度, 與 .chart 的 grid-template-rows 相同. 每列曲線圖
+// (含時間軸) 的最小高度另不低於該列上段的高度 (見 syncChartMin), 小卡中只有曲線圖的高度可伸縮.
 const PLOT_MIN = 92;
 // 按下標題列後移動超過此距離 (像素) 才開始移動小卡, 未超過就放開不改變排列.
 const DRAG_THRESHOLD = 4;
 // 拖曳中游標位於某列頂端或底端此距離 (像素, 至多為列高的 20%) 之內時, 小卡自成一列.
 const NEW_ROW_ZONE = 24;
 
-// legendValues 回傳一張小卡圖例各曲線的數值文字, 以曲線的 key 為鍵, 取自該小卡讀數所示的時刻,
-// 讀數與圖例因此永遠是同一時刻的數值. 取不到時為 null.
+// 曲線的數值列於讀數時, 讀數兼作圖例: 讀數的標籤前顯示曲線顏色的色塊, 圖例不列該曲線. 讀數無法
+// 表達的資訊才列於圖例: 沒有讀數的曲線 (GPU 時脈, 記憶體時脈與邏輯 CPU) 列出名稱與數值,
+// TEMP, FAN, POWER 的曲線以滿刻度換算, 列出名稱與滿刻度說明, 數值已列於讀數而不重複.
+const inReadouts: Record<DeviceInfo["kind"], ReadonlySet<string>> = {
+  cpu: new Set(["util"]),
+  mem: new Set(["ram"]),
+  gpu: new Set(["util", "sm_util", "sm_occupancy", "tensor_util", "mem"]),
+};
+
+// 曲線未改變時沿用同一個集合與陣列, 讀數與曲線圖因此不因裝置區重繪而重繪.
+const drawnCache = new WeakMap<ChartSeries[], ReadonlySet<string>>();
+const legendCache = new WeakMap<ChartSeries[], ChartSeries[]>();
+
+function drawnOf(series: ChartSeries[]): ReadonlySet<string> {
+  let s = drawnCache.get(series);
+  if (!s) {
+    s = new Set(series.map((x) => x.key));
+    drawnCache.set(series, s);
+  }
+  return s;
+}
+
+function legendOf(kind: DeviceInfo["kind"], series: ChartSeries[]): ChartSeries[] {
+  let s = legendCache.get(series);
+  if (!s) {
+    s = series.filter((x) => !inReadouts[kind].has(x.key));
+    legendCache.set(series, s);
+  }
+  return s;
+}
+
+// legendValues 回傳一張小卡圖例中須列出數值的各曲線的數值文字, 以曲線的 key 為鍵, 取自該小卡
+// 讀數所示的時刻, 讀數與圖例因此永遠是同一時刻的數值. 取不到時為 null.
 function legendValues(d: DeviceInfo, r: Readings, t: Translator): Record<string, string | null> {
   const pct = (v: number | null | undefined) => (v === null || v === undefined ? null : t("unit.percent", { value: v }));
-  const with_ = (key: "unit.celsius" | "unit.watt" | "unit.mhz", v: number | null | undefined) =>
-    v === null || v === undefined ? null : t(key, { value: v });
+  const mhz = (v: number | null | undefined) => (v === null || v === undefined ? null : t("unit.mhz", { value: v }));
   if (d.kind === "cpu") {
     const c = r.cpu(d.id);
-    const out: Record<string, string | null> = { util: pct(c?.util) };
+    const out: Record<string, string | null> = {};
     d.cpu?.logical_cpus.forEach((id, k) => {
       out[`logical:${id}`] = pct(c?.logical[k]);
     });
     return out;
   }
   if (d.kind === "mem") {
-    return { ram: pct(ramPercent(r.memory)) };
+    return {};
   }
   const g = r.gpu(d.id);
-  const total = d.gpu?.mem_total;
-  const used = g?.mem_used;
-  return {
-    util: pct(g?.util),
-    sm_util: pct(g?.sm_util),
-    sm_occupancy: pct(g?.sm_occupancy),
-    tensor_util: pct(g?.tensor_util),
-    mem: used !== null && used !== undefined && total ? pct(Math.round((used / total) * 100)) : null,
-    temp: with_("unit.celsius", g?.temp),
-    fan: pct(g?.fan),
-    power: with_("unit.watt", g?.power_w),
-    clock_gpu: with_("unit.mhz", g?.clock_gpu),
-    clock_mem: with_("unit.mhz", g?.clock_mem),
-  };
+  return { clock_gpu: mhz(g?.clock_gpu), clock_mem: mhz(g?.clock_mem) };
 }
 
 interface DeviceCardProps {
@@ -129,6 +146,8 @@ interface DeviceCardProps {
   values: Record<string, string | null>;
   chart: DeviceChartProps;
   series: ChartSeries[];
+  // legend 為列於圖例的曲線, 為 series 的一部分.
+  legend: ChartSeries[];
   marks: DeviceMarks | null;
   dragging: boolean;
   onWidth: (w: number) => void;
@@ -136,9 +155,9 @@ interface DeviceCardProps {
   onGrab: (key: DeviceKey, e: React.PointerEvent<HTMLDivElement>) => void;
 }
 
-// DeviceCard 為一張裝置小卡, 由上而下為標題列, 讀數與曲線圖. 標題列左側依序為拖曳把手, 裝置
-// 標籤與型號名稱, 右端為隱藏鍵; 按住標題列隱藏鍵以外的位置並拖曳即移動小卡. 曲線圖的圖例位於
-// 繪圖區上方, 曲線圖填滿小卡的剩餘高度.
+// DeviceCard 為一張裝置小卡, 由上而下為上段 (標題列, 讀數與圖例) 與曲線圖, 兩段沿用所在列的
+// 兩段 (見 .dev-row). 標題列左側依序為拖曳把手, 裝置標籤與型號名稱, 右端為隱藏鍵; 按住標題列
+// 隱藏鍵以外的位置並拖曳即移動小卡. 圖例位於上段的底端, 沒有須列於圖例的項目時不顯示.
 const DeviceCard = memo(function DeviceCard(p: DeviceCardProps) {
   const t = useT();
   const c = p.chart;
@@ -149,21 +168,23 @@ const DeviceCard = memo(function DeviceCard(p: DeviceCardProps) {
   useEffect(() => () => onWidth(0), [onWidth]);
   return (
     <section className={p.dragging ? "card dev-card dragging" : "card dev-card"} data-key={p.device.key}>
-      <div className="dev-head" onPointerDown={(e) => p.onGrab(p.device.key, e)}>
-        <span className="dev-grip">
-          <GripIcon />
-        </span>
-        <span className="gpu-badge">{p.label}</span>
-        <span className="dev-name ellipsis" title={p.name}>
-          {p.name}
-        </span>
-        <button type="button" className="icon-btn dev-hide" title={hide} aria-label={hide} onClick={p.onHide}>
-          <EyeOffIcon />
-        </button>
+      <div className="dev-top">
+        <div className="dev-head" onPointerDown={(e) => p.onGrab(p.device.key, e)}>
+          <span className="dev-grip">
+            <GripIcon />
+          </span>
+          <span className="gpu-badge">{p.label}</span>
+          <span className="dev-name ellipsis" title={p.name}>
+            {p.name}
+          </span>
+          <button type="button" className="icon-btn dev-hide" title={hide} aria-label={hide} onClick={p.onHide}>
+            <EyeOffIcon />
+          </button>
+        </div>
+        <div className="dev-readouts">{p.readouts}</div>
+        {(p.legend.length > 0 || own?.legend) && <ChartLegend series={p.legend} values={p.values} naText={t("value.na")} extra={own?.legend} />}
       </div>
-      <div className="dev-readouts">{p.readouts}</div>
       <div className="dev-chart">
-        <ChartLegend series={p.series} values={p.values} naText={t("value.na")} extra={own?.legend} />
         <Chart
           from={c.from}
           to={c.to}
@@ -394,10 +415,10 @@ interface Drag {
   indicator: Indicator | null;
 }
 
-// Resize 為拖曳中的間隙: "col" 為同一列相鄰兩張小卡之間, "row" 為相鄰兩列之間, "bottom" 為
-// 最下一列與程序卡片之間.
+// Resize 為拖曳中的間隙: "col" 為同一列相鄰兩張小卡之間, "blank" 為某列最後一張小卡與其右側
+// 空位之間, "row" 為相鄰兩列之間, "bottom" 為最下一列與程序卡片之間.
 interface Resize {
-  kind: "col" | "row" | "bottom";
+  kind: "col" | "blank" | "row" | "bottom";
   id: string;
 }
 
@@ -405,24 +426,52 @@ interface Resize {
 function measure(container: HTMLElement): Measured {
   const widths = new Map<DeviceKey, number>();
   const heights = new Map<number, number>();
+  let width = container.clientWidth;
   for (const row of container.querySelectorAll<HTMLElement>(":scope > .dev-row")) {
-    heights.set(Number(row.dataset.row), row.getBoundingClientRect().height);
+    const rect = row.getBoundingClientRect();
+    heights.set(Number(row.dataset.row), rect.height);
+    width = rect.width;
     for (const card of row.querySelectorAll<HTMLElement>(":scope > .dev-card")) {
       widths.set(card.dataset.key as DeviceKey, card.getBoundingClientRect().width);
     }
   }
-  return { widths, heights };
+  return { widths, heights, width };
 }
 
-// rowMin 回傳一列的最小高度: 各小卡的最小高度 (目前高度減去繪圖區多出最小高度的部分) 的最大者.
-function rowMin(row: HTMLElement): number {
-  let m = 0;
-  for (const card of row.querySelectorAll<HTMLElement>(":scope > .dev-card")) {
-    const plot = card.querySelector<HTMLElement>(".chart-plot");
-    const extra = plot ? Math.max(0, plot.getBoundingClientRect().height - PLOT_MIN) : 0;
-    m = Math.max(m, card.getBoundingClientRect().height - extra);
+// topHeight 回傳一列上段 (標題列, 讀數與圖例) 的高度, 即該列各小卡上段的最大者.
+function topHeight(row: HTMLElement): number {
+  let h = 0;
+  for (const top of row.querySelectorAll<HTMLElement>(":scope > .dev-card > .dev-top")) {
+    h = Math.max(h, top.getBoundingClientRect().height);
   }
-  return m;
+  return h;
+}
+
+// syncChartMin 把各列曲線圖的最小高度設為該列上段的高度 (以 --chart-min 交給 .dev-row), 曲線圖
+// 因此至少佔小卡一半. 上段的高度隨讀數換行或圖例換行改變, 由呼叫端於其尺寸改變時重新設定.
+// 曲線圖所在的列軌道另含小卡的下內距, 設定值因此加上下內距, 使曲線圖本身與上段同高.
+function syncChartMin(container: HTMLElement): void {
+  for (const row of container.querySelectorAll<HTMLElement>(":scope > .dev-row")) {
+    const card = row.querySelector<HTMLElement>(":scope > .dev-card");
+    const pad = card ? parseFloat(getComputedStyle(card).paddingBottom) || 0 : 0;
+    const v = `${Math.ceil(topHeight(row) + pad)}px`;
+    if (row.style.getPropertyValue("--chart-min") !== v) {
+      row.style.setProperty("--chart-min", v);
+    }
+  }
+}
+
+// rowMin 回傳一列的最小高度: 目前高度減去曲線圖多出其最小高度的部分. 曲線圖的最小高度為該列
+// 上段的高度與繪圖區最小高度加上時間軸兩者的較大者.
+function rowMin(row: HTMLElement): number {
+  const chart = row.querySelector<HTMLElement>(":scope > .dev-card > .dev-chart");
+  const plot = chart?.querySelector<HTMLElement>(".chart-plot");
+  if (!chart || !plot) {
+    return row.getBoundingClientRect().height;
+  }
+  const chartH = chart.getBoundingClientRect().height;
+  const ownMin = chartH - plot.getBoundingClientRect().height + PLOT_MIN;
+  return row.getBoundingClientRect().height - chartH + Math.max(ownMin, topHeight(row));
 }
 
 // capture 以 pointer capture 把之後的滑鼠事件鎖定於 el; 該 pointer 已不存在時 (例如按下後
@@ -497,6 +546,22 @@ export function DeviceArea(p: DeviceAreaProps) {
   }, [p.compact]);
 
   const disp = displayRows(layout, list.map((d) => d.key), hiddenKeys, width, DEV_CARD_MIN);
+
+  // 各列曲線圖的最小高度隨上段的高度更新. 各列的組成改變時 (小卡的增減, 移動與隱藏) 重新觀察
+  // 所有上段.
+  const structure = disp.map((r) => r.shown.map((c) => c.key).join(",")).join("|");
+  useLayoutEffect(() => {
+    const el = rowsRef.current;
+    if (!el || p.compact) {
+      return;
+    }
+    const ro = new ResizeObserver(() => syncChartMin(el));
+    for (const top of el.querySelectorAll<HTMLElement>(":scope > .dev-row > .dev-card > .dev-top")) {
+      ro.observe(top);
+    }
+    syncChartMin(el);
+    return () => ro.disconnect();
+  }, [structure, p.compact]);
   const dispRef = useRef(disp);
   dispRef.current = disp;
   const layoutRef = useRef<HostLayout>(layout);
@@ -695,11 +760,54 @@ export function DeviceArea(p: DeviceAreaProps) {
         const sum = wa + wb;
         const na = sum < 2 * DEV_CARD_MIN ? wa : Math.min(Math.max(wa + dx, DEV_CARD_MIN), sum - DEV_CARD_MIN);
         const next = rows.map((rr, i) =>
-          i !== row ? rr : { h: rr.h, cards: rr.cards.map((c) => (c.key === a ? { key: a, w: na } : c.key === b ? { key: b, w: sum - na } : c)) },
+          i !== row ? rr : { ...rr, cards: rr.cards.map((c) => (c.key === a ? { key: a, w: na } : c.key === b ? { key: b, w: sum - na } : c)) },
         );
         setHostLayout(p.hostID, { rows: next, height });
       },
       () => setResize(null),
+    );
+  };
+
+  // 調整某列最後一張小卡與其右側空位的寬度: 小卡不小於最小寬度, 空位縮減為零時於放開後消失,
+  // 小卡因此撐滿該列. 拖曳期間保留空位與此間隙, 使放開的事件仍送達此間隙.
+  const onBlankGutter = (row: number, a: DeviceKey) => (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = rowsRef.current;
+    if (e.button !== 0 || !el) {
+      return;
+    }
+    e.preventDefault();
+    const m = measure(el);
+    const rows = snapshot(dispRef.current, m);
+    const wa = m.widths.get(a) ?? 0;
+    const blank = rows[row]?.blank ?? 0;
+    const height = layoutRef.current.height;
+    setResize({ kind: "blank", id: a });
+    const apply = (na: number, left: number) => {
+      const next = rows.map((rr, i) => {
+        if (i !== row) {
+          return rr;
+        }
+        const cards = rr.cards.map((c) => (c.key === a ? { key: a, w: na } : c));
+        return left > 0 ? { ...rr, cards, blank: left } : { h: rr.h, cards };
+      });
+      setHostLayout(p.hostID, { rows: next, height });
+    };
+    let last: [number, number] | null = null;
+    pointerDrag(
+      e,
+      (dx) => {
+        const sum = wa + blank;
+        const na = sum < DEV_CARD_MIN ? wa : Math.min(Math.max(wa + dx, DEV_CARD_MIN), sum);
+        last = [na, sum - na];
+        // 空位至少保留極小的比例, 拖曳期間此間隙因此不消失.
+        apply(na, Math.max(sum - na, 1e-3));
+      },
+      () => {
+        setResize(null);
+        if (last && last[1] < 1) {
+          apply(last[0], 0);
+        }
+      },
     );
   };
 
@@ -790,6 +898,8 @@ export function DeviceArea(p: DeviceAreaProps) {
   }
 
   const card = (d: DeviceInfo) => {
+    const series = p.series.get(d.key) ?? noSeries;
+    const drawn = drawnOf(series);
     let readouts: ReactNode;
     if (d.kind === "cpu" && d.cpu) {
       const cpu = d.cpu;
@@ -800,12 +910,13 @@ export function DeviceArea(p: DeviceAreaProps) {
           picks={p.logical.picks.get(d.id) ?? noPicks}
           max={p.logical.max}
           onToggle={(id) => toggleLogicalCurve(p.hostID, cpu, id, p.logical.max)}
+          drawn={drawn}
         />
       );
     } else if (d.kind === "mem") {
-      readouts = <MemReadouts memory={r.memory} load={r.load} />;
+      readouts = <MemReadouts memory={r.memory} load={r.load} drawn={drawn} />;
     } else if (d.gpu) {
-      readouts = <GpuReadouts device={d.gpu} gpu={r.gpu(d.id)} />;
+      readouts = <GpuReadouts device={d.gpu} gpu={r.gpu(d.id)} drawn={drawn} />;
     }
     return (
       <DeviceCard
@@ -816,7 +927,8 @@ export function DeviceArea(p: DeviceAreaProps) {
         readouts={readouts}
         values={legendValues(d, r, t)}
         chart={p.chart}
-        series={p.series.get(d.key) ?? noSeries}
+        series={series}
+        legend={legendOf(d.kind, series)}
         marks={p.marks}
         dragging={drag?.started === true && drag.key === d.key}
         onWidth={p.onWidth(d.key)}
@@ -826,24 +938,29 @@ export function DeviceArea(p: DeviceAreaProps) {
     );
   };
 
-  // 裝置區的高度: 程序卡片收合時延伸至內容區底部; 展開時預設為各列最小高度的總和, 使用者調整
-  // 後為所記住的高度. 兩者皆可收縮至各列最小高度的總和, 程序卡片因此不低於其最小高度.
+  // 裝置區的高度: 程序卡片收合時延伸至內容區底部. 展開時預設取得內容區扣除程序卡片最小高度後的
+  // 全部高度 (grow 使其後的程序卡片不再伸展, 見 .device-area.grow), 使用者調整後為所記住的高度.
+  // 兩者皆可收縮至各列最小高度的總和, 程序卡片因此不低於其最小高度. 所有裝置皆被隱藏時只有一行
+  // 說明文字, 裝置區為其內容的高度, 程序卡片取得其餘的高度.
+  const grow = !p.fill && layout.height === null && !allHidden;
   const areaStyle: CSSProperties = p.fill
     ? { flex: "1 0 auto" }
-    : { flex: `0 1 ${layout.height !== null ? `${layout.height}px` : "auto"}` };
+    : { flex: grow ? "1 1 auto" : `0 1 ${layout.height !== null ? `${layout.height}px` : "auto"}` };
   const visible = disp.map((row, i) => ({ row, i })).filter(({ row }) => row.shown.length > 0);
   // 多出的高度於預設排列由各列平分, 於自訂排列依各列的比例分配. 各列以 grid 的欄依比例分配小卡
   // 的寬度, 小卡之間為間隙的欄. 不用 flex 分配寬度, 因為 flex 不把小卡的內距計入比例, 實際寬度
   // 因而與比例不符; minmax(0, fr) 依比例分配整張小卡的寬度.
+  // 有空位的列, 最後一張小卡之後依序為一個間隙的欄與空位的欄.
   const rowStyle = (row: DisplayRow): CSSProperties => ({
     flex: custom ? `${row.h} 1 0px` : "1 1 auto",
-    gridTemplateColumns: row.shown.map((c) => `minmax(0, ${c.w}fr)`).join(` ${DEV_GAP}px `),
+    gridTemplateColumns:
+      row.shown.map((c) => `minmax(0, ${c.w}fr)`).join(` ${DEV_GAP}px `) + (row.blank > 0 ? ` ${DEV_GAP}px minmax(0, ${row.blank}fr)` : ""),
   });
   const gutterClass = (kind: Resize["kind"], id: string) =>
     `dev-gutter dev-gutter-${kind}${resize?.kind === kind && resize.id === id ? " active" : ""}`;
 
   return (
-    <div className="device-area" ref={areaRef} style={areaStyle}>
+    <div className={grow ? "device-area grow" : "device-area"} ref={areaRef} style={areaStyle}>
       <div className="device-rows" ref={rowsRef}>
         {allHidden && allHiddenNote}
         {visible.map(({ row, i }, n) => (
@@ -859,6 +976,9 @@ export function DeviceArea(p: DeviceAreaProps) {
                     />
                   )}
                   {card(byKey.get(c.key) as DeviceInfo)}
+                  {j === row.shown.length - 1 && row.blank > 0 && (
+                    <div className={gutterClass("blank", c.key)} onPointerDown={onBlankGutter(i, c.key)} />
+                  )}
                 </Fragment>
               ))}
             </div>

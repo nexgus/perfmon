@@ -13,7 +13,8 @@ export const COMPACT_CARD_MIN = 220;
 export const DEV_GAP = 10;
 
 // LayoutCard 為自訂排列中的一張小卡, w 為其寬度於同一列中的比例. LayoutRow 為一列, h 為其高度
-// 於各列中的比例. 比例只與同一列 (或各列之間) 的其他值相比, 單位不拘.
+// 於各列中的比例; blank 為該列最後一張小卡右側空位的寬度, 與 w 同一比例, 省略或為 0 表示沒有
+// 空位. 比例只與同一列 (或各列之間) 的其他值相比, 單位不拘.
 export interface LayoutCard {
   key: DeviceKey;
   w: number;
@@ -22,6 +23,7 @@ export interface LayoutCard {
 export interface LayoutRow {
   cards: LayoutCard[];
   h: number;
+  blank?: number;
 }
 
 // HostLayout 為一台主機的排列. rows 為 null 表示預設排列; height 為使用者調整後的裝置區高度
@@ -58,11 +60,13 @@ export function resetHostLayout(hostID: string): void {
 
 // DisplayRow 為畫面上的一列. all 為該列的全部小卡, 含被隱藏與目前不存在的裝置, 依排列的順序;
 // shown 為其中顯示的小卡. shown 為空的列不顯示, 但保留其位置, 小卡恢復顯示時回到原處.
-// h 為列高的比例; custom 為假 (預設排列) 時各列平分多出的高度, h 不使用.
+// h 為列高的比例; custom 為假 (預設排列) 時各列平分多出的高度, h 不使用. blank 為最後一張
+// 小卡右側空位的寬度, 與 w 同一比例, 0 表示沒有空位.
 export interface DisplayRow {
   all: LayoutCard[];
   shown: LayoutCard[];
   h: number;
+  blank: number;
 }
 
 // perRow 回傳預設排列每列可放的張數.
@@ -73,16 +77,28 @@ export function perRow(width: number, min: number): number {
   return Math.max(1, Math.floor((width + DEV_GAP) / (min + DEV_GAP)));
 }
 
+// gridBlank 回傳每列 k 欄的網格中, 只有 n 張小卡 (寬度比例皆為 1) 的一列右側空位的寬度比例,
+// 使該列小卡的寬度與滿 k 張的列相同. 小卡與空位之間另有一個間隙.
+function gridBlank(n: number, k: number, width: number): number {
+  if (n <= 0 || n >= k || width <= 0) {
+    return 0;
+  }
+  const card = (width - (k - 1) * DEV_GAP) / k;
+  return Math.max(0, (width - n * DEV_GAP) / card - n);
+}
+
 // packRows 依序把 keys 排成每列至多 k 張顯示中的小卡的多列, 寬度比例皆為 1. 不顯示的小卡隨其
-// 前一張小卡放在同一列.
-function packRows(keys: DeviceKey[], shown: (k: DeviceKey) => boolean, k: number, h: number): DisplayRow[] {
+// 前一張小卡放在同一列. k 取每列可放的張數與顯示中小卡張數的較小者, 只有一列時小卡因此撐滿
+// 該列; 多列時不滿 k 張的列, 小卡與滿 k 張的列等寬, 右側留下空位.
+function packRows(keys: DeviceKey[], shown: (k: DeviceKey) => boolean, perRowMax: number, h: number, width: number): DisplayRow[] {
+  const k = Math.max(1, Math.min(perRowMax, keys.filter(shown).length));
   const rows: DisplayRow[] = [];
   let cur: DisplayRow | null = null;
   for (const key of keys) {
     const card = { key, w: 1 };
     const visible = shown(key);
     if (!cur || (visible && cur.shown.length >= k)) {
-      cur = { all: [], shown: [], h };
+      cur = { all: [], shown: [], h, blank: 0 };
       rows.push(cur);
     }
     cur.all.push(card);
@@ -90,33 +106,43 @@ function packRows(keys: DeviceKey[], shown: (k: DeviceKey) => boolean, k: number
       cur.shown.push(card);
     }
   }
+  for (const r of rows) {
+    r.blank = gridBlank(r.shown.length, k, width);
+  }
   return rows;
 }
 
-// fits 回報一列依比例分配寬度後, 每張顯示中的小卡是否皆不小於最小寬度.
-function fits(cards: LayoutCard[], width: number, min: number): boolean {
-  if (cards.length <= 1 || width <= 0) {
+// fits 回報一列依比例分配寬度後, 每張顯示中的小卡是否皆不小於最小寬度. blank 為該列右側空位的
+// 寬度比例.
+function fits(cards: LayoutCard[], blank: number, width: number, min: number): boolean {
+  if (cards.length === 0 || width <= 0 || (cards.length === 1 && blank <= 0)) {
     return true;
   }
-  const avail = width - (cards.length - 1) * DEV_GAP;
-  const sum = cards.reduce((a, c) => a + c.w, 0);
+  const avail = width - (cards.length - 1 + (blank > 0 ? 1 : 0)) * DEV_GAP;
+  const sum = cards.reduce((a, c) => a + c.w, 0) + Math.max(0, blank);
   return cards.every((c) => (avail * c.w) / sum >= min - 0.5);
 }
 
-// wrapRow 把放不下的列拆開: 依比例分配寬度後有小卡小於最小寬度時, 該列右側的小卡依序移至其
-// 下方的新列, 新列沿用原列的列高比例; 新列放不下時依同一規則再拆. 結果只用於顯示, 不寫回
-// 自訂排列, 裝置區變寬後因此恢復使用者的排列.
+// wrapRow 把放不下的列拆開: 依比例分配寬度後有小卡小於最小寬度時, 先去掉該列右側的空位; 仍放
+// 不下時, 該列右側的小卡依序移至其下方的新列, 新列沿用原列的列高比例, 沒有空位; 新列放不下時
+// 依同一規則再拆. 結果只用於顯示, 不寫回自訂排列, 裝置區變寬後因此恢復使用者的排列.
 function wrapRow(row: DisplayRow, shown: (k: DeviceKey) => boolean, width: number, min: number): DisplayRow[] {
   const out: DisplayRow[] = [];
   let rest = row.all;
+  let blank = row.blank;
   while (rest.length > 0) {
     const cur = rest.slice();
     const carry: LayoutCard[] = [];
-    while (!fits(cur.filter((c) => shown(c.key)), width, min)) {
+    const visible = () => cur.filter((c) => shown(c.key));
+    if (!fits(visible(), blank, width, min)) {
+      blank = 0;
+    }
+    while (!fits(visible(), blank, width, min)) {
       carry.unshift(cur.pop() as LayoutCard);
     }
-    out.push({ all: cur, shown: cur.filter((c) => shown(c.key)), h: row.h });
+    out.push({ all: cur, shown: visible(), h: row.h, blank });
     rest = carry;
+    blank = 0;
   }
   return out;
 }
@@ -135,14 +161,14 @@ export function displayRows(
   const shown = (k: DeviceKey) => exists.has(k) && !hidden.has(k);
   const k = perRow(width, min);
   if (!layout.rows) {
-    return packRows(present, shown, k, 1);
+    return packRows(present, shown, k, 1, width);
   }
   const placed = new Set<DeviceKey>();
   const rows: DisplayRow[] = [];
   for (const r of layout.rows) {
     const all = r.cards.map((c) => ({ ...c }));
     all.forEach((c) => placed.add(c.key));
-    rows.push(...wrapRow({ all, shown: [], h: r.h }, shown, width, min));
+    rows.push(...wrapRow({ all, shown: [], h: r.h, blank: r.blank ?? 0 }, shown, width, min));
   }
   const shownH = rows.filter((r) => r.shown.length > 0);
   const avgH = shownH.length > 0 ? shownH.reduce((a, r) => a + r.h, 0) / shownH.length : 1;
@@ -152,20 +178,23 @@ export function displayRows(
       shown,
       k,
       avgH,
+      width,
     ),
   );
   return rows;
 }
 
 // Measured 為畫面上各列的實際尺寸: widths 為顯示中小卡的寬度, heights 為顯示中各列的高度,
-// 以 displayRows 的列序為索引; 不顯示的列沒有值. 單位皆為 CSS 像素.
+// 以 displayRows 的列序為索引; 不顯示的列沒有值. width 為各列的寬度. 單位皆為 CSS 像素.
 export interface Measured {
   widths: Map<DeviceKey, number>;
   heights: Map<number, number>;
+  width: number;
 }
 
 // snapshot 回傳以畫面上的排列為起點的自訂排列: 列與小卡的順序同畫面, 寬度與列高的比例取畫面上
-// 的實際尺寸. 不顯示的小卡沿用其所在列的比例換算, 不顯示的列以顯示中各列的比例換算.
+// 的實際尺寸, 右側的空位亦同, 轉為自訂排列時小卡因此不移動. 不顯示的小卡沿用其所在列的比例
+// 換算, 不顯示的列以顯示中各列的比例換算.
 export function snapshot(rows: DisplayRow[], m: Measured): LayoutRow[] {
   let sumPx = 0;
   let sumH = 0;
@@ -188,9 +217,15 @@ export function snapshot(rows: DisplayRow[], m: Measured): LayoutRow[] {
       }
     }
     const scale = wSum > 0 ? wPx / wSum : 1;
+    let blank = 0;
+    if (r.blank > 0) {
+      const measured = r.shown.filter((c) => m.widths.has(c.key)).length;
+      blank = measured > 0 ? Math.max(0, m.width - wPx - measured * DEV_GAP) : r.blank * scale;
+    }
     return {
       h: m.heights.get(i) ?? r.h * rowScale,
       cards: r.all.map((c) => ({ key: c.key, w: m.widths.get(c.key) ?? c.w * scale })),
+      ...(blank > 0 ? { blank } : {}),
     };
   });
 }
@@ -206,9 +241,11 @@ export interface DropTarget {
 
 // moveCard 回傳把 key 移至 target 後的自訂排列; rows 為 snapshot 的結果, 與 displayRows 的列序
 // 相同. 插入既有的列時, 寬度比例取該列顯示中小卡的平均, 自成一列時列高比例取顯示中各列的平均.
-// 原列移出後沒有任何小卡時刪除該列.
+// 插入其他列且該列右側的空位容得下該寬度與一個間隙時, 小卡佔用空位, 該列其他小卡不變; 空位
+// 不足時去掉空位, 由各小卡依比例分配寬度. rows 的寬度比例以 CSS 像素為單位 (見 snapshot), 間隙
+// 因此可與比例相減. 原列移出後沒有任何小卡時刪除該列.
 export function moveCard(rows: LayoutRow[], disp: DisplayRow[], key: DeviceKey, target: DropTarget): LayoutRow[] {
-  const next = rows.map((r) => ({ h: r.h, cards: r.cards.slice() }));
+  const next: LayoutRow[] = rows.map((r) => ({ h: r.h, cards: r.cards.slice(), ...(r.blank ? { blank: r.blank } : {}) }));
   const src = next.find((r) => r.cards.some((c) => c.key === key));
   if (!src) {
     return rows;
@@ -221,6 +258,14 @@ export function moveCard(rows: LayoutRow[], disp: DisplayRow[], key: DeviceKey, 
     const shownCards = dst.cards.filter((c) => visible.has(c.key) && c.key !== key);
     const others = shownCards.length > 0 ? shownCards : dst.cards.filter((c) => c.key !== key);
     const w = others.length > 0 ? others.reduce((a, c) => a + c.w, 0) / others.length : 1;
+    if (dst !== src && dst.blank) {
+      const left = dst.blank - w - DEV_GAP;
+      if (left > 0) {
+        dst.blank = left;
+      } else {
+        delete dst.blank;
+      }
+    }
     // 插入處之後的第一張顯示中的小卡; 沒有時插入於該列最後一張顯示中的小卡之後.
     const after = shownCards[target.index];
     src.cards.splice(src.cards.indexOf(card), 1);

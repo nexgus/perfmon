@@ -1,7 +1,7 @@
 // 可重複使用的曲線圖. 以 canvas 繪製, 縱軸固定為 0 至 100, 橫軸為 [from, to] 的
 // 時刻 (Unix 微秒). 元件只負責繪製, 游標與游標下方的時刻標籤, 不查詢資料, 也不認得監看
-// 畫面或歷史畫面; 資料的換算見 chart/gpuSeries.ts. 曲線的數值不以浮動提示顯示, 改由圖例
-// (ChartLegend) 顯示讀數所示時刻的數值.
+// 畫面或歷史畫面; 資料的換算見 chart/gpuSeries.ts. 曲線的數值不以浮動提示顯示, 改由小卡的
+// 讀數或圖例 (ChartLegend) 顯示讀數所示時刻的數值.
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { onThemeChange } from "../theme";
 import { formatClock, formatClockShort } from "../format";
@@ -562,7 +562,8 @@ function timeTicks(from: number, to: number, width: number): TimeTick[] {
 
 // ChartLegend 為曲線圖的圖例, 每項依序為曲線顏色, 名稱與數值, 其後為滿刻度說明, 可移除的
 // 曲線於數值右側另有 ✕ 按鍵. values 為各曲線 (以 key 為鍵) 的數值文字, null 為沒有數值,
-// 此時以淡色顯示 naText; 數值的寬度依 widest 固定. 圖例由呼叫端放置於繪圖區上方.
+// 此時以淡色顯示 naText; values 中沒有該鍵時不顯示數值, 例如數值已列於讀數的曲線. 數值的
+// 寬度依 widest 固定. 圖例由呼叫端放置於繪圖區上方.
 export const ChartLegend = memo(function ChartLegend({
   series,
   values,
@@ -582,12 +583,14 @@ export const ChartLegend = memo(function ChartLegend({
           <span key={s.key} className="chart-legend-item">
             <span className="chart-legend-swatch" style={{ background: `var(${s.color})` }} />
             {s.label}
-            <span
-              className={v === null ? "chart-legend-value na" : "chart-legend-value"}
-              style={s.widest ? { minWidth: `${s.widest.length}ch` } : undefined}
-            >
-              {v ?? naText}
-            </span>
+            {s.key in values && (
+              <span
+                className={v === null ? "chart-legend-value na" : "chart-legend-value"}
+                style={s.widest ? { minWidth: `${s.widest.length}ch` } : undefined}
+              >
+                {v ?? naText}
+              </span>
+            )}
             {s.scaleLabel && <span className="chart-legend-scale">({s.scaleLabel})</span>}
             {s.onRemove && (
               <button

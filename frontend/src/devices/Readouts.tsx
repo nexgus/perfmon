@@ -1,6 +1,7 @@
 // 裝置小卡的讀數: 實體 CPU, 記憶體與 GPU 各一種. 監看畫面與歷史畫面共用.
-import { Fragment, memo, useState, type MouseEvent } from "react";
-import type { CPU, CPUReading, Device, LiveGPU, MemoryReading, SizeUnits } from "../api/types";
+import { memo, useState, type MouseEvent } from "react";
+import type { CPU, CPUReading, Curve, Device, LiveGPU, MemoryReading, SizeUnits } from "../api/types";
+import { curveColor } from "../chart/gpuSeries";
 import { FloatTip } from "../components/FloatTip";
 import { memGiga, memGigaKey } from "../format";
 import { useT, type Translator } from "../i18n";
@@ -29,9 +30,20 @@ function SegmentBar({ segments }: { segments: { pct: number; color: string }[] }
   );
 }
 
-function Value({ text, big }: { text: string | null; big?: boolean }) {
+function Value({ text, na }: { text: string | null; na?: boolean }) {
   const t = useT();
-  return <span className={`${big ? "readout-big" : "readout-value"}${text === null ? " na" : ""}`}>{text ?? t("value.na")}</span>;
+  return <span className={`readout-big${text === null || na ? " na" : ""}`}>{text ?? t("value.na")}</span>;
+}
+
+// Label 為讀數的標籤. swatch 為曲線顏色的 CSS 變數名稱, 提供時標籤前顯示該色的色塊, 表示此
+// 讀數的曲線畫在曲線圖上; 讀數因此兼作曲線圖的圖例.
+function Label({ text, swatch }: { text: string; swatch?: string | null }) {
+  return (
+    <span className="readout-label">
+      {swatch && <span className="readout-swatch" style={{ background: `var(${swatch})` }} />}
+      {text}
+    </span>
+  );
 }
 
 // memText 回傳 "已使用量 / 總量" 的文字, 單位依容量單位設定; 取不到總量時只有已使用量.
@@ -48,64 +60,66 @@ function memText(used: number | null, total: number | null | undefined, units: S
 
 const v = (x: number | null | undefined) => (x === null || x === undefined ? null : x);
 
-// 讀數每項佔一行, 由左至右為標籤, 橫條與數值, 三者分別位於讀數區的三欄, 同一張小卡內各行的
-// 標籤與數值因此上下對齊, 橫條取得其餘的寬度 (見 .dev-readouts).
+// 讀數由上而下逐項排列 (見 .dev-readouts). 有橫條的讀數佔兩行, 上一行左側為標籤, 右側為數值,
+// 下一行為佔滿寬度的橫條; 數值的長短因此不影響橫條的長度.
 
-// PercentLine 為一行百分比的橫條讀數.
-function PercentLine({ label, pct, color }: { label: string; pct: number | null; color: string }) {
-  const t = useT();
-  return (
-    <>
-      <span className="readout-label">{label}</span>
-      <Bar pct={pct ?? 0} color={color} />
-      <span className="readout-num">
-        <Value big text={pct === null ? null : t("unit.percent", { value: pct })} />
-      </span>
-    </>
-  );
-}
-
-// UsageLine 為記憶體類的橫條讀數: 數值依序為用量與佔比, 用量以次要文字色顯示, 佔比與其他
-// 百分比上下對齊; 取不到佔比時不顯示佔比. segments 提供時橫條依序分段上色, 否則以 color 單色.
-function UsageLine({
+// Meter 為一項橫條讀數. usage 提供時為記憶體類的讀數: 數值依序為用量與佔比, 用量以次要文字色
+// 顯示; 取不到佔比時只顯示用量. 未提供 usage 時為百分比讀數. segments 提供時橫條依序分段上色,
+// 否則以 color 單色.
+function Meter({
   label,
-  text,
+  swatch,
   pct,
   color,
+  usage,
   segments,
 }: {
   label: string;
-  text: string | null;
+  swatch?: string | null;
   pct: number | null;
   color: string;
+  usage?: { text: string | null };
   segments?: { pct: number; color: string }[];
 }) {
   const t = useT();
+  const pctText = pct === null ? null : t("unit.percent", { value: pct });
+  let value;
+  if (usage && pct === null) {
+    value = <Value text={usage.text} />;
+  } else if (usage && usage.text !== null) {
+    value = (
+      <>
+        <span className="readout-sub">{usage.text}</span>
+        <Value text={pctText} />
+      </>
+    );
+  } else {
+    value = <Value text={pctText} />;
+  }
   return (
-    <>
-      <span className="readout-label">{label}</span>
+    <div className="meter">
+      <div className="meter-head">
+        <Label text={label} swatch={swatch} />
+        <span className="meter-value">{value}</span>
+      </div>
       {segments ? <SegmentBar segments={segments} /> : <Bar pct={pct ?? 0} color={color} />}
-      <span className="readout-num readout-group">
-        <Value big text={text} />
-        {pct !== null && <span className="readout-big">{t("unit.percent", { value: pct })}</span>}
-      </span>
-    </>
+    </div>
   );
 }
 
-// TextLine 為沒有橫條的一行讀數, 由標籤與數值組成, 數值靠右與其他各行的數值對齊.
+// TextLine 為沒有橫條的一行讀數, 標籤靠左, 數值靠右.
 function TextLine({ label, text, na }: { label: string; text: string | null; na?: boolean }) {
-  const t = useT();
   return (
-    <>
-      <span className="readout-label">{label}</span>
-      <span className={`readout-text readout-big${text === null || na ? " na" : ""}`}>{text ?? t("value.na")}</span>
-    </>
+    <div className="readout-line">
+      <Label text={label} />
+      <Value text={text} na={na} />
+    </div>
   );
 }
 
-// GpuReadouts 為 GPU 小卡的讀數. gpu 為 undefined 時 (尚無取樣) 全部顯示 N/A.
-export const GpuReadouts = memo(function GpuReadouts({ device, gpu }: { device: Device; gpu: LiveGPU | undefined }) {
+// GpuReadouts 為 GPU 小卡的讀數. gpu 為 undefined 時 (尚無取樣) 全部顯示 N/A. drawn 為曲線圖上
+// 所畫曲線的 key, 這些讀數的標籤前顯示曲線顏色的色塊.
+export const GpuReadouts = memo(function GpuReadouts({ device, gpu, drawn }: { device: Device; gpu: LiveGPU | undefined; drawn: ReadonlySet<string> }) {
   const t = useT();
   const units = useSizeUnits();
   const used = v(gpu?.mem_used);
@@ -121,33 +135,38 @@ export const GpuReadouts = memo(function GpuReadouts({ device, gpu }: { device: 
       : device.power_max_w
         ? t("value.pair", { used: power, total: t("unit.watt", { value: device.power_max_w }) })
         : t("unit.watt", { value: power });
-  const small: [string, string | null][] = [
-    [t("readout.temp"), temp === null ? null : t("unit.celsius", { value: temp })],
-    [t("readout.fan"), fan === null ? null : t("unit.percent", { value: fan })],
-    [t("readout.power"), powerText],
+  const sw = (c: Curve) => (drawn.has(c) ? curveColor[c] : null);
+  const small: [string, string | null, Curve][] = [
+    [t("readout.temp"), temp === null ? null : t("unit.celsius", { value: temp }), "temp"],
+    [t("readout.fan"), fan === null ? null : t("unit.percent", { value: fan }), "fan"],
+    [t("readout.power"), powerText, "power"],
   ];
-  // GPM 指標的橫條只列於支援 GPM 的 GPU.
-  const gpmBars: [string, number | null | undefined, string][] = device.gpm
-    ? [
-        [t("readout.smUtil"), gpu?.sm_util, "--curve-sm-util"],
-        [t("readout.smOcc"), gpu?.sm_occupancy, "--curve-sm-occ"],
-        [t("readout.tensor"), gpu?.tensor_util, "--curve-tensor"],
-      ]
-    : [];
+  const util = <Meter label={t("readout.util")} swatch={sw("util")} pct={v(gpu?.util)} color={curveColor.util} />;
+  const memLine = memText(used, total, units, t);
+  // 使用率類的讀數: 支援 GPM 的 GPU 為 UTIL 與三項 GPM 指標, 排成兩行兩欄; 不支援 GPM 的 GPU
+  // 只有 UTIL, 佔滿一行.
   return (
     <>
-      <PercentLine label={t("readout.util")} pct={v(gpu?.util)} color="--curve-util" />
-      {gpmBars.map(([label, raw, color]) => (
-        <Fragment key={label}>
-          <PercentLine label={label} pct={v(raw)} color={color} />
-        </Fragment>
-      ))}
-      <UsageLine label={t("readout.mem")} text={memText(used, total, units, t)} pct={memPct} color="--curve-mem" />
+      {device.gpm ? (
+        <div className="meter-pairs">
+          {util}
+          <Meter label={t("readout.smUtil")} swatch={sw("sm_util")} pct={v(gpu?.sm_util)} color={curveColor.sm_util} />
+          <Meter label={t("readout.smOcc")} swatch={sw("sm_occupancy")} pct={v(gpu?.sm_occupancy)} color={curveColor.sm_occupancy} />
+          <Meter label={t("readout.tensor")} swatch={sw("tensor_util")} pct={v(gpu?.tensor_util)} color={curveColor.tensor_util} />
+        </div>
+      ) : (
+        util
+      )}
+      {total ? (
+        <Meter label={t("readout.mem")} swatch={sw("mem")} pct={memPct} color={curveColor.mem} usage={{ text: memLine }} />
+      ) : (
+        <TextLine label={t("readout.mem")} text={memLine} />
+      )}
       <div className="readout-small">
-        {small.map(([label, text]) => (
+        {small.map(([label, text, c]) => (
           <span key={label} className="readout-cell">
-            <span className="readout-label">{label}</span>
-            <Value big text={text} />
+            <Label text={label} swatch={sw(c)} />
+            <Value text={text} />
           </span>
         ))}
       </div>
@@ -225,11 +244,19 @@ function RamParts({ parts, units }: { parts: number[]; units: SizeUnits }) {
   );
 }
 
-// MemReadouts 為記憶體小卡的讀數: RAM, RAM 分項, SWAP 與 LOAD AVG. RAM 橫條有分項的資料時
+// MemReadouts 為主記憶體小卡的讀數: RAM, RAM 分項, SWAP 與 LOAD AVG. RAM 橫條有分項的資料時
 // 依 used, shared, compressed, buffers, cache 五段上色, 其下一行為 RAM 分項; 沒有分項的資料時
 // 以 used 段的顏色單色顯示, 不顯示 RAM 分項. swap 總量為 0 時 SWAP 一行以 "No swap" 取代數值,
-// 不畫橫條.
-export const MemReadouts = memo(function MemReadouts({ memory, load }: { memory: MemoryReading | undefined; load: (number | null)[] | undefined }) {
+// 不畫橫條. drawn 的意義同 GpuReadouts.
+export const MemReadouts = memo(function MemReadouts({
+  memory,
+  load,
+  drawn,
+}: {
+  memory: MemoryReading | undefined;
+  load: (number | null)[] | undefined;
+  drawn: ReadonlySet<string>;
+}) {
   const t = useT();
   const units = useSizeUnits();
   const m = memory;
@@ -239,9 +266,10 @@ export const MemReadouts = memo(function MemReadouts({ memory, load }: { memory:
     parts && total ? parts.map((bytes, i) => ({ pct: (bytes / total) * 100, color: ramParts[i].color })) : undefined;
   return (
     <>
-      <UsageLine
+      <Meter
         label={t("readout.ram")}
-        text={m ? memText(v(m.used), m.total, units, t) : null}
+        swatch={drawn.has("ram") ? "--curve-mem" : null}
+        usage={{ text: m ? memText(v(m.used), m.total, units, t) : null }}
         pct={ramPercent(m)}
         color="--curve-mem"
         segments={segments}
@@ -250,9 +278,9 @@ export const MemReadouts = memo(function MemReadouts({ memory, load }: { memory:
       {m && m.swap_total === 0 ? (
         <TextLine label={t("readout.swap")} text={t("readout.noSwap")} na />
       ) : (
-        <UsageLine
+        <Meter
           label={t("readout.swap")}
-          text={m ? memText(v(m.swap_used), m.swap_total, units, t) : null}
+          usage={{ text: m ? memText(v(m.swap_used), m.swap_total, units, t) : null }}
           pct={m ? swapPercent(m) : null}
           color="--curve-mem"
         />
@@ -285,12 +313,14 @@ export interface CpuReadoutsProps {
   picks: LogicalPick[];
   max: number;
   onToggle: (id: number) => void;
+  // drawn 的意義同 GpuReadouts.
+  drawn: ReadonlySet<string>;
 }
 
 // CpuReadouts 為 CPU 小卡的讀數: UTIL 與邏輯 CPU 小格. 小格依全域編號排列, 有核心類型時
-// 分為效能核心與節能核心兩段, 每段之上為標籤列, 第一個標籤列的右端為色階圖例. 滑鼠停在小格
-// 上時顯示自行繪製的提示框, 內容隨每次取樣更新; 點選小格加入或移除該邏輯 CPU 的曲線.
-export const CpuReadouts = memo(function CpuReadouts({ cpu, reading, picks, max, onToggle }: CpuReadoutsProps) {
+// 分為效能核心與節能核心兩段, 每段之上為標籤列. 滑鼠停在小格上時顯示自行繪製的提示框, 內容
+// 隨每次取樣更新; 點選小格加入或移除該邏輯 CPU 的曲線.
+export const CpuReadouts = memo(function CpuReadouts({ cpu, reading, picks, max, onToggle, drawn }: CpuReadoutsProps) {
   const t = useT();
   const [hover, setHover] = useState<Hover | null>(null);
   const values = new Map<number, number | null>();
@@ -332,21 +362,14 @@ export const CpuReadouts = memo(function CpuReadouts({ cpu, reading, picks, max,
 
   return (
     <>
-      <PercentLine label={t("readout.util")} pct={v(reading?.util)} color="--curve-util" />
+      <Meter label={t("readout.util")} swatch={drawn.has("util") ? "--curve-util" : null} pct={v(reading?.util)} color="--curve-util" />
       <div className="lcpu-area" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
-        {sections.map((s, i) => (
+        {sections.map((s) => (
           <div key={s.label} className="lcpu-section">
             <div className="lcpu-head">
               <span className="readout-label">
                 {s.label} <span className="lcpu-range">{rangeText(s.ids)}</span>
               </span>
-              {i === 0 && (
-                <span className="lcpu-scale" aria-hidden="true">
-                  <span>{t("logical.scaleMin")}</span>
-                  <span className="lcpu-scale-bar" />
-                  <span>{t("logical.scaleMax")}</span>
-                </span>
-              )}
             </div>
             <div className="lcpu-grid">
               {s.ids.map((id) => {
