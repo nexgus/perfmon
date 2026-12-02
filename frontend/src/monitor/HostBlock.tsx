@@ -1,7 +1,7 @@
 import { memo, useCallback, useMemo } from "react";
 import { backend } from "../api/backend";
 import type { CPU, Curve, Device, Field, HostStatus, Live, Process, QueryResult } from "../api/types";
-import type { ChartSeries } from "../chart/Chart";
+import { CURSOR_SNAP_PX, type ChartSeries } from "../chart/Chart";
 import { createHoverStore } from "../chart/hoverStore";
 import { fieldsFor, gpuSeries, toChartData } from "../chart/gpuSeries";
 import { cpuSeries, memSeries } from "../chart/hostSeries";
@@ -54,8 +54,9 @@ export interface HostBlockProps {
 
 // HostBlock 為監看畫面中一台主機的內容: 裝置區與程序卡片. 重新連線中的主機照常顯示斷線前
 // 的讀數與曲線. 讀數 (含圖例的數值) 於滑鼠位於任一張曲線圖上時顯示滑鼠所指時刻的數值, 取值
-// 方式與歷史畫面相同: 另以與曲線相同的像素範圍查詢讀數序列, 取所指像素的平均值; 查得之前與
-// 滑鼠不在曲線圖上時顯示最新一筆取樣. 程序卡片一律顯示最新一筆.
+// 方式與歷史畫面相同: 另以與曲線相同的像素範圍查詢讀數序列, 取所指像素的平均值; 查得之前,
+// 滑鼠不在曲線圖上, 以及滑鼠指在本次連線第一筆取樣之前的空白處時顯示最新一筆取樣. 程序卡片
+// 一律顯示最新一筆.
 export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
   const t = useT();
   const { host } = p;
@@ -114,7 +115,10 @@ export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
     noLogical,
     queryReadings,
   );
-  const readAt = hover !== null && atHover !== null ? hover : null;
+  // 滑鼠所指時刻早於本次連線的第一筆取樣且超出游標吸附的距離時, 該處尚無曲線, 曲線圖不畫
+  // 游標, 讀數改顯示最新一筆取樣.
+  const snap = grid ? ((grid.to - grid.from) / Math.max(1, grid.width)) * CURSOR_SNAP_PX : 0;
+  const readAt = hover !== null && atHover !== null && hover >= live.conn_start - snap ? hover : null;
 
   const readings = useMemo((): Readings => {
     if (readAt !== null) {

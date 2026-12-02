@@ -1,3 +1,4 @@
+import { CURSOR_SNAP_PX } from "../chart/Chart";
 import type { CPU, CPUReading, Field, LiveGPU, MemoryReading, QueryResult, RecordedSample, SeriesData, SeriesValues } from "../api/types";
 
 // historyFields 為歷史畫面查詢的欄位. 文字讀數顯示全部數值, 與曲線選單的選擇無關,
@@ -16,8 +17,8 @@ function rounded(d: SeriesData | null | undefined, i: number): number | null {
   return v === null || v === undefined ? null : Math.round(v);
 }
 
-// nearestPoint 回傳最接近時刻 t (Unix 微秒) 且 has 為真的點; 距離超過約 16 個像素, 或沒有
-// 任何點時回傳 -1, 讀數顯示 N/A.
+// nearestPoint 回傳最接近時刻 t (Unix 微秒) 且 has 為真的點; 距離超過游標吸附的距離
+// (CURSOR_SNAP_PX), 或沒有任何點時回傳 -1, 讀數顯示 N/A. 讀數因此只在曲線圖畫出游標時有值.
 function nearestPoint(res: QueryResult, t: number, has: (i: number) => boolean): number {
   const n = res.times.length;
   if (n === 0 || res.width <= 0) {
@@ -42,7 +43,7 @@ function nearestPoint(res: QueryResult, t: number, has: (i: number) => boolean):
       bestDist = dist;
     }
   }
-  const maxDist = ((res.to - res.from) / res.width) * 16;
+  const maxDist = ((res.to - res.from) / res.width) * CURSOR_SNAP_PX;
   return best < 0 || bestDist > maxDist ? -1 : best;
 }
 
@@ -73,7 +74,7 @@ export function cpuReadingAt(res: QueryResult | null, cpu: CPU, t: number): CPUR
 // memoryAt 回傳記憶體與 swap 在時刻 t 的讀數, 為最接近 t 且有任一項數值的像素的平均值. 用量與
 // 總量各自平均後四捨五入, 已使用量的分項亦同, 舊記錄檔沒有分項時為 null; 佔比取各自曲線的
 // 平均值 (每筆取樣已先取整) 再四捨五入. swap 總量的
-// 平均為 0 或無值時以 0 表示, 顯示 No swap. 沒有記憶體的資料, 或距 t 超過約 16 個像素時為
+// 平均為 0 或無值時以 0 表示, 顯示 No swap. 沒有記憶體的資料, 或距 t 超過游標吸附的距離時為
 // undefined.
 export function memoryAt(res: QueryResult | null, t: number): MemoryReading | undefined {
   const r = res?.readings;
@@ -102,7 +103,7 @@ export function memoryAt(res: QueryResult | null, t: number): MemoryReading | un
 }
 
 // loadAt 回傳 1, 5, 15 分鐘的平均負載在時刻 t 的讀數, 為最接近 t 且有任一項數值的像素的平均值,
-// 不取整; 沒有資料或距 t 超過約 16 個像素時為 undefined.
+// 不取整; 沒有資料或距 t 超過游標吸附的距離時為 undefined.
 export function loadAt(res: QueryResult | null, t: number): (number | null)[] | undefined {
   const r = res?.readings;
   if (!res || !r) {
@@ -114,7 +115,7 @@ export function loadAt(res: QueryResult | null, t: number): (number | null)[] | 
 }
 
 // liveAt 回傳某張 GPU 在時刻 t (Unix 微秒) 的數值, 供文字讀數使用. 取最接近 t 且有
-// 任一欄位有值的點; 距離超過約 16 個像素, 或沒有任何點時回傳 undefined, 讀數顯示 N/A.
+// 任一欄位有值的點; 距離超過游標吸附的距離, 或沒有任何點時回傳 undefined, 讀數顯示 N/A.
 export function liveAt(res: QueryResult | null, gpuID: number, t: number): LiveGPU | undefined {
   const g = res?.gpus?.find((x) => x.id === gpuID);
   if (!res || !g) {

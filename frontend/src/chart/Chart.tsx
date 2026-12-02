@@ -129,6 +129,9 @@ const TICK_CHAR = 6;
 const TICK_GAP = 16;
 // 游標下方時刻標籤的左右內距與外框寬度之和 (像素).
 const CURSOR_LABEL_PAD = 10;
+// CURSOR_SNAP_PX 為游標吸附取樣點的最大距離 (像素). 讀數取滑鼠所指時刻的數值時使用同一個
+// 距離, 使讀數有值與曲線圖畫出游標的條件一致.
+export const CURSOR_SNAP_PX = 8;
 // TICK_STEPS 為時間刻度可用的間隔, 單位為秒, 由小到大.
 const TICK_STEPS = [
   1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800,
@@ -934,7 +937,7 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
         if (gap) {
           return own ? { x, t: null, gap } : null;
         }
-        const i = nearestIndex(data, series, t, (span / width) * 8);
+        const i = nearestIndex(data, series, t, (span / width) * CURSOR_SNAP_PX);
         if (i >= 0) {
           const pt = pointTime(data, i);
           return { x: ((pt - from) / span) * width, t: pt, gap: null };
