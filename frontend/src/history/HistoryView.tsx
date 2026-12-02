@@ -19,7 +19,7 @@ import {
   type MaxSelection,
 } from "../state/app";
 import { useStore } from "../state/store";
-import { ChartsToggle } from "../monitor/controls";
+import { DeviceControls } from "../devices/DeviceControls";
 import { HistoryBlock } from "./HistoryBlock";
 
 // 捲動範圍長度的下限 (微秒), 避免所開啟的記錄檔只有一筆記錄時長度為零.
@@ -58,7 +58,8 @@ function baseName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
-// HistoryView 為歷史畫面: 頂端為工具列, 其下為開啟中記錄檔的最大值卡片, 裝置區與程序卡片.
+// HistoryView 為歷史畫面: 頂端為兩列工具列, 上列為返回按鍵與標題, 下列左側為時間控制組, 右側為
+// 裝置控制組; 其下為開啟中記錄檔的最大值卡片, 裝置區與程序卡片.
 // 時間捲動由曲線圖邊緣自動捲動與橫向滾動達成. 捲動範圍為該記錄檔的開始時刻到結束時刻.
 export function HistoryView() {
   const t = useT();
@@ -330,7 +331,7 @@ export function HistoryView() {
     titleNode = <span className="toolbar-title">{titleText}</span>;
   }
 
-  // 曲線圖的操作說明位於工具列右側, 記錄檔載入後一直顯示.
+  // 曲線圖的操作說明位於工具列下列, 記錄檔載入後一直顯示.
   const hint = t(pinned === null ? "history.pinHint" : "history.repinHint");
 
   return (
@@ -344,6 +345,15 @@ export function HistoryView() {
           <span className="history-title" title={titleText}>
             {titleNode}
           </span>
+        </span>
+      </div>
+      <div className="toolbar controlbar">
+        <div className="control-time">
+          {info && (
+            <button type="button" className="btn" aria-pressed={all} onClick={showAll}>
+              {t("history.showAll")}
+            </button>
+          )}
           {pinned !== null && (
             <span className="pin-tag">
               {t("history.pinned", { time: edgeText(pinned) })}
@@ -358,18 +368,13 @@ export function HistoryView() {
               </button>
             </span>
           )}
-        </span>
-        {info && (
-          <span className="history-hint" title={hint}>
-            {hint}
-          </span>
-        )}
-        {info && (
-          <button type="button" className="btn" aria-pressed={all} onClick={showAll}>
-            {t("history.showAll")}
-          </button>
-        )}
-        <ChartsToggle />
+          {info && (
+            <span className="history-hint" title={hint}>
+              {hint}
+            </span>
+          )}
+        </div>
+        <DeviceControls hostID={info?.host ?? ""} devices={info?.devices ?? null} />
       </div>
       <div className="content">
         {loaded === null && <div className="empty-note">{t("history.loading")}</div>}

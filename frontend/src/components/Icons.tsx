@@ -165,10 +165,15 @@ export const GripIcon = () => (
   </svg>
 );
 
-// ResetLayoutIcon 為重設排列按鍵的逆時針環形箭頭.
+// ResetLayoutIcon 為重設排列按鍵的圖示: 左上為三個大小不一的方格, 代表裝置小卡的排列, 右下為
+// 逆時針箭頭, 代表恢復預設. 箭頭取自 Lucide 的 list-restart; 不單用環形箭頭, 因為單獨的環形
+// 箭頭會被看成重新整理.
 export const ResetLayoutIcon = () => (
   <Icon size={15}>
-    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-    <path d="M3 3v5h5" />
+    <rect x="3" y="3" width="7" height="7" rx="1" />
+    <rect x="14" y="3" width="7" height="4" rx="1" />
+    <rect x="3" y="14" width="4" height="7" rx="1" />
+    <path d="M12 18a5 5 0 0 0 9-3 4.5 4.5 0 0 0-4.5-4.5c-1.33 0-2.54.54-3.41 1.41L11 14" />
+    <path d="M11 10v4h4" />
   </Icon>
 );

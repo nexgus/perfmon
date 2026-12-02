@@ -5,7 +5,7 @@ import { isMac } from "../platform";
 import { setChartsHidden, settingsStore } from "../state/app";
 import { useStore } from "../state/store";
 
-// ChartsToggle 為工具列最右端的曲線圖開關. 顯示曲線圖時呈按下的外觀; 按下即切換裝置區是否
+// ChartsToggle 為裝置控制組內的曲線圖開關. 顯示曲線圖時呈按下的外觀; 按下即切換裝置區是否
 // 為精簡狀態. 監看畫面與歷史畫面共用同一個設定.
 export function ChartsToggle() {
   const t = useT();
@@ -14,7 +14,7 @@ export function ChartsToggle() {
   return (
     <button
       type="button"
-      className="icon-btn toolbar-icon"
+      className="zoom-btn"
       aria-pressed={!hidden}
       aria-label={tip}
       title={tip}

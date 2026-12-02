@@ -53,6 +53,7 @@
   "devices.hint": "勾選的裝置會顯示。隱藏的裝置仍會取樣與存檔，其程序仍會列出。",
   "devices.tipHidden": "裝置：已隱藏 {count} 個。程序仍會列出。",
   "devices.resetLayout": "重設排列",
+  "devices.allHidden": "所有裝置皆已隱藏。請使用工具列的眼睛按鍵顯示。",
   "charts.hide": "隱藏曲線圖",
   "charts.show": "顯示曲線圖",
 

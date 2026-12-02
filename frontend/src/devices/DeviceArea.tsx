@@ -1,11 +1,11 @@
-// 裝置區: 各裝置的小卡排成多列, 右端為裝置清單按鍵與重設排列按鍵. 顯示曲線圖時每個裝置一張
-// 裝置小卡, 可移動並調整寬度, 列高與裝置區的高度 (見 devices/layout.ts); 精簡狀態時每個裝置
-// 一張只有主要數值的精簡小卡. 監看畫面與歷史畫面共用.
+// 裝置區: 各裝置的小卡排成多列. 顯示曲線圖時每個裝置一張裝置小卡, 可移動並調整寬度, 列高與
+// 裝置區的高度 (見 devices/layout.ts); 精簡狀態時每個裝置一張只有主要數值的精簡小卡. 監看畫面
+// 與歷史畫面共用.
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Devices } from "../api/types";
 import { Chart, ChartLegend, type ChartData, type ChartEdge, type ChartLegendExtra, type ChartMarks, type ChartSeries } from "../chart/Chart";
 import type { SharedHover } from "../chart/hoverStore";
-import { EyeIcon, EyeOffIcon, GripIcon, ResetLayoutIcon } from "../components/Icons";
+import { EyeIcon, EyeOffIcon, GripIcon } from "../components/Icons";
 import { useT, type Translator } from "../i18n";
 import { setChartsHidden, setHiddenDevices, type DeviceKey } from "../state/app";
 import type { Store } from "../state/store";
@@ -15,7 +15,6 @@ import {
   DEV_GAP,
   displayRows,
   moveCard,
-  resetHostLayout,
   setHostLayout,
   shownOrder,
   snapshot,
@@ -305,8 +304,10 @@ function DeviceList({ hostID, list, onClose, anchor }: { hostID: string; list: D
   );
 }
 
-// DeviceListButton 為裝置區右端的裝置清單按鍵; 有裝置被隱藏時於圖示右側顯示被隱藏的數量.
-function DeviceListButton({ hostID, list }: { hostID: string; list: DeviceInfo[] }) {
+// DeviceListButton 為工具列的裝置清單按鍵; 有裝置被隱藏時於圖示右側顯示被隱藏的數量. disabled
+// 為真 (尚無裝置資料) 時按鍵呈停用外觀, 裝置清單不開啟. 停用以 aria-disabled 表示而不用 disabled
+// 屬性, 使滑鼠停留時仍顯示提示文字.
+export function DeviceListButton({ hostID, list, disabled }: { hostID: string; list: DeviceInfo[]; disabled: boolean }) {
   const t = useT();
   const hidden = useHidden(hostID);
   const [open, setOpen] = useState(false);
@@ -318,16 +319,17 @@ function DeviceListButton({ hostID, list }: { hostID: string; list: DeviceInfo[]
       <button
         ref={btnRef}
         type="button"
-        className="icon-btn devlist-btn"
+        className="zoom-btn"
         title={tip}
         aria-label={tip}
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open && !disabled}
+        aria-disabled={disabled || undefined}
+        onClick={() => !disabled && setOpen((o) => !o)}
       >
         <EyeIcon />
         {count > 0 && <span className="devlist-count">{count}</span>}
       </button>
-      {open && <DeviceList hostID={hostID} list={list} anchor={btnRef.current} onClose={() => setOpen(false)} />}
+      {open && !disabled && <DeviceList hostID={hostID} list={list} anchor={btnRef.current} onClose={() => setOpen(false)} />}
     </div>
   );
 }
@@ -464,7 +466,7 @@ function pointerDrag(e: React.PointerEvent<HTMLElement>, onMove: (dx: number, dy
 
 const sameOrder = (a: string[][], b: string[][]) => JSON.stringify(a) === JSON.stringify(b);
 
-// DeviceArea 為一台主機的裝置區. 隱藏的裝置不顯示, 所有裝置皆被隱藏時只剩右端的按鍵.
+// DeviceArea 為一台主機的裝置區. 隱藏的裝置不顯示, 所有裝置皆被隱藏時顯示一行說明.
 export function DeviceArea(p: DeviceAreaProps) {
   const t = useT();
   const hidden = useHidden(p.hostID);
@@ -771,22 +773,9 @@ export function DeviceArea(p: DeviceAreaProps) {
     );
   };
 
-  const tools = (
-    <div className="devarea-tools">
-      <DeviceListButton hostID={p.hostID} list={list} />
-      {custom && (
-        <button
-          type="button"
-          className="icon-btn devlist-btn"
-          title={t("devices.resetLayout")}
-          aria-label={t("devices.resetLayout")}
-          onClick={() => resetHostLayout(p.hostID)}
-        >
-          <ResetLayoutIcon />
-        </button>
-      )}
-    </div>
-  );
+  // 所有裝置皆被隱藏時不顯示小卡, 改顯示說明.
+  const allHidden = list.length > 0 && hiddenKeys.size === list.length;
+  const allHiddenNote = <div className="empty-note">{t("devices.allHidden")}</div>;
 
   if (p.compact) {
     // 精簡小卡依裝置小卡的順序 (由上而下, 由左而右) 排成網格, 不套用自訂的寬度與列高.
@@ -794,9 +783,8 @@ export function DeviceArea(p: DeviceAreaProps) {
     return (
       <div className="device-area compact" ref={areaRef} style={{ "--dev-card-min": `${COMPACT_CARD_MIN}px` } as CSSProperties}>
         <div className="device-grid" ref={rowsRef}>
-          {order.map((d) => compactCard(d, r, t))}
+          {allHidden ? allHiddenNote : order.map((d) => compactCard(d, r, t))}
         </div>
-        {tools}
       </div>
     );
   }
@@ -857,6 +845,7 @@ export function DeviceArea(p: DeviceAreaProps) {
   return (
     <div className="device-area" ref={areaRef} style={areaStyle}>
       <div className="device-rows" ref={rowsRef}>
+        {allHidden && allHiddenNote}
         {visible.map(({ row, i }, n) => (
           <Fragment key={i}>
             {n > 0 && <div className={gutterClass("row", `${visible[n - 1].i}|${i}`)} onPointerDown={onRowGutter(visible[n - 1].i, i)} />}
@@ -887,7 +876,6 @@ export function DeviceArea(p: DeviceAreaProps) {
         )}
         {!p.fill && visible.length > 0 && <div className={gutterClass("bottom", "bottom")} onPointerDown={onBottomGutter} />}
       </div>
-      {tools}
     </div>
   );
 }

@@ -55,6 +55,7 @@
   "devices.hint": "Checked devices are shown. Hidden devices are still sampled and recorded, and their processes are still listed.",
   "devices.tipHidden": "Devices: {count} hidden. Processes are still listed.",
   "devices.resetLayout": "Reset Layout",
+  "devices.allHidden": "All devices are hidden. Use the eye button in the toolbar to show them.",
   "charts.hide": "Hide Charts",
   "charts.show": "Show Charts",
 

@@ -17,7 +17,8 @@ import {
   uiStore,
 } from "../state/app";
 import { useStore } from "../state/store";
-import { ChartsToggle, ZoomControls } from "./controls";
+import { DeviceControls } from "../devices/DeviceControls";
+import { ZoomControls } from "./controls";
 import { statusText } from "./hostText";
 import { HostBlock } from "./HostBlock";
 
@@ -61,9 +62,9 @@ function HostContent({ host }: { host: HostStatus }) {
   );
 }
 
-// MonitorView 為監看畫面: 頂端為主機分頁, 縮放控制項與曲線圖開關, 其下為選取中主機的裝置區
-// 與程序卡片. 分頁只列出正在連線, 連線中, 重新連線中的主機與保留的分頁, 依側欄的主機順序; 保留的
-// 分頁於名稱右側帶有關閉鍵. 已按下 "連線" 而後端尚未回報的主機視為正在連線.
+// MonitorView 為監看畫面: 頂端為兩列工具列, 上列為主機分頁, 下列左側為縮放控制項, 右側為選取
+// 中主機的裝置控制組; 其下為選取中主機的裝置區與程序卡片. 分頁只列出正在連線, 連線中, 重新連線中
+// 的主機與保留的分頁, 依側欄的主機順序; 保留的分頁於名稱右側帶有關閉鍵. 已按下 "連線" 而後端尚未回報的主機視為正在連線.
 export function MonitorView() {
   const t = useT();
   const hosts = useStore(hostsStore, (h) => h);
@@ -75,6 +76,10 @@ export function MonitorView() {
     [hosts, tabsState],
   );
   const current = tabs.find((h) => h.id === selected) ?? null;
+  const live = useStore(liveStore, (m) => (current ? m[current.id] : undefined));
+  // 與 HostBlock 顯示裝置區的條件相同: 尚無裝置資料時裝置控制組的按鍵停用.
+  const devices =
+    current && live?.devices && (current.state === "reconnecting" || (current.state === "connected" && live.has_sample)) ? live.devices : null;
   const spanMS = useStore(settingsStore, (s) => s?.monitor_span_ms) ?? defaultSpanMS;
   const minMS = useStore(choicesStore, (c) => c?.min_span_ms) ?? defaultMinMS;
   const maxMS = useStore(choicesStore, (c) => c?.max_monitor_span_ms) ?? defaultMaxMS;
@@ -97,8 +102,12 @@ export function MonitorView() {
             </Tab>
           ))}
         </TabList>
-        <ZoomControls span={spanMS * 1000} min={minMS * 1000} max={maxMS * 1000} onSpan={onSpan} />
-        <ChartsToggle />
+      </div>
+      <div className="toolbar controlbar">
+        <div className="control-time">
+          <ZoomControls span={spanMS * 1000} min={minMS * 1000} max={maxMS * 1000} onSpan={onSpan} />
+        </div>
+        <DeviceControls hostID={current?.id ?? ""} devices={devices} />
       </div>
       <div className="content">
         {tabs.length === 0 && <div className="empty-note">{t("monitor.noTabs")}</div>}

@@ -340,12 +340,6 @@ button:disabled {
   border-bottom: 0;
 }
 
-/* 縮放控制項與分頁垂直置中對齊. */
-.tabbar > .zoom-group {
-  flex: none;
-  margin-bottom: 3px;
-}
-
 /* 分頁過多時分頁列左右捲動, 捲軸永遠顯示於分頁上方, 分頁與下方內容區因此維持相連. 做法為把
    分頁列上下翻轉, 再把各分頁翻轉回來; 翻轉後的起始端即畫面上的底端. */
 .tabs {
@@ -455,7 +449,20 @@ button:disabled {
   outline-offset: 1px;
 }
 
-/* 縮放控制項: 標籤與其右側的外框. */
+/* 工具列下列: 左側為時間控制組, 右側為裝置控制組, 不換行. 外觀同 .toolbar. */
+.controlbar {
+  flex-wrap: nowrap;
+}
+
+.control-time {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+/* 縮放控制項與裝置控制組: 標籤與其右側的外框. */
 .zoom-group {
   display: inline-flex;
   align-items: center;
@@ -493,8 +500,10 @@ button:disabled {
   color: var(--text-2);
 }
 
-.zoom-btn:disabled {
+.zoom-btn:disabled,
+.zoom-btn[aria-disabled="true"] {
   opacity: 0.4;
+  cursor: default;
 }
 
 .zoom-btn:focus-visible {
@@ -601,7 +610,7 @@ button:disabled {
   min-width: 0;
 }
 
-/* 裝置區. 裝置小卡排成多列, 位於左側並填滿其餘的寬度, 右端為裝置清單按鍵與重設排列按鍵.
+/* 裝置區. 裝置小卡排成多列並填滿裝置區的寬度.
    各列的組成, 小卡的寬度比例與列高比例由程式決定 (見 devices/layout.ts), 裝置區的高度亦由
    程式以 flex 設定: 可收縮至各列最小高度的總和, 程序卡片因此不低於其最小高度. 精簡狀態的
    精簡小卡排成網格, 每列的張數依寬度與最小寬度 (--dev-card-min, 由程式設定) 決定, 同一列的
@@ -728,15 +737,6 @@ html.moving-card * {
   cursor: grabbing !important;
 }
 
-/* 裝置區右端的按鍵, 由上而下為裝置清單按鍵與重設排列按鍵, 靠裝置區頂端. */
-.devarea-tools {
-  flex: none;
-  align-self: flex-start;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 /* 標題列: 按住隱藏鍵以外的位置並拖曳即移動小卡, 游標為手形. */
 .dev-head {
   display: flex;
@@ -852,7 +852,7 @@ html.moving-card * {
   white-space: nowrap;
 }
 
-/* 只有圖示的方形按鍵: 曲線圖開關, 裝置清單按鍵與裝置小卡的隱藏鍵. 開啟狀態呈按下的外觀. */
+/* 只有圖示的方形按鍵: 側欄的按鍵與裝置小卡的隱藏鍵. 開啟狀態呈按下的外觀. */
 .icon-btn {
   flex: none;
   min-width: 28px;
@@ -890,12 +890,51 @@ html.moving-card * {
   padding: 0 4px;
 }
 
-/* 工具列最右端的曲線圖開關, 於監看畫面的分頁列中與縮放控制項垂直置中對齊. */
-.tabbar > .toolbar-icon {
-  margin-bottom: 3px;
+/* 裝置控制組的外框, 高度, 框線與圓角同 .zoom, 框內的按鍵以分隔線隔開. 不裁切內容 (不設
+   overflow), 因為裝置清單浮於按鍵下方; 兩端按鍵的圓角自行配合外框. 被隱藏的數量位於裝置清單
+   按鍵的圖示右側, 以強調色顯示. */
+.devctl {
+  display: inline-flex;
+  align-items: stretch;
+  height: 28px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
 }
 
-/* 裝置清單按鍵與其下方的裝置清單. 被隱藏的數量位於圖示右側, 以強調色顯示. */
+.devctl > * + * {
+  border-left: 1px solid var(--border-strong);
+}
+
+.devctl .zoom-btn {
+  width: auto;
+  min-width: 28px;
+  height: 100%;
+  padding: 0 6px;
+  gap: 4px;
+}
+
+.devctl > :first-child .zoom-btn,
+.devctl > .zoom-btn:first-child {
+  border-radius: 5px 0 0 5px;
+}
+
+.devctl > :last-child.zoom-btn {
+  border-radius: 0 5px 5px 0;
+}
+
+.devctl .zoom-btn:hover:not(:disabled):not([aria-disabled="true"]),
+.devctl .zoom-btn[aria-expanded="true"] {
+  background: var(--surface-2);
+}
+
+.devctl .zoom-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* 裝置清單按鍵與其下方的裝置清單. */
 .devlist-anchor {
   position: relative;
   flex: none;
@@ -908,19 +947,6 @@ html.moving-card * {
 }
 
 .side-icon-btn:hover:not([aria-pressed="true"]) {
-  background: var(--surface-2);
-}
-
-.devlist-btn {
-  border-color: var(--border);
-  background: var(--surface);
-}
-
-.devlist-btn:hover {
-  background: var(--surface-2);
-}
-
-.devlist-btn[aria-expanded="true"] {
   background: var(--surface-2);
 }
 
@@ -2355,23 +2381,18 @@ html.moving-card * {
   outline-offset: 1px;
 }
 
-/* 歷史畫面的工具列不換行; 寬度不足時先截斷曲線圖的操作說明, 再截斷標題. */
+/* 歷史畫面的工具列上列不換行; 寬度不足時截斷標題. */
 .history-toolbar {
   flex-wrap: nowrap;
 }
 
-/* 歷史畫面工具列的標題與固定時刻標籤. 此區填滿返回按鍵與操作說明之間的空間, 標題過長時
-   截斷而不使工具列換行, 固定時刻標籤緊接於標題之後. */
+/* 歷史畫面工具列上列的標題. 此區填滿返回按鍵右側的空間, 標題過長時截斷而不使工具列換行. */
 .history-head {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px 14px;
-}
-
-.history-head > .pin-tag {
-  flex: none;
 }
 
 .history-title {
@@ -2389,10 +2410,10 @@ html.moving-card * {
   text-overflow: ellipsis;
 }
 
-/* 曲線圖的操作說明, 位於 "Show All" 按鍵左側, 以淡色小字顯示. 其收縮比例遠大於標題, 寬度
-   不足時先以省略號截斷, 截斷至零之後標題才開始截斷; 完整說明於滑鼠停留時顯示. */
+/* 曲線圖的操作說明, 位於工具列下列時間控制組的右端, 以淡色小字顯示, 填滿其餘的寬度, 放不下時
+   以省略號截斷; 完整說明於滑鼠停留時顯示. */
 .history-hint {
-  flex: 0 100000 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
