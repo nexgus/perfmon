@@ -613,7 +613,7 @@ export interface SettingsData {
 // max_logical_cpu_curves 為一張 CPU 小卡至多加入曲線圖的邏輯 CPU 數.
 export interface Choices {
   curves: Curve[];
-  max_curves: number;
+  max_extra_curves: number;
   min_span_ms: number;
   max_monitor_span_ms: number;
   max_logical_cpu_curves: number;

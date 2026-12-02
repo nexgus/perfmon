@@ -400,10 +400,14 @@ func (s *Store) SetMonitorSpan(ms int64) error {
 	return s.update(func(d *Data) error { d.MonitorSpanMS = ms; return nil })
 }
 
-// SetCurves 設定曲線的選擇. 曲線不得重複, 順序依傳入者保留.
+// SetCurves 設定曲線的選擇. 曲線不得重複, 加選曲線至多 MaxExtraCurves 項, 順序依傳入者保留.
 func (s *Store) SetCurves(curves []Curve) error {
 	seen := map[Curve]bool{}
+	extra := 0
 	for _, c := range curves {
+		if isExtraCurve(c) {
+			extra++
+		}
 		if !validCurve(c) {
 			return invalid("curve %q", c)
 		}
@@ -412,8 +416,8 @@ func (s *Store) SetCurves(curves []Curve) error {
 		}
 		seen[c] = true
 	}
-	if len(curves) > MaxCurves {
-		return invalid("%d curves exceeds limit %d", len(curves), MaxCurves)
+	if extra > MaxExtraCurves {
+		return invalid("%d extra curves exceeds limit %d", extra, MaxExtraCurves)
 	}
 	return s.update(func(d *Data) error {
 		d.Curves = append([]Curve{}, curves...)

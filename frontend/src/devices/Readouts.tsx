@@ -135,13 +135,14 @@ export const GpuReadouts = memo(function GpuReadouts({ device, gpu, drawn }: { d
       : device.power_max_w
         ? t("value.pair", { used: power, total: t("unit.watt", { value: device.power_max_w }) })
         : t("unit.watt", { value: power });
-  const sw = (c: Curve) => (drawn.has(c) ? curveColor[c] : null);
+  const sw = (c: Curve) => (drawn.has(c) ? curveColor(c) : null);
+  const bar = (c: Curve) => (drawn.has(c) ? (curveColor(c) ?? "--text-3") : "--text-3");
   const small: [string, string | null, Curve][] = [
     [t("readout.temp"), temp === null ? null : t("unit.celsius", { value: temp }), "temp"],
     [t("readout.fan"), fan === null ? null : t("unit.percent", { value: fan }), "fan"],
     [t("readout.power"), powerText, "power"],
   ];
-  const util = <Meter label={t("readout.util")} swatch={sw("util")} pct={v(gpu?.util)} color={curveColor.util} />;
+  const util = <Meter label={t("readout.util")} swatch={sw("util")} pct={v(gpu?.util)} color={bar("util")} />;
   const memLine = memText(used, total, units, t);
   // 使用率類的讀數: 支援 GPM 的 GPU 為 UTIL 與三項 GPM 指標, 排成兩行兩欄; 不支援 GPM 的 GPU
   // 只有 UTIL, 佔滿一行.
@@ -150,15 +151,15 @@ export const GpuReadouts = memo(function GpuReadouts({ device, gpu, drawn }: { d
       {device.gpm ? (
         <div className="meter-pairs">
           {util}
-          <Meter label={t("readout.smUtil")} swatch={sw("sm_util")} pct={v(gpu?.sm_util)} color={curveColor.sm_util} />
-          <Meter label={t("readout.smOcc")} swatch={sw("sm_occupancy")} pct={v(gpu?.sm_occupancy)} color={curveColor.sm_occupancy} />
-          <Meter label={t("readout.tensor")} swatch={sw("tensor_util")} pct={v(gpu?.tensor_util)} color={curveColor.tensor_util} />
+          <Meter label={t("readout.smUtil")} swatch={sw("sm_util")} pct={v(gpu?.sm_util)} color={bar("sm_util")} />
+          <Meter label={t("readout.smOcc")} swatch={sw("sm_occupancy")} pct={v(gpu?.sm_occupancy)} color={bar("sm_occupancy")} />
+          <Meter label={t("readout.tensor")} swatch={sw("tensor_util")} pct={v(gpu?.tensor_util)} color={bar("tensor_util")} />
         </div>
       ) : (
         util
       )}
       {total ? (
-        <Meter label={t("readout.mem")} swatch={sw("mem")} pct={memPct} color={curveColor.mem} usage={{ text: memLine }} />
+        <Meter label={t("readout.mem")} swatch={sw("mem")} pct={memPct} color={bar("mem")} usage={{ text: memLine }} />
       ) : (
         <TextLine label={t("readout.mem")} text={memLine} />
       )}
@@ -210,9 +211,9 @@ export const SysReadouts = memo(function SysReadouts({
   const tasks = v(system?.tasks);
   return (
     <>
-      <Meter label={t("readout.pressureCpu")} swatch={sw("pressure_cpu", "--curve-util")} pct={v(system?.pressure_cpu)} color="--curve-util" />
-      <Meter label={t("readout.pressureIo")} swatch={sw("pressure_io", "--curve-clk-mem")} pct={v(system?.pressure_io)} color="--curve-clk-mem" />
-      <Meter label={t("readout.pressureMemory")} swatch={sw("pressure_memory", "--curve-mem")} pct={v(system?.pressure_memory)} color="--curve-mem" />
+      <Meter label={t("readout.pressureCpu")} swatch={sw("pressure_cpu", "--curve-1")} pct={v(system?.pressure_cpu)} color="--curve-1" />
+      <Meter label={t("readout.pressureIo")} swatch={sw("pressure_io", "--curve-3")} pct={v(system?.pressure_io)} color="--curve-3" />
+      <Meter label={t("readout.pressureMemory")} swatch={sw("pressure_memory", "--curve-2")} pct={v(system?.pressure_memory)} color="--curve-2" />
       <TextLine label={t("readout.loadAvg")} text={loadText(load, t)} />
       <div className="readout-small">
         <span className="readout-cell">
@@ -249,11 +250,11 @@ function swapPercent(m: MemoryReading): number | null {
 // ramParts 為 RAM 橫條與 RAM 分項的五段, 依序為 used, shared, compressed, buffers 與 cache;
 // color 為各段的顏色, label 為分項名稱的文字鍵.
 const ramParts = [
-  { key: "used", color: "--curve-mem", label: "readout.memUsed" },
-  { key: "shared", color: "--curve-power", label: "readout.memShared" },
-  { key: "compressed", color: "--curve-clk-mem", label: "readout.memCompressed" },
-  { key: "buffers", color: "--curve-fan", label: "readout.memBuffers" },
-  { key: "cache", color: "--curve-clk-gpu", label: "readout.memCache" },
+  { key: "used", color: "--curve-2", label: "readout.memUsed" },
+  { key: "shared", color: "--curve-3", label: "readout.memShared" },
+  { key: "compressed", color: "--curve-4", label: "readout.memCompressed" },
+  { key: "buffers", color: "--curve-5", label: "readout.memBuffers" },
+  { key: "cache", color: "--curve-6", label: "readout.memCache" },
 ] as const;
 
 // ramBreakdown 回傳 RAM 五段的用量 (位元組), 依 ramParts 的順序; used 段為已使用量減去 shared
@@ -306,10 +307,10 @@ export const MemReadouts = memo(function MemReadouts({ memory, drawn }: { memory
     <>
       <Meter
         label={t("readout.ram")}
-        swatch={drawn.has("ram") ? "--curve-mem" : null}
+        swatch={drawn.has("ram") ? "--curve-2" : null}
         usage={{ text: m ? memText(v(m.used), m.total, units, t) : null }}
         pct={ramPercent(m)}
-        color="--curve-mem"
+        color="--curve-2"
         segments={segments}
       />
       {parts && <RamParts parts={parts} units={units} />}
@@ -320,21 +321,21 @@ export const MemReadouts = memo(function MemReadouts({ memory, drawn }: { memory
           label={t("readout.swap")}
           usage={{ text: m ? memText(v(m.swap_used), m.swap_total, units, t) : null }}
           pct={m ? swapPercent(m) : null}
-          color="--curve-mem"
+          color="--curve-2"
         />
       )}
     </>
   );
 });
 
-// cellColor 回傳邏輯 CPU 小格的填色: 0% 為 --grid, 100% 為 --curve-util, 其間依使用率混合;
+// cellColor 回傳邏輯 CPU 小格的填色: 0% 為 --grid, 100% 為 --curve-1, 其間依使用率混合;
 // 沒有數值時不填色.
 function cellColor(pct: number | null): string | undefined {
   if (pct === null) {
     return undefined;
   }
   const p = Math.max(0, Math.min(100, pct));
-  return `color-mix(in srgb, var(--curve-util) ${p}%, var(--grid))`;
+  return `color-mix(in srgb, var(--curve-1) ${p}%, var(--grid))`;
 }
 
 interface Hover {
@@ -399,7 +400,7 @@ export const CpuReadouts = memo(function CpuReadouts({ cpu, reading, picks, max,
 
   return (
     <>
-      <Meter label={t("readout.util")} swatch={drawn.has("util") ? "--curve-util" : null} pct={v(reading?.util)} color="--curve-util" />
+      <Meter label={t("readout.util")} swatch={drawn.has("util") ? "--curve-1" : null} pct={v(reading?.util)} color="--curve-1" />
       <div className="lcpu-area" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
         {sections.map((s) => (
           <div key={s.label} className="lcpu-section">

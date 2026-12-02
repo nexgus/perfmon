@@ -392,16 +392,16 @@ function compactCard(
     const p = r.system?.pressure_cpu ?? null;
     const l1 = r.load?.[0] ?? null;
     items = [
-      { label: t("readout.pressureCpu"), text: p === null ? null : t("unit.percent", { value: p }), pct: p, color: "--curve-util" },
+      { label: t("readout.pressureCpu"), text: p === null ? null : t("unit.percent", { value: p }), pct: p, color: "--curve-1" },
       { label: t("readout.load"), text: l1 === null ? null : l1.toFixed(1) },
     ];
   } else if (d.kind === "cpu") {
     const u = r.cpu(d.id)?.util ?? null;
-    items = [{ label: t("readout.util"), text: u === null ? null : t("unit.percent", { value: u }), pct: u, color: "--curve-util" }];
+    items = [{ label: t("readout.util"), text: u === null ? null : t("unit.percent", { value: u }), pct: u, color: "--curve-1" }];
   } else if (d.kind === "mem") {
     const ram = ramPercent(r.memory);
     items = [
-      { label: t("readout.ram"), text: ram === null ? null : t("unit.percent", { value: ram }), pct: ram, color: "--curve-mem" },
+      { label: t("readout.ram"), text: ram === null ? null : t("unit.percent", { value: ram }), pct: ram, color: "--curve-2" },
     ];
   } else {
     const g = r.gpu(d.id);
@@ -409,8 +409,8 @@ function compactCard(
     const total = d.gpu?.mem_total;
     const mem = g && g.mem_used !== null && total ? Math.round((g.mem_used / total) * 100) : null;
     items = [
-      { label: t("readout.util"), text: u === null ? null : t("unit.percent", { value: u }), pct: u, color: "--curve-util" },
-      { label: t("readout.mem"), text: mem === null ? null : t("unit.percent", { value: mem }), pct: mem, color: "--curve-mem" },
+      { label: t("readout.util"), text: u === null ? null : t("unit.percent", { value: u }), pct: u, color: "--curve-1" },
+      { label: t("readout.mem"), text: mem === null ? null : t("unit.percent", { value: mem }), pct: mem, color: "--curve-2" },
     ];
   }
   return <CompactCard key={d.key} deviceKey={d.key} label={deviceLabel(d, t)} items={items} placeholder={placeholder} onGrab={onGrab} />;

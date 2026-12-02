@@ -82,8 +82,14 @@ const (
 	CurveClockMem    Curve = "clock_mem"
 )
 
-// MaxCurves 為同一張圖的曲線數上限, 等於曲線顏色的數目.
-const MaxCurves = 10
+// MaxExtraCurves 為加選曲線 (使用率與記憶體佔比以外的曲線) 的數目上限, 等於曲線色表扣除
+// 使用率與記憶體佔比兩個固定顏色後剩餘的顏色數.
+const MaxExtraCurves = 5
+
+// isExtraCurve 判斷曲線是否為加選曲線, 即使用率與記憶體佔比以外的曲線.
+func isExtraCurve(c Curve) bool {
+	return c != CurveUtil && c != CurveMem
+}
 
 // 各項可選值的完整清單. 呼叫端不得修改回傳的切片, 故以函數提供副本.
 
@@ -481,11 +487,19 @@ func (d *Data) sanitize() {
 	} else {
 		seen := map[Curve]bool{}
 		curves := []Curve{}
+		extra := 0
 		for _, c := range d.Curves {
-			if validCurve(c) && !seen[c] {
-				seen[c] = true
-				curves = append(curves, c)
+			if !validCurve(c) || seen[c] {
+				continue
 			}
+			if isExtraCurve(c) {
+				if extra >= MaxExtraCurves {
+					continue
+				}
+				extra++
+			}
+			seen[c] = true
+			curves = append(curves, c)
 		}
 		d.Curves = curves
 	}

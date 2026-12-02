@@ -273,7 +273,7 @@ const settings: SettingsData = {
 
 const choices: Choices = {
   curves: ["util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu", "clock_mem"],
-  max_curves: 10,
+  max_extra_curves: 5,
   min_span_ms: 60_000,
   max_monitor_span_ms: 86_400_000,
   max_logical_cpu_curves: 6,

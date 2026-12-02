@@ -45,7 +45,7 @@ func TestDefaults(t *testing.T) {
 	if !reflect.DeepEqual(d.Curves, []Curve{CurveUtil, CurveMem}) {
 		t.Errorf("curves = %v", d.Curves)
 	}
-	if len(AllCurves()) != MaxCurves {
+	if len(AllCurves()) != 10 {
 		t.Errorf("option counts wrong")
 	}
 	want := []Curve{"util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power",
@@ -318,8 +318,15 @@ func TestSetterRanges(t *testing.T) {
 	if err := s.SetCurves([]Curve{"bogus"}); err == nil {
 		t.Error("unknown curve accepted")
 	}
-	if err := s.SetCurves(AllCurves()); err != nil {
-		t.Errorf("all %d curves: %v", MaxCurves, err)
+	if err := s.SetCurves(AllCurves()); err == nil {
+		t.Error("6 extra curves accepted")
+	}
+	if err := s.SetCurves(AllCurves()[:MaxExtraCurves+2]); err != nil {
+		t.Errorf("utilization, memory and %d extra curves: %v", MaxExtraCurves, err)
+	}
+	if err := s.SetCurves([]Curve{CurveTemp, CurveUtil, CurveFan, CurveMem}); err != nil ||
+		!reflect.DeepEqual(s.Snapshot().Curves, []Curve{CurveTemp, CurveUtil, CurveFan, CurveMem}) {
+		t.Errorf("insertion order not kept: %v, %v", err, s.Snapshot().Curves)
 	}
 	if err := s.SetCurves([]Curve{CurveTensorUtil, CurveSMUtil, CurveSMOccupancy}); err != nil ||
 		!reflect.DeepEqual(s.Snapshot().Curves, []Curve{CurveTensorUtil, CurveSMUtil, CurveSMOccupancy}) {
@@ -529,6 +536,16 @@ func TestLoadIgnoresHistoryRange(t *testing.T) {
 		if strings.Contains(string(raw), key) {
 			t.Errorf("rewritten file still has %s: %s", key, raw)
 		}
+	}
+}
+
+func TestLoadTruncatesExtraCurves(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, `{"curves":["temp","util","power","sm_util","mem","fan","clock_mem","tensor_util","clock_gpu"]}`)
+	s := mustOpen(t, dir)
+	want := []Curve{CurveTemp, CurveUtil, CurvePower, CurveSMUtil, CurveMem, CurveFan, CurveClockMem}
+	if got := s.Snapshot().Curves; !reflect.DeepEqual(got, want) {
+		t.Errorf("curves = %v, want %v", got, want)
 	}
 }
 

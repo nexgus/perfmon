@@ -142,7 +142,7 @@ export interface Readings {
 }
 
 // logicalColors 為邏輯 CPU 曲線可取用的顏色, 依取用的先後.
-export const logicalColors = ["--curve-mem", "--curve-temp", "--curve-fan", "--curve-power", "--curve-clk-gpu", "--curve-clk-mem"];
+export const logicalColors = ["--curve-2", "--curve-3", "--curve-4", "--curve-5", "--curve-6", "--curve-7"];
 
 const defaultMaxLogical = 6;
 

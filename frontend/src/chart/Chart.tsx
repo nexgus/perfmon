@@ -11,7 +11,7 @@ import type { SharedHover } from "./hoverStore";
 
 export interface ChartSeries {
   key: string;
-  // color 為曲線顏色的 CSS 變數名稱, 例如 "--curve-util".
+  // color 為曲線顏色的 CSS 變數名稱, 例如 "--curve-1".
   color: string;
   // label 為圖例的名稱; scaleLabel 為圖例中滿刻度的說明, 可省略.
   label: string;

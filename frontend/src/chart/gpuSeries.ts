@@ -6,18 +6,49 @@ import type { ChartData, ChartGap, ChartSeries } from "./Chart";
 // allCurves 為曲線選單的順序, 亦為圖例與曲線的繪製順序.
 export const allCurves: Curve[] = ["util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu", "clock_mem"];
 
-export const curveColor: Record<Curve, string> = {
-  util: "--curve-util",
-  sm_util: "--curve-sm-util",
-  sm_occupancy: "--curve-sm-occ",
-  tensor_util: "--curve-tensor",
-  mem: "--curve-mem",
-  temp: "--curve-temp",
-  fan: "--curve-fan",
-  power: "--curve-power",
-  clock_gpu: "--curve-clk-gpu",
-  clock_mem: "--curve-clk-mem",
-};
+// extraCurveColors 為加選曲線 (使用率與記憶體佔比以外的曲線) 可取用的顏色, 依取用的先後.
+const extraCurveColors = ["--curve-3", "--curve-4", "--curve-5", "--curve-6", "--curve-7"];
+
+// extraAssigned 為各加選曲線所取用的顏色 (extraCurveColors 的索引), 曲線的選擇為全域設定,
+// 故所有主機, 所有 GPU 小卡, 監看畫面與歷史畫面共用, 只存在於程式執行期間. 曲線移除時釋出其
+// 顏色, 其餘曲線的顏色不變; 重新啟動程式後依記住的先後重新取用.
+const extraAssigned = new Map<Curve, number>();
+
+// assignCurveColors 依曲線的選擇 (依加入的先後) 更新加選曲線的顏色: 已取用者維持不變, 新加入者
+// 取目前未被使用的第一種顏色, 已移除者釋出其顏色. 重複呼叫並傳入相同的選擇不會有變化.
+export function assignCurveColors(curves: Curve[]): void {
+  const extras: Curve[] = curves.filter((c) => c !== "util" && c !== "mem");
+  for (const c of [...extraAssigned.keys()]) {
+    if (!extras.includes(c)) {
+      extraAssigned.delete(c);
+    }
+  }
+  const used = new Set(extraAssigned.values());
+  for (const c of extras) {
+    if (extraAssigned.has(c)) {
+      continue;
+    }
+    let i = 0;
+    while (used.has(i) && i < extraCurveColors.length - 1) {
+      i++;
+    }
+    used.add(i);
+    extraAssigned.set(c, i);
+  }
+}
+
+// curveColor 回傳曲線的顏色 (CSS 變數名稱). 使用率與記憶體佔比的顏色固定; 加選曲線的顏色見
+// assignCurveColors, 尚未取得顏色者 (未被選取) 回傳 null.
+export function curveColor(c: Curve): string | null {
+  if (c === "util") {
+    return "--curve-1";
+  }
+  if (c === "mem") {
+    return "--curve-2";
+  }
+  const i = extraAssigned.get(c);
+  return i === undefined ? null : extraCurveColors[i];
+}
 
 export const curveField: Record<Curve, Field> = {
   util: "util",
@@ -111,6 +142,7 @@ export function gpuSeries(
 ): ChartSeries[] {
   const g = res.gpus?.find((x) => x.id === gpuID);
   const out: ChartSeries[] = [];
+  assignCurveColors(curves);
   const pctWidest = t("unit.percent", { value: 100 });
   for (const c of allCurves) {
     if (!curves.includes(c)) {
@@ -118,7 +150,7 @@ export function gpuSeries(
     }
     const d = g?.fields[curveField[c]] ?? null;
     const avg = d?.avg ?? res.times.map(() => null);
-    const base = { key: c, color: curveColor[c], label: t(`legend.${c}`) };
+    const base = { key: c, color: curveColor(c) ?? "--text-3", label: t(`legend.${c}`) };
     if (c === "util" || c === "sm_util" || c === "sm_occupancy" || c === "tensor_util") {
       if (c !== "util" && !hasValue(d)) {
         continue;

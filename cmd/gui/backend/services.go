@@ -105,11 +105,11 @@ func (s *RecordingService) Info(path string) (RecordingInfo, error) {
 type SettingsService struct{ b *Backend }
 
 // Choices 為各項設定的可選值. MinSpanMS 與 MaxMonitorSpanMS 為顯示範圍長度的下限與
-// 監看畫面的上限, 單位為毫秒. MaxLogicalCPUCurves 為一張 CPU 小卡至多加入曲線圖的邏輯
+// 監看畫面的上限, 單位為毫秒. MaxExtraCurves 為加選曲線的數目上限. MaxLogicalCPUCurves 為一張 CPU 小卡至多加入曲線圖的邏輯
 // CPU 數.
 type Choices struct {
 	Curves              []settings.Curve `json:"curves"`
-	MaxCurves           int              `json:"max_curves"`
+	MaxExtraCurves      int              `json:"max_extra_curves"`
 	MinSpanMS           int64            `json:"min_span_ms"`
 	MaxMonitorSpanMS    int64            `json:"max_monitor_span_ms"`
 	MaxLogicalCPUCurves int              `json:"max_logical_cpu_curves"`
@@ -121,7 +121,7 @@ func (s *SettingsService) Get() settings.Data { return s.b.store.Snapshot() }
 // Choices 回傳各項設定的可選值.
 func (s *SettingsService) Choices() Choices {
 	return Choices{
-		Curves: settings.AllCurves(), MaxCurves: settings.MaxCurves,
+		Curves: settings.AllCurves(), MaxExtraCurves: settings.MaxExtraCurves,
 		MinSpanMS: settings.MinSpanMS, MaxMonitorSpanMS: settings.MaxMonitorSpanMS,
 		MaxLogicalCPUCurves: settings.MaxLogicalCPUCurves,
 	}
@@ -160,7 +160,7 @@ func (s *SettingsService) SetMonitorSpan(ms int64) error {
 	return toErr(s.b.store.SetMonitorSpan(ms))
 }
 
-// SetCurves 變更曲線的選擇, 依傳入的順序保留, 不得重複, 至多 MaxCurves 條, 可為空.
+// SetCurves 變更曲線的選擇, 依傳入的順序保留, 不得重複, 加選曲線 (使用率與記憶體佔比以外) 至多 MaxExtraCurves 條, 可為空.
 func (s *SettingsService) SetCurves(curves []settings.Curve) error {
 	if curves == nil {
 		curves = []settings.Curve{}

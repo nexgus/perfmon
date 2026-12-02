@@ -1,6 +1,6 @@
 import { useId } from "react";
 import type { Appearance, Curve, Language, SizeUnits } from "../api/types";
-import { allCurves, curveColor } from "../chart/gpuSeries";
+import { allCurves, assignCurveColors, curveColor } from "../chart/gpuSeries";
 import { useT } from "../i18n";
 import { choicesStore, defaultCurves, setAppearance, setCurves, setLanguage, setCardsPerRow, setSizeUnits, settingsStore, useCardsPerRow, useSizeUnits } from "../state/app";
 import { useStore } from "../state/store";
@@ -9,6 +9,12 @@ const appearances: Appearance[] = ["system", "light", "dark"];
 const languages: Language[] = ["en", "zh-TW"];
 const sizeUnitsList: SizeUnits[] = ["binary", "decimal"];
 const cardsPerRowList: number[] = Array.from({ length: 12 }, (_, i) => i + 1);
+
+// defaultMaxExtra 為尚未取得可選值時的加選曲線上限.
+const defaultMaxExtra = 5;
+
+// isExtra 判斷曲線是否為加選曲線, 即使用率與記憶體佔比以外的曲線.
+const isExtra = (c: Curve) => c !== "util" && c !== "mem";
 
 // SettingsPage 為設定頁面, 含外觀, 語言, 容量單位, 每列張數與曲線五項, 選擇後立即生效並記住.
 export function SettingsPage() {
@@ -23,9 +29,11 @@ export function SettingsPage() {
   const cardsID = useId();
   const curvesID = useId();
   const curves = useStore(settingsStore, (s) => s?.curves) ?? defaultCurves;
-  const maxCurves = useStore(choicesStore, (c) => c?.max_curves) ?? allCurves.length;
+  const maxExtra = useStore(choicesStore, (c) => c?.max_extra_curves) ?? defaultMaxExtra;
+  const extraCount = curves.filter(isExtra).length;
+  assignCurveColors(curves);
   const toggleCurve = (c: Curve, on: boolean) => {
-    void setCurves(allCurves.filter((x) => (x === c ? on : curves.includes(x))));
+    void setCurves(on ? [...curves, c] : curves.filter((x) => x !== c));
   };
   return (
     <main className="main">
@@ -123,10 +131,10 @@ export function SettingsPage() {
                       type="checkbox"
                       className="check"
                       checked={checked}
-                      disabled={!checked && curves.length >= maxCurves}
+                      disabled={!checked && isExtra(c) && extraCount >= maxExtra}
                       onChange={(e) => toggleCurve(c, e.target.checked)}
                     />
-                    <span className="curves-swatch" style={{ background: `var(${curveColor[c]})` }} />
+                    <span className="curves-swatch" style={{ background: checked ? `var(${curveColor(c) ?? "--text-3"})` : "transparent" }} />
                     <label htmlFor={id}>{t(`curve.${c}`)}</label>
                   </div>
                 );

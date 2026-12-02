@@ -23,9 +23,9 @@ function percentSeries(res: QueryResult, key: string, color: string, label: stri
 export function sysSeries(res: QueryResult, t: Translator): ChartSeries[] {
   const s = res.system;
   return [
-    percentSeries(res, "pressure_cpu", "--curve-util", t("legend.pressureCpu"), s?.pressure_cpu, t),
-    percentSeries(res, "pressure_io", "--curve-clk-mem", t("legend.pressureIo"), s?.pressure_io, t),
-    percentSeries(res, "pressure_memory", "--curve-mem", t("legend.pressureMemory"), s?.pressure_memory, t),
+    percentSeries(res, "pressure_cpu", "--curve-1", t("legend.pressureCpu"), s?.pressure_cpu, t),
+    percentSeries(res, "pressure_io", "--curve-3", t("legend.pressureIo"), s?.pressure_io, t),
+    percentSeries(res, "pressure_memory", "--curve-2", t("legend.pressureMemory"), s?.pressure_memory, t),
   ];
 }
 
@@ -33,7 +33,7 @@ export function sysSeries(res: QueryResult, t: Translator): ChartSeries[] {
 // onRemove 移除一個邏輯 CPU 的曲線.
 export function cpuSeries(res: QueryResult, cpuID: number, picks: LogicalPick[], t: Translator, onRemove: (id: number) => void): ChartSeries[] {
   const util = res.cpus?.find((c) => c.id === cpuID)?.util;
-  const out = [percentSeries(res, "util", "--curve-util", t("legend.util"), util, t)];
+  const out = [percentSeries(res, "util", "--curve-1", t("legend.util"), util, t)];
   for (const p of picks) {
     const s = percentSeries(res, `logical:${p.id}`, p.color, t("legend.logical", { id: p.id }), res.logical_cpus?.[String(p.id)], t);
     s.onRemove = () => onRemove(p.id);
@@ -45,5 +45,5 @@ export function cpuSeries(res: QueryResult, cpuID: number, picks: LogicalPick[],
 
 // memSeries 回傳記憶體小卡的曲線, 即 RAM 的佔比.
 export function memSeries(res: QueryResult, t: Translator): ChartSeries[] {
-  return [percentSeries(res, "ram", "--curve-mem", t("legend.ram"), res.memory?.ram, t)];
+  return [percentSeries(res, "ram", "--curve-2", t("legend.ram"), res.memory?.ram, t)];
 }

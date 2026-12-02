@@ -341,7 +341,7 @@
   "settings.sizeUnitsHint": "Used for memory and recording file sizes. GiB is an ISO/IEC 80000-13 binary prefix; GB is an SI prefix.",
   "settings.cardsPerRow": "Device Chart Card Layout",
   "settings.cardsPerRowHint": "When monitoring a host or viewing a recording, each CPU, memory and GPU is shown as a chart card with its readings and charts. This sets how many cards go in each row, and also applies to the smaller cards shown when charts are hidden. Auto fits as many as the screen width allows; if the width cannot fit the chosen number, as many as fit are shown.",
-  "settings.curvesHint": "Drawn on GPU charts on the monitor and history screens.",
+  "settings.curvesHint": "Drawn on GPU charts on the monitor and history screens. Up to 5 curves besides Utilization and Memory can be selected, so that every curve has a distinct color.",
   "appearance.system": "System",
   "appearance.light": "Light",
   "appearance.dark": "Dark",
