@@ -6,7 +6,7 @@ import { init } from "./state/app";
 import "./styles/theme.css";
 import "./styles/app.css";
 
-// 除錯建置 (build.sh --diag) 才載入除錯記錄程式; 一般建置時此條件為靜態的假, Vite
+// 除錯建置 (build.sh 未傳入 --release) 才載入除錯記錄程式; 發行版建置時此條件為靜態的假, Vite
 // 連同該程式的 chunk 一併移除. 盡早載入以攔截啟動期間的錯誤.
 if (import.meta.env.VITE_PERFMON_DIAG === "1") {
   void import("./diag/capture");

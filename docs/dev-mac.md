@@ -130,11 +130,13 @@ cd ~/perfmon
 bash build.sh --all
 ```
 
-建置除錯版 GUI, 執行時把日誌, 前端錯誤與使用者操作寫入日誌檔 `diag.log` (macOS 位於 `~/Library/Logs/PerfMon-diag/`, Windows 位於 `%LocalAppData%\PerfMon\diag\`, 其下以啟動時間命名子目錄), 兩個 GUI 執行檔的檔名在版本之後加上 `-diag`. 此選項不可與 `--all` 並用:
+上列兩道指令預設建置除錯版. 除錯版 GUI 執行時把日誌, 前端錯誤與使用者操作寫入日誌檔 `diag.log` (macOS 位於 `~/Library/Logs/PerfMon-diag/`, Windows 位於 `%LocalAppData%\PerfMon\diag\`, 其下以啟動時間命名子目錄). 除錯版的 GUI 執行檔與安裝包, 檔名皆在版本之後加上 `-debug`.
+
+建置不含除錯記錄的發行版時, 傳入 `--release` (或 `-R`), 可與 `--all` 並用:
 
 ```sh
 cd ~/perfmon
-bash build.sh --diag
+bash build.sh --all --release
 ```
 
 建置過程中, npm 可能顯示下列兩類訊息. 這兩類訊息不影響建置, 不需處理:
@@ -142,7 +144,7 @@ bash build.sh --diag
 - 提示有套件存在安全性弱點 (`vulnerabilities`), 並建議執行 `npm audit fix --force`. 請勿執行該指令, 該指令會變更本專案鎖定的套件版本.
 - 以 `npm warn install-scripts` 開頭的數行警告.
 
-產出皆位於 `bin/` 目錄, 檔名中的 `<版本>` 由版本號碼與 commit 代碼組成, 例如 `0.1.0+5edbe3e`. 工作目錄有尚未 commit 的修改時, 版本後方會再加上 `-dirty`.
+產出皆位於 `bin/` 目錄, 檔名中的 `<版本>` 由版本號碼與 commit 代碼組成, 例如 `0.1.0+5edbe3e`. 工作目錄有尚未 commit 的修改時, 版本後方會再加上 `-dirty`. 下表列出發行版的檔名, 除錯版的 GUI 執行檔與安裝包另在版本之後加上 `-debug`, 例如 `perfmon-<版本>-debug-darwin-arm64`.
 
 | 檔案 | 用途 | 產生的指令 |
 |---|---|---|

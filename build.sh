@@ -2,16 +2,17 @@
 # 建置 perfmon 的遠端程式與本機 GUI "PerfMon", 傳入 --all 時另行打包安裝包.
 # 全部於 macOS 上建置, 可用 bash 或 zsh 執行.
 #
-# 用法: bash build.sh [-a|--all] [-d|--diag]
+# 用法: bash build.sh [-a|--all] [-R|--release]
 #   不傳入選項時建置三個執行檔: 遠端程式 (linux/amd64), GUI (darwin/arm64) 與
 #   GUI (windows/amd64).
-#   -a, --all  另建置 macOS 的 .app 與 .pkg, 以及 Windows 的 .msi.
-#   -d, --diag 建置除錯版 GUI. 除錯版以 Go 建置標籤 diag 與 devtools 建置, 前端
-#              以 VITE_PERFMON_DIAG=1 建置, 執行時把原有日誌, 前端錯誤與使用者
-#              操作寫入日誌檔 diag.log. 日誌檔位於啟動時間命名的子目錄下, 根目錄
-#              在 macOS 為 ~/Library/Logs/PerfMon-diag/, 在 Windows 為
-#              %LocalAppData%\PerfMon\diag\. 兩個 GUI 執行檔的檔名在完整版本字串
-#              之後加上 -diag. 不得與 --all 並用, 以免做出含除錯記錄的安裝包.
+#   -a, --all     另建置 macOS 的 .app 與 .pkg, 以及 Windows 的 .msi.
+#   -R, --release 以發行版建置 GUI 與安裝包, 不含除錯記錄.
+#
+# 未傳入 --release 時建置除錯版. 除錯版 GUI 以 Go 建置標籤 diag 與 devtools 建置,
+# 前端以 VITE_PERFMON_DIAG=1 建置, 執行時把原有日誌, 前端錯誤與使用者操作寫入
+# 日誌檔 diag.log. 日誌檔位於啟動時間命名的子目錄下, 根目錄在 macOS 為
+# ~/Library/Logs/PerfMon-diag/, 在 Windows 為 %LocalAppData%\PerfMon\diag\.
+# 除錯版的兩個 GUI 執行檔與三個安裝包, 檔名皆在完整版本字串之後加上 -debug.
 #
 # 建置順序為遠端程式, 前端與第三方授權清單, GUI 執行檔, 最後打包. GUI 以
 # go:embed 內嵌剛建好的遠端程式. 第三方授權清單每次建置皆重新產生, 寫入
@@ -24,9 +25,9 @@
 #   perfmon-<完整版本>-darwin-arm64.app    (--all)
 #   perfmon-<完整版本>-darwin-arm64.pkg    (--all)
 #   perfmon-<完整版本>-windows-amd64.msi   (--all)
-#   傳入 --diag 時, 兩個 GUI 執行檔改為 perfmon-<完整版本>-diag-darwin-arm64 與
-#   perfmon-<完整版本>-diag-windows-amd64.exe.
-#   perfmon                                指向本次 darwin 執行檔的符號連結
+#   上列 GUI 執行檔與安裝包為發行版的檔名; 除錯版例如
+#   perfmon-<完整版本>-debug-darwin-arm64.
+#   perfmon                               指向本次 darwin 執行檔的符號連結
 # 建置前先將 bin/ 內的舊產出依版本段歸檔至 bin/archive/<版本>/.
 
 # 取得本檔路徑並判斷是否被 source. bash 與 zsh 取法不同, zsh 的語法以 eval 包住,
@@ -67,17 +68,17 @@ ROOT_DIR=$(pwd)
 
 # usage 輸出用法說明.
 function usage {
-    echo "usage: build.sh [-a|--all] [-d|--diag]"
-    echo "  -a, --all   also build the .app, .pkg and .msi installers"
-    echo "  -d, --diag  build the GUI with diagnostic logging (cannot be combined with --all)"
+    echo "usage: build.sh [-a|--all] [-R|--release]"
+    echo "  -a, --all      also build the .app, .pkg and .msi installers"
+    echo "  -R, --release  build without diagnostic logging (default: debug build with diagnostic logging)"
 }
 
 BUILD_ALL=0
-BUILD_DIAG=0
+BUILD_RELEASE=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         -a|--all) BUILD_ALL=1 ;;
-        -d|--diag) BUILD_DIAG=1 ;;
+        -R|--release) BUILD_RELEASE=1 ;;
         *)
             echo "Error: unknown option: $1" >&2
             usage >&2
@@ -87,20 +88,14 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 
-if [ "$BUILD_DIAG" = 1 ] && [ "$BUILD_ALL" = 1 ]; then
-    echo "Error: --diag cannot be combined with --all." >&2
-    usage >&2
-    exit 2
-fi
-
-# 除錯版的前端環境變數, Go 建置標籤與 GUI 檔名後綴; 一般建置三者皆維持原狀.
-DIAG_FRONTEND=""
-GUI_TAGS="production"
-DIAG_SUFFIX=""
-if [ "$BUILD_DIAG" = 1 ]; then
-    DIAG_FRONTEND=1
-    GUI_TAGS="production,devtools,diag"
-    DIAG_SUFFIX="-diag"
+# 除錯版的前端環境變數, Go 建置標籤與 GUI 及安裝包的檔名後綴; 發行版三者皆不加.
+DIAG_FRONTEND=1
+GUI_TAGS="production,devtools,diag"
+DEBUG_SUFFIX="-debug"
+if [ "$BUILD_RELEASE" = 1 ]; then
+    DIAG_FRONTEND=""
+    GUI_TAGS="production"
+    DEBUG_SUFFIX=""
 fi
 
 OUT_DIR=bin
@@ -144,11 +139,11 @@ BUILDDATE=$(date +%Y-%m-%dT%H:%M:%S%z | sed -E 's/([+-][0-9]{2})([0-9]{2})$/\1:\
 VERLD="-X perfmon/internal/version.GitCommitHash=${COMMIT} -X perfmon/internal/version.BuildDate=${BUILDDATE}"
 
 CLI_OUT="perfmon-${FULLVER}-linux-amd64.bin"
-MAC_OUT="perfmon-${FULLVER}${DIAG_SUFFIX}-darwin-arm64"
-WIN_OUT="perfmon-${FULLVER}${DIAG_SUFFIX}-windows-amd64.exe"
-APP_OUT="perfmon-${FULLVER}-darwin-arm64.app"
-PKG_OUT="perfmon-${FULLVER}-darwin-arm64.pkg"
-MSI_OUT="perfmon-${FULLVER}-windows-amd64.msi"
+MAC_OUT="perfmon-${FULLVER}${DEBUG_SUFFIX}-darwin-arm64"
+WIN_OUT="perfmon-${FULLVER}${DEBUG_SUFFIX}-windows-amd64.exe"
+APP_OUT="perfmon-${FULLVER}${DEBUG_SUFFIX}-darwin-arm64.app"
+PKG_OUT="perfmon-${FULLVER}${DEBUG_SUFFIX}-darwin-arm64.pkg"
+MSI_OUT="perfmon-${FULLVER}${DEBUG_SUFFIX}-windows-amd64.msi"
 
 WORK_DIR=$(mktemp -d -t perfmon-build)
 trap 'rm -rf "$WORK_DIR"' EXIT

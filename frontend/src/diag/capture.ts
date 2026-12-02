@@ -1,4 +1,4 @@
-// 除錯記錄程式, 僅於 build.sh --diag 的建置載入. 攔截錯誤與使用者操作, 以事件
+// 除錯記錄程式, 僅於 build.sh 未傳入 --release 的建置載入. 攔截錯誤與使用者操作, 以事件
 // diag:log 批次送給後端寫入日誌檔. 本檔任何例外皆吞掉, 不影響產品行為.
 import { Events } from "@wailsio/runtime";
 
