@@ -293,6 +293,7 @@ export const HistoryBlock = memo(function HistoryBlock({
       />
       <ProcessTable
         hostID={info.host}
+        cpus={cpus}
         gpus={gpus}
         title={
           procs === undefined

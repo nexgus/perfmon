@@ -101,24 +101,26 @@ func DefaultCurves() []Curve {
 // ProcColumn 為程序卡片可排序的欄位.
 type ProcColumn string
 
-// 程序卡片欄位的可用值, 依序為 PID, USER, CPU 組的 UTIL 與 MEM, GPU 組的 DEVICE, UTIL 與
+// 程序卡片欄位的可用值, 依序為 PID, USER, DEVICE, CPU 組的 UTIL 與 MEM, GPU 組的 UTIL 與
 // MEM, 以及 COMMAND.
 const (
-	ProcColumnPID       ProcColumn = "pid"
-	ProcColumnUser      ProcColumn = "user"
-	ProcColumnCPUUtil   ProcColumn = "cpu_util"
-	ProcColumnCPUMem    ProcColumn = "cpu_mem"
-	ProcColumnGPUDevice ProcColumn = "gpu_device"
-	ProcColumnGPUUtil   ProcColumn = "gpu_util"
-	ProcColumnGPUMem    ProcColumn = "gpu_mem"
-	ProcColumnCommand   ProcColumn = "command"
+	ProcColumnPID     ProcColumn = "pid"
+	ProcColumnUser    ProcColumn = "user"
+	ProcColumnDevice  ProcColumn = "device"
+	ProcColumnCPUUtil ProcColumn = "cpu_util"
+	ProcColumnCPUMem  ProcColumn = "cpu_mem"
+	ProcColumnGPUUtil ProcColumn = "gpu_util"
+	ProcColumnGPUMem  ProcColumn = "gpu_mem"
+	ProcColumnCommand ProcColumn = "command"
 )
 
-// legacyProcColumns 為舊版程序表格只有 GPU 程序時的欄位值與其新值.
+// legacyProcColumns 為舊版的欄位值與其新值, 包含程序表格只有 GPU 程序時的欄位值, 以及
+// DEVICE 欄尚屬 GPU 組時的欄位值.
 var legacyProcColumns = map[ProcColumn]ProcColumn{
-	"gpu":  ProcColumnGPUDevice,
-	"util": ProcColumnGPUUtil,
-	"mem":  ProcColumnGPUMem,
+	"gpu":        ProcColumnDevice,
+	"gpu_device": ProcColumnDevice,
+	"util":       ProcColumnGPUUtil,
+	"mem":        ProcColumnGPUMem,
 }
 
 // SortOrder 為排序方向.
@@ -219,7 +221,7 @@ func sortedIDs(ids []int) []int {
 
 func validProcColumn(v ProcColumn) bool {
 	switch v {
-	case ProcColumnPID, ProcColumnUser, ProcColumnCPUUtil, ProcColumnCPUMem, ProcColumnGPUDevice,
+	case ProcColumnPID, ProcColumnUser, ProcColumnDevice, ProcColumnCPUUtil, ProcColumnCPUMem,
 		ProcColumnGPUUtil, ProcColumnGPUMem, ProcColumnCommand:
 		return true
 	}

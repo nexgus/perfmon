@@ -175,6 +175,7 @@ export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
       />
       <ProcessTable
         hostID={host.id}
+        cpus={cpus}
         gpus={gpus}
         title={
           host.state === "reconnecting" && live.has_sample

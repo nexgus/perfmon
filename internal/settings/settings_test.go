@@ -876,6 +876,7 @@ func TestLoadProcSortAndFilter(t *testing.T) {
 	    "u@f": {"column": "util", "order": "asc"},
 	    "u@g": {"column": "mem", "order": "desc"},
 	    "u@h": {"column": "cpu_mem", "order": "asc"},
+	    "u@i": {"column": "gpu_device", "order": "desc"},
 	    "": {"column": "pid", "order": "desc"}
 	  },
 	  "proc_filters": {
@@ -892,10 +893,11 @@ func TestLoadProcSortAndFilter(t *testing.T) {
 	wantSorts := map[string]ProcSort{
 		"u@a": {Column: ProcColumnCommand, Order: SortDesc},
 		"u@b": {Column: ProcColumnPID, Order: SortDesc},
-		"u@e": {Column: ProcColumnGPUDevice, Order: SortAsc},
+		"u@e": {Column: ProcColumnDevice, Order: SortAsc},
 		"u@f": {Column: ProcColumnGPUUtil, Order: SortAsc},
 		"u@g": {Column: ProcColumnGPUMem, Order: SortDesc},
 		"u@h": {Column: ProcColumnCPUMem, Order: SortAsc},
+		"u@i": {Column: ProcColumnDevice, Order: SortDesc},
 	}
 	if !reflect.DeepEqual(d.ProcSorts, wantSorts) {
 		t.Errorf("sorts = %+v", d.ProcSorts)

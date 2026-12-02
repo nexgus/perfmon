@@ -359,5 +359,6 @@
   "tray.quit": "結束",
   "tray.tooltip": "PerfMon",
   "tray.tooltipReconnecting": "PerfMon（有主機重新連線中）",
-  "proc.nGpus": "{count} 張 GPU"
+  "proc.nGpus": "{count} 張 GPU",
+  "proc.nCpus": "{count} 顆 CPU"
 }

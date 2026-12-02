@@ -499,9 +499,9 @@ export interface RecordedProcesses {
   processes: Process[];
 }
 
-// ProcColumn 為程序卡片可排序的欄位, 依序為 PID, USER, CPU 組的 UTIL 與 MEM, GPU 組的
-// DEVICE, UTIL 與 MEM, 以及 COMMAND.
-export type ProcColumn = "pid" | "user" | "cpu_util" | "cpu_mem" | "gpu_device" | "gpu_util" | "gpu_mem" | "command";
+// ProcColumn 為程序卡片可排序的欄位, 依序為 PID, USER, DEVICE, CPU 組的 UTIL 與 MEM, GPU 組的
+// UTIL 與 MEM, 以及 COMMAND.
+export type ProcColumn = "pid" | "user" | "device" | "cpu_util" | "cpu_mem" | "gpu_util" | "gpu_mem" | "command";
 export type SortOrder = "asc" | "desc";
 
 export interface ProcSort {

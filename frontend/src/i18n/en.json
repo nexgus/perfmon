@@ -155,6 +155,7 @@
   "proc.groupCpu": "CPU",
   "proc.groupGpu": "GPU",
   "proc.nGpus": "{count} GPUs",
+  "proc.nCpus": "{count} CPUs",
   "proc.filter": "Filter",
   "proc.removeFilter": "Remove filter",
   "proc.noMatch": "No processes match the filter.",

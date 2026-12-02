@@ -1674,11 +1674,24 @@ html.moving-card * {
   border-left: 1px solid var(--border);
 }
 
-/* 使用兩張以上 GPU 的 "N GPUs" 標籤, 以虛線底線表示可停留查看. */
-.procs-table .ngpus {
+/* DEVICE 欄內 CPU 部分與 GPU 部分並排, 不換行. */
+.procs-table .dev-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* "N CPUs" 與 "N GPUs" 標籤的文字外觀. */
+.procs-table .ncount {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
+}
+
+/* 使用兩張以上 GPU 的程序, "N GPUs" 標籤與 GPU 組的 UTIL, MEM 兩格以虛線底線表示可停留查看. */
+.procs-table .ngpus,
+.procs-table .multi-gpu {
   text-decoration: underline dashed var(--text-3);
   text-underline-offset: 3px;
   cursor: default;

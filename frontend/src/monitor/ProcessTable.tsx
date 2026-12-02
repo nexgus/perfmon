@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import type { Device, Process, ProcColumn, ProcFilter, ProcSort } from "../api/types";
+import type { CPU, Device, Process, ProcColumn, ProcFilter, ProcSort } from "../api/types";
 import { FloatTip } from "../components/FloatTip";
 import { ChevronDown, ChevronRight, CloseIcon, FilterIcon, SortIcon } from "../components/Icons";
 import { ProcessFilterDialog } from "../dialogs/ProcessFilterDialog";
@@ -21,8 +21,8 @@ import {
 } from "../state/app";
 import { useStore } from "../state/store";
 
-// Column 為表格中可排序的欄位, 依顯示順序排列. num 為數值欄, 靠右對齊; group 為所屬的組;
-// grpStart 為 GPU 組的第一欄, 其左側為兩組之間的分隔線.
+// Column 為表格中可排序的欄位, 依顯示順序排列. num 為數值欄, 靠右對齊; group 為所屬的組,
+// DEVICE 欄不屬於任何組; className 為 grp-start 者為 GPU 組的第一欄, 其左側為兩組之間的分隔線.
 interface Column {
   id: ProcColumn;
   label: MessageKey;
@@ -34,19 +34,20 @@ interface Column {
 const columns: Column[] = [
   { id: "pid", label: "proc.pid", num: true },
   { id: "user", label: "proc.user" },
+  { id: "device", label: "proc.device" },
   { id: "cpu_util", label: "proc.util", num: true, group: "cpu" },
   { id: "cpu_mem", label: "proc.mem", num: true, group: "cpu" },
-  { id: "gpu_device", label: "proc.device", group: "gpu", className: "grp-start" },
-  { id: "gpu_util", label: "proc.util", num: true, group: "gpu" },
+  { id: "gpu_util", label: "proc.util", num: true, group: "gpu", className: "grp-start" },
   { id: "gpu_mem", label: "proc.mem", num: true, group: "gpu" },
   { id: "command", label: "proc.cmd", className: "col-cmd" },
 ];
 
 // usageColumns 為置頂而不在所示程序中的列合併為一格的欄位, 即 CPU 組的 UTIL 至 GPU 組的 MEM.
-const usageColumns: ProcColumn[] = ["cpu_util", "cpu_mem", "gpu_device", "gpu_util", "gpu_mem"];
+// DEVICE 欄不在其中, 該類列的 DEVICE 欄仍顯示置頂期間記下的裝置.
+const usageColumns: ProcColumn[] = ["cpu_util", "cpu_mem", "gpu_util", "gpu_mem"];
 
 // Row 為表格的一列. pinned 為置頂的列; missing 為置頂而不在傳入的程序清單中的列, 其使用者,
-// 指令與所使用的 GPU 為置頂期間最後一次取得的內容, 沒有用量.
+// 指令與所使用的 GPU 為置頂期間最後一次取得的內容, 沒有用量, DEVICE 欄以淡色顯示.
 interface Row extends Process {
   key: string;
   pinned: boolean;
@@ -67,13 +68,13 @@ function nullsLast(x: number | null, y: number | null, dir: number): number {
   return dir * (x - y);
 }
 
-// gpuRank 回傳依 GPU 組的欄位排序時的分組: 未使用 GPU 的程序不論方向排在最後.
+// gpuRank 回傳依 DEVICE 欄或 GPU 組的欄位排序時的分組: 未使用 GPU 的程序不論方向排在最後.
 const gpuRank = (p: Process) => (p.gpus.length === 0 ? 1 : 0);
 
 // sortProcs 回傳依 sort 排序後的新陣列. 數值相同時依 PID 遞增, PID 亦相同時依啟動時刻遞增.
-// 沒有使用率與記憶體為 N/A 的程序於各自的排序欄位不論方向排在最後; 依 GPU 組的欄位排序時,
-// 未使用 GPU 的程序不論方向亦排在最後. DEVICE 欄依程序所使用的最小 GPU 編號排序. USER 與
-// COMMAND 不分大小寫.
+// 沒有使用率與記憶體為 N/A 的程序於各自的排序欄位不論方向排在最後; 依 DEVICE 欄或 GPU 組的
+// 欄位排序時, 未使用 GPU 的程序不論方向亦排在最後. DEVICE 欄依程序所使用的最小 GPU 編號排序,
+// 同一主機各列的 CPU 部分相同, 不參與比較. USER 與 COMMAND 不分大小寫.
 function sortProcs<T extends Process>(procs: T[], sort: ProcSort): T[] {
   const dir = sort.order === "desc" ? -1 : 1;
   const primary = (a: Process, b: Process): number => {
@@ -88,7 +89,7 @@ function sortProcs<T extends Process>(procs: T[], sort: ProcSort): T[] {
         return nullsLast(a.cpu_util, b.cpu_util, dir);
       case "cpu_mem":
         return nullsLast(a.cpu_mem, b.cpu_mem, dir);
-      case "gpu_device":
+      case "device":
         return gpuRank(a) - gpuRank(b) || dir * ((a.gpus[0]?.gpu ?? 0) - (b.gpus[0]?.gpu ?? 0));
       case "gpu_util":
         return gpuRank(a) - gpuRank(b) || nullsLast(a.gpu_util, b.gpu_util, dir);
@@ -172,7 +173,8 @@ function rowKey(p: { pid: number; start_time: number | null }): string {
 }
 
 // buildRows 回傳過濾與排序後的列. 置頂的列在前, 未置頂的列在後, 兩者各自依 sort 排列;
-// 依合併為一格的欄位排序時, 不在清單中的置頂列不論方向皆排在置頂的列的最後.
+// 依 CPU 組的 UTIL 至 GPU 組的 MEM 四欄排序時, 不在清單中的置頂列不論方向皆排在置頂的列的最後;
+// 依 DEVICE 欄排序時, 該類列與其他置頂列一同排序.
 function buildRows(procs: Process[], pins: PinnedProc[], filter: ProcFilter | undefined, cond: GpuCondition | null, sort: ProcSort): Row[] {
   const rows: Row[] = procs.map((p) => ({ ...p, key: rowKey(p), pinned: pins.some((x) => samePinned(x, p)), missing: false }));
   for (const x of pins) {
@@ -300,15 +302,20 @@ const wheelLine = 16;
 // gpus 為該主機的 GPU, 供過濾視窗列出. title 由呼叫端提供, 例如重新連線中時附上最後收到的
 // 時刻. emptyText 為沒有程序時的說明, missingText 為置頂的程序不在 procs 中時的說明,
 // 兩者省略時皆用監看畫面的說明. 點選標題切換收合, 收合後只留標題列, 標題列的過濾條件標籤
-// 與 "Filter" 按鍵照常可用. 表頭分兩層, 上層為 CPU 與 GPU 兩組的組名, 兩組之間以直線分隔.
+// 與 "Filter" 按鍵照常可用. 表頭分兩層, 上層為 CPU 與 GPU 兩組的組名, 各橫跨該組的 UTIL 與
+// MEM 兩欄, Pin to top, PID, USER 與 DEVICE 四欄的上層留空; 兩組之間以直線分隔.
 // 按下欄位名稱依該欄排序, 再按一次反轉方向. 點擊列上任何位置 (含第一欄的方框) 切換該列的
-// 置頂, 置頂的列排在最前; 置頂的程序不在 procs 中時, 該列仍以記下的內容顯示 missingText.
-// 使用兩張以上 GPU 的程序, DEVICE 欄為 "N GPUs" 標籤, 滑鼠停留時以自行繪製的提示框列出
-// 各 GPU 的用量. 表格內容區隨卡片伸縮, 最小為 5.5 列高, 列數超出時於卡片內上下捲動. 指令
-// 超出欄寬時只有指令欄左右捲動, 各列共用同一個捲動位置, 捲軸位於指令欄的正下方. 監看畫面
-// 與歷史畫面共用.
+// 置頂, 置頂的列排在最前; 置頂的程序不在 procs 中時, 該列仍以記下的內容顯示 DEVICE 欄,
+// CPU 組的 UTIL 至 GPU 組的 MEM 四欄合併為一格顯示 missingText. cpus 為該主機的實體 CPU,
+// 供 DEVICE 欄的 CPU 部分使用, 同一主機各列相同; 只有一顆時為該顆的標籤, 兩顆以上為
+// "N CPUs" 標籤 (無提示框), 沒有實體 CPU 資料時不列 CPU 部分. DEVICE 欄的 GPU 部分, 一張
+// 為該張的標籤, 兩張以上為 "N GPUs" 標籤. 使用兩張以上 GPU 的程序, "N GPUs" 標籤與 GPU 組的
+// UTIL 與 MEM 兩格皆有虛線底線, 滑鼠停留時以自行繪製的提示框列出各 GPU 的用量. 表格內容區
+// 隨卡片伸縮, 最小為 5.5 列高, 列數超出時於卡片內上下捲動. 指令超出欄寬時只有指令欄左右捲動,
+// 各列共用同一個捲動位置, 捲軸位於指令欄的正下方. 監看畫面與歷史畫面共用.
 export const ProcessTable = memo(function ProcessTable({
   hostID,
+  cpus,
   gpus,
   title,
   procs,
@@ -318,6 +325,7 @@ export const ProcessTable = memo(function ProcessTable({
   onToggle,
 }: {
   hostID: string;
+  cpus: CPU[];
   gpus: Device[];
   title: string;
   procs: Process[];
@@ -348,10 +356,11 @@ export const ProcessTable = memo(function ProcessTable({
     setPinned(hostID, { pid: p.pid, start_time: p.start_time, user: p.user, cmd: p.cmd, gpus: p.gpus.map((g) => g.gpu) }, !p.pinned);
   };
 
-  // "N GPUs" 標籤的提示框. pointerRef 為游標於視窗內的位置, 游標不在表格上時為 null; tip 為
-  // 游標下的標籤所屬的列與提示框的位置. 滑鼠移動, 捲動與每次繪製後皆依游標位置重新判斷其下
-  // 的標籤, 使列因排序移動或內容隨取樣更新時, 提示框永遠描述游標下的列. 判斷結果與目前的
-  // 提示框相同時不更新狀態, 滑鼠移動不使表格重新繪製.
+  // 使用兩張以上 GPU 的程序, "N GPUs" 標籤與 GPU 組的 UTIL, MEM 兩格的提示框. pointerRef 為
+  // 游標於視窗內的位置, 游標不在表格上時為 null; tip 為游標下的標籤或儲存格所屬的列與提示框
+  // 的位置. 滑鼠移動, 捲動與每次繪製後皆依游標位置重新判斷其下的標籤或儲存格, 使列因排序
+  // 移動或內容隨取樣更新時, 提示框永遠描述游標下的列. 判斷結果與目前的提示框相同時不更新
+  // 狀態, 滑鼠移動不使表格重新繪製.
   // tipRef 為最後一次交給 setTip 的值. 判斷結果與它比較, 而不在更新函數內與佇列中的狀態
   // 比較: 佇列中可能留有尚未處理的更新, 更新函數收到的舊狀態因而可能不是畫面上的值, 比較
   // 結果永遠不同, 每次繪製後都產生新的狀態而無限重繪.
@@ -575,6 +584,13 @@ export const ProcessTable = memo(function ProcessTable({
     const b = bytesUnit(n, units);
     return t(b.key, { value: b.value });
   };
+  // DEVICE 欄的 CPU 部分取自主機的實體 CPU, 同一主機各列相同.
+  const cpuPart =
+    cpus.length === 1 ? (
+      <span className="gpu-badge">{t("device.cpu", { id: cpus[0].id })}</span>
+    ) : cpus.length > 1 ? (
+      <span className="ncount">{t("proc.nCpus", { count: cpus.length })}</span>
+    ) : null;
   const tipRow = tip ? shown.find((r) => r.key === tip.key && r.gpus.length > 1) : undefined;
   const pct = (v: number | null) => (v === null ? "-" : t("unit.percent", { value: v }));
   const gib = (v: number | null) => (v === null ? t("value.na") : t(memGigaKey(units), { value: memGiga(v, units) }));
@@ -600,10 +616,11 @@ export const ProcessTable = memo(function ProcessTable({
               <th className="col-pin" aria-hidden="true" />
               <th aria-hidden="true" />
               <th aria-hidden="true" />
+              <th aria-hidden="true" />
               <th scope="colgroup" colSpan={2} className="grp-name">
                 {t("proc.groupCpu")}
               </th>
-              <th scope="colgroup" colSpan={3} className="grp-name grp-start">
+              <th scope="colgroup" colSpan={2} className="grp-name grp-start">
                 {t("proc.groupGpu")}
               </th>
               <th aria-hidden="true" />
@@ -657,6 +674,7 @@ export const ProcessTable = memo(function ProcessTable({
               // 只出現於 GPU 程序列表的程序沒有 CPU 組的資料, 兩欄皆顯示 "-".
               const gpuOnly = p.start_time === null;
               const noGPU = p.gpus.length === 0;
+              const multiGPU = p.gpus.length > 1;
               return (
                 <tr
                   key={p.key}
@@ -681,6 +699,17 @@ export const ProcessTable = memo(function ProcessTable({
                       {p.user}
                     </span>
                   </td>
+                  <td>
+                    <span className="dev-cell">
+                      {cpuPart}
+                      {p.gpus.length === 1 && <span className="gpu-badge">{t("monitor.gpu", { id: p.gpus[0].gpu })}</span>}
+                      {p.gpus.length > 1 && (
+                        <span className={p.missing ? "ncount" : "ncount ngpus"} data-ngpus={p.missing ? undefined : p.key}>
+                          {t("proc.nGpus", { count: p.gpus.length })}
+                        </span>
+                      )}
+                    </span>
+                  </td>
                   {p.missing ? (
                     <td colSpan={usageColumns.length} className="not-running">
                       {missingText ?? t("monitor.processExited")}
@@ -693,16 +722,18 @@ export const ProcessTable = memo(function ProcessTable({
                       <td className={`num${gpuOnly || p.cpu_mem === null ? " na" : ""}`}>
                         {gpuOnly ? "-" : usage(p.cpu_mem, true)}
                       </td>
-                      <td className="grp-start">
-                        {p.gpus.length === 1 && <span className="gpu-badge">{t("monitor.gpu", { id: p.gpus[0].gpu })}</span>}
-                        {p.gpus.length > 1 && (
-                          <span className="ngpus" data-ngpus={p.key}>
-                            {t("proc.nGpus", { count: p.gpus.length })}
-                          </span>
-                        )}
+                      <td
+                        className={`num grp-start${!noGPU && p.gpu_util === null ? " na" : ""}${multiGPU ? " multi-gpu" : ""}`}
+                        data-ngpus={multiGPU ? p.key : undefined}
+                      >
+                        {noGPU ? "" : usage(p.gpu_util, false)}
                       </td>
-                      <td className={`num${!noGPU && p.gpu_util === null ? " na" : ""}`}>{noGPU ? "" : usage(p.gpu_util, false)}</td>
-                      <td className={`num${!noGPU && p.gpu_mem === null ? " na" : ""}`}>{noGPU ? "" : usage(p.gpu_mem, true)}</td>
+                      <td
+                        className={`num${!noGPU && p.gpu_mem === null ? " na" : ""}${multiGPU ? " multi-gpu" : ""}`}
+                        data-ngpus={multiGPU ? p.key : undefined}
+                      >
+                        {noGPU ? "" : usage(p.gpu_mem, true)}
+                      </td>
                     </>
                   )}
                   <td className="cmd" title={p.cmd}>
