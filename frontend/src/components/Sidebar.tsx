@@ -14,9 +14,8 @@ import {
   uiStore,
 } from "../state/app";
 import { useStore } from "../state/store";
-import { canEdit, showsStatusLine, statusClass, statusText } from "../monitor/hostText";
+import { canEdit, statusClass, statusText } from "../monitor/hostText";
 import { CollapseIcon, DeleteIcon, EditIcon, ExpandIcon, PlusIcon, RecordingsIcon, SettingsIcon } from "./Icons";
-import { StatusIcon } from "./StatusIcon";
 
 export interface SidebarProps {
   onAdd: () => void;
@@ -51,10 +50,9 @@ const HostItem = memo(function HostItem({
   return (
     <li className={`side-host${selected ? " selected" : ""}`}>
       <button type="button" className="side-host-name" onClick={() => selectHost(host.id)}>
-        <StatusIcon state={host.state} />
         <span className="ellipsis">{host.name}</span>
       </button>
-      {showsStatusLine(host) && <div className={`side-host-status ${statusClass(host)}`}>{statusText(host, t)}</div>}
+      <div className={`side-host-status ${statusClass(host)}`}>{statusText(host, t)}</div>
       <div className="side-host-actions">
         {host.state === "disconnected" ? (
           <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={toggle}>
