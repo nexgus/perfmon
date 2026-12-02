@@ -20,6 +20,7 @@ import { formatClock } from "../format";
 import { useT } from "../i18n";
 import { cpuReadingAt, historyFields, liveAt, loadAt, memoryAt, systemAt } from "../history/readout";
 import { emptyLive, liveStore, setProcessesCollapsed, type DeviceKey } from "../state/app";
+import type { Zoom } from "../state/maximize";
 import { useStore } from "../state/store";
 import { gridFor, gridRange } from "./liveCurves";
 import { ProcessTable } from "./ProcessTable";
@@ -50,6 +51,9 @@ export interface HostBlockProps {
   compact: boolean;
   // onZoom 回報曲線圖上的滾輪與捏合縮放, 見 Chart 的 onZoom.
   onZoom: (factor: number, at: number) => void;
+  // zoom 存在時只顯示放大的卡片 (裝置小卡或程序卡片), 該卡片須在畫面上, 由呼叫端確認 (見
+  // zoomShown).
+  zoom?: Zoom | null;
 }
 
 // HostBlock 為監看畫面中一台主機的內容: 裝置區與程序卡片. 重新連線中的主機照常顯示斷線前
@@ -163,33 +167,41 @@ export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
     return <div className="empty-note">{note}</div>;
   }
 
+  // 放大時只顯示放大的卡片.
+  const zoom = p.zoom ?? null;
   return (
     <>
-      <DeviceArea
-        hostID={host.id}
-        devices={devices}
-        readings={readings}
-        compact={p.compact}
-        fill={p.procsCollapsed}
-        chart={chart}
-        series={series}
-        marks={null}
-        logical={logical}
-        onWidth={widthFor}
-      />
-      <ProcessTable
-        hostID={host.id}
-        cpus={cpus}
-        gpus={gpus}
-        title={
-          host.state === "reconnecting" && live.has_sample
-            ? t("monitor.processesLast", { time: formatClock(live.time) })
-            : t("monitor.processes")
-        }
-        procs={live.processes ?? noProcs}
-        collapsed={p.procsCollapsed}
-        onToggle={onToggleProcs}
-      />
+      {(!zoom || zoom.card === "device") && (
+        <DeviceArea
+          hostID={host.id}
+          devices={devices}
+          readings={readings}
+          compact={p.compact}
+          fill={p.procsCollapsed}
+          chart={chart}
+          series={series}
+          marks={null}
+          logical={logical}
+          onWidth={widthFor}
+          zoom={zoom?.card === "device" ? zoom : null}
+        />
+      )}
+      {(!zoom || zoom.card === "procs") && (
+        <ProcessTable
+          hostID={host.id}
+          cpus={cpus}
+          gpus={gpus}
+          title={
+            host.state === "reconnecting" && live.has_sample
+              ? t("monitor.processesLast", { time: formatClock(live.time) })
+              : t("monitor.processes")
+          }
+          procs={live.processes ?? noProcs}
+          collapsed={p.procsCollapsed}
+          onToggle={onToggleProcs}
+          zoom={zoom?.card === "procs" ? zoom : null}
+        />
+      )}
     </>
   );
 });

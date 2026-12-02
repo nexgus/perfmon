@@ -730,7 +730,7 @@ html.moving-card * {
   cursor: grabbing !important;
 }
 
-/* 標題列: 按住隱藏鍵以外的位置並拖曳即移動小卡, 游標為手形. */
+/* 標題列: 按住放大按鍵與隱藏鍵以外的位置並拖曳即移動小卡, 游標為手形. 放大時不可拖曳. */
 .dev-head {
   display: flex;
   align-items: center;
@@ -741,8 +741,15 @@ html.moving-card * {
   user-select: none;
 }
 
-.dev-head .dev-hide {
+.dev-head .dev-hide,
+.dev-head .card-max,
+.dev-head.zoomed {
   cursor: default;
+}
+
+/* 放大時型號名稱只佔其內容的寬度, 其後的時間控制項取得其餘的寬度. */
+.dev-head.zoomed .dev-name {
+  flex: 0 1 auto;
 }
 
 /* 拖曳把手, 位於裝置小卡標題列與精簡小卡的左端, 一直顯示. */
@@ -766,6 +773,11 @@ html.moving-card * {
 
 .dev-hide {
   flex: none;
+  margin-right: -6px;
+}
+
+/* 放大時沒有隱藏鍵, 還原按鍵位於最右端, 與一般狀態的隱藏鍵同樣貼齊卡片右側. */
+.dev-head.zoomed .card-max {
   margin-right: -6px;
 }
 
@@ -866,10 +878,59 @@ html.moving-card * {
   outline-offset: 1px;
 }
 
-.dev-head .icon-btn {
+.dev-head .icon-btn,
+.procs-head .icon-btn {
   min-width: 24px;
   height: 24px;
   padding: 0 4px;
+}
+
+/* 程序卡片與最大值卡片的放大按鍵位於標題列的最右端, 與裝置小卡的隱藏鍵同樣向右緣靠齊. */
+.procs-head .card-max {
+  margin-right: -6px;
+}
+
+/* 放大的卡片. 卡片取得內容區的全部高度; 標題列最左端為來源標示, 放大按鍵左側為時間控制項. */
+.card-zoomed {
+  flex: 1 0 auto;
+}
+
+/* 監看畫面的來源標示: 狀態圖示與主機名稱, 字型同主機分頁. */
+.card-source {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.card-source .mono {
+  font-size: 12px;
+}
+
+.card-zoom-time {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+/* 裝置小卡的時間控制項填滿型號名稱與放大按鍵之間的寬度並靠右. 歷史畫面的操作說明不計入此區
+   的內容寬度 (width 為 0, 實際寬度由 flex 分配), 只取得來源標示, 型號名稱與其他控制項以外剩餘
+   的寬度, 放不下時以省略號截斷; 此區因此不小於按鍵與標籤的寬度. */
+.dev-head .card-zoom-time {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+/* 操作說明至少保留數個字的寬度, 寬度不足時仍看得到開頭與省略號, 不會整段消失. */
+.dev-head .card-zoom-time .history-hint {
+  width: 0;
+  min-width: 8em;
 }
 
 /* 裝置控制組的外框, 高度, 框線與圓角同 .zoom, 框內的按鍵以分隔線隔開. 不裁切內容 (不設
@@ -1817,6 +1878,18 @@ html.moving-card * {
   --procs-row: 25px;
   overflow-x: auto;
   overflow-y: hidden;
+}
+
+/* 放大的最大值卡片: 表格取得標題列以外的全部高度, 列數超出時於卡片內上下捲動. 最小高度與程序
+   卡片的表格內容區相同, 為欄位名稱列加 5.5 列. */
+.max-card.card-zoomed {
+  flex: 1 0 auto;
+}
+
+.card-zoomed .max-scroll {
+  flex: 1 1 0;
+  min-height: calc(var(--procs-row) * 6.5);
+  overflow-y: auto;
 }
 
 .max-table th.num,

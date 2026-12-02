@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { createPortal } from "react-dom";
 import type { CPU, Device, Process, ProcColumn, ProcFilter, ProcSort } from "../api/types";
 import { FloatTip } from "../components/FloatTip";
+import { MaximizeButton } from "../components/MaximizeButton";
 import { ChevronDown, ChevronRight, CloseIcon, FilterIcon, SortIcon } from "../components/Icons";
 import { ProcessFilterDialog } from "../dialogs/ProcessFilterDialog";
 import { bytesUnit, memGiga, memGigaKey } from "../format";
@@ -19,6 +20,7 @@ import {
   useSizeUnits,
   type PinnedProc,
 } from "../state/app";
+import type { CardZoom } from "../state/maximize";
 import { useStore } from "../state/store";
 
 // Column 為表格中可排序的欄位, 依顯示順序排列. num 為數值欄, 靠右對齊; group 為所屬的組,
@@ -292,6 +294,8 @@ function sameGeo(a: Geo | null, b: Geo): boolean {
   return !!a && a.left === b.left && a.width === b.width && a.inner === b.inner && a.font === b.font;
 }
 
+const procsTarget = { card: "procs" } as const;
+
 // dragSlop 為按下與放開滑鼠之間的位移上限 (像素), 超過即視為拖曳.
 const dragSlop = 4;
 
@@ -312,7 +316,9 @@ const wheelLine = 16;
 // 為該張的標籤, 兩張以上為 "N GPUs" 標籤. 使用兩張以上 GPU 的程序, "N GPUs" 標籤與 GPU 組的
 // UTIL 與 MEM 兩格皆有虛線底線, 滑鼠停留時以自行繪製的提示框列出各 GPU 的用量. 表格內容區
 // 隨卡片伸縮, 最小為 5.5 列高, 列數超出時於卡片內上下捲動. 指令超出欄寬時只有指令欄左右捲動,
-// 各列共用同一個捲動位置, 捲軸位於指令欄的正下方. 監看畫面與歷史畫面共用.
+// 各列共用同一個捲動位置, 捲軸位於指令欄的正下方. 標題列的最右端為放大按鍵. zoom 存在時此卡片
+// 為放大的卡片: 一律展開而不改變所記住的收合狀態, 標題沒有收合箭頭, 點選沒有作用; 標題列最左端
+// 為來源標示, 放大按鍵改為還原按鍵, 其左側為時間控制項. 監看畫面與歷史畫面共用.
 export const ProcessTable = memo(function ProcessTable({
   hostID,
   cpus,
@@ -321,8 +327,9 @@ export const ProcessTable = memo(function ProcessTable({
   procs,
   emptyText,
   missingText,
-  collapsed,
+  collapsed: storedCollapsed,
   onToggle,
+  zoom,
 }: {
   hostID: string;
   cpus: CPU[];
@@ -333,8 +340,10 @@ export const ProcessTable = memo(function ProcessTable({
   missingText?: string;
   collapsed: boolean;
   onToggle: (collapsed: boolean) => void;
+  zoom?: CardZoom | null;
 }) {
   const t = useT();
+  const collapsed = storedCollapsed && !zoom;
   const sort = useStore(settingsStore, (s) => s?.proc_sorts?.[hostID]) ?? defaultProcSort;
   const filter = useStore(settingsStore, (s) => s?.proc_filters?.[hostID]);
   const pins = useStore(pinsStore, (s) => s[hostID]) ?? noPins;
@@ -521,15 +530,19 @@ export const ProcessTable = memo(function ProcessTable({
 
   const head = (
     <div className="procs-head">
-      <button
-        type="button"
-        className="card-title"
-        aria-expanded={!collapsed}
-        onClick={() => onToggle(!collapsed)}
-      >
-        {collapsed ? <ChevronRight /> : <ChevronDown />}
-        <span className="ellipsis">{title}</span>
-      </button>
+      {zoom ? (
+        <>
+          {zoom.source}
+          <span className="card-title">
+            <span className="ellipsis">{title}</span>
+          </span>
+        </>
+      ) : (
+        <button type="button" className="card-title" aria-expanded={!collapsed} onClick={() => onToggle(!collapsed)}>
+          {collapsed ? <ChevronRight /> : <ChevronDown />}
+          <span className="ellipsis">{title}</span>
+        </button>
+      )}
       {chips.length > 0 && (
         <div className="filter-chips">
           {chips.map((c) => (
@@ -550,6 +563,8 @@ export const ProcessTable = memo(function ProcessTable({
         <FilterIcon />
         {t("proc.filter")}
       </button>
+      {zoom?.controls && <span className="card-zoom-time">{zoom.controls}</span>}
+      <MaximizeButton hostID={hostID} target={procsTarget} on={!!zoom} />
     </div>
   );
 
@@ -595,7 +610,7 @@ export const ProcessTable = memo(function ProcessTable({
   const pct = (v: number | null) => (v === null ? "-" : t("unit.percent", { value: v }));
   const gib = (v: number | null) => (v === null ? t("value.na") : t(memGigaKey(units), { value: memGiga(v, units) }));
   return (
-    <section className="card procs">
+    <section className={zoom ? "card procs card-zoomed" : "card procs"}>
       {head}
       <div
         className="procs-scroll"

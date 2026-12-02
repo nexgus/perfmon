@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { backend } from "../api/backend";
 import { serviceError } from "../api/errors";
 import type { RecordingInfo } from "../api/types";
@@ -18,8 +18,10 @@ import {
   showPage,
   type MaxSelection,
 } from "../state/app";
+import { useMaximized, zoomShown, type Zoom } from "../state/maximize";
 import { useStore } from "../state/store";
 import { DeviceControls } from "../devices/DeviceControls";
+import { useHidden } from "../devices/model";
 import { HistoryBlock } from "./HistoryBlock";
 
 // 捲動範圍長度的下限 (微秒), 避免所開啟的記錄檔只有一筆記錄時長度為零.
@@ -59,7 +61,11 @@ function baseName(path: string): string {
 }
 
 // HistoryView 為歷史畫面: 頂端為兩列工具列, 上列為返回按鍵與標題, 下列左側為時間控制組, 右側為
-// 裝置控制組; 其下為開啟中記錄檔的最大值卡片, 裝置區與程序卡片.
+// 裝置控制組; 其下為開啟中記錄檔的最大值卡片, 裝置區與程序卡片. 該主機放大的卡片在畫面上時, 不
+// 顯示兩列工具列, 內容區只有該卡片; 卡片的標題列最左端為與工具列相同的標題, 時間控制組中作用於
+// 該卡片的控制項移至其標題列: 裝置小卡為 "顯示全部" 按鍵, 固定時刻的標籤與曲線圖的操作說明,
+// 程序卡片為 "顯示全部" 按鍵與固定時刻的標籤, 最大值卡片為固定時刻的標籤. 移至標題列的控制項
+// 與工具列上的是同一組, 同一時間只出現於一處.
 // 時間捲動由曲線圖邊緣自動捲動與橫向滾動達成. 捲動範圍為該記錄檔的開始時刻到結束時刻.
 export function HistoryView() {
   const t = useT();
@@ -114,6 +120,8 @@ export function HistoryView() {
   }, [stopFling]);
 
   const info = loaded && "info" in loaded ? loaded.info : null;
+  const maxed = useMaximized(info?.host ?? "");
+  const hidden = useHidden(info?.host ?? "");
   const min = info?.start ?? 0;
   const max = info?.end ?? 0;
   // 顯示範圍的長度最短 1 分鐘, 最長為捲動範圍的長度; 捲動範圍短於 1 分鐘時即為捲動範圍
@@ -216,7 +224,7 @@ export function HistoryView() {
     const left = Math.max(v.min, Math.min(v.max - len, (lo + hi) / 2 - len / 2));
     return [left, left + len];
   }, []);
-  // onRange 以選取的時段 (fitRange 的結果) 為新的顯示範圍, 進出顯示全部狀態的規則與 zoom 相同.
+  // onRange 以選取的時段 (fitRange 的結果) 為新的顯示範圍, 進出顯示全部狀態的規則與 zoomBy 相同.
   const onRange = useCallback(
     (from: number, to: number) => {
       stopFling();
@@ -261,10 +269,10 @@ export function HistoryView() {
     [scrollable, flinging, left, min, maxLeft, dir, onPan, stopFling, onDrag, onFling, fitRange, onSelecting, onRange, rangeLabel],
   );
 
-  // zoom 以 factor 倍變更顯示範圍的長度, 限制於上下限之間, 並使位於 at (佔顯示範圍寬度的
+  // zoomBy 以 factor 倍變更顯示範圍的長度, 限制於上下限之間, 並使位於 at (佔顯示範圍寬度的
   // 比例) 的時刻維持不動; 結果超出捲動範圍時平移至捲動範圍內. 長度達捲動範圍的長度即進入
   // 顯示全部狀態, 縮短即離開.
-  const zoom = useCallback(
+  const zoomBy = useCallback(
     (factor: number, at: number) => {
       stopFling();
       const v = view.current;
@@ -331,51 +339,85 @@ export function HistoryView() {
     titleNode = <span className="toolbar-title">{titleText}</span>;
   }
 
-  // 曲線圖的操作說明位於工具列下列, 記錄檔載入後一直顯示.
+  const title = (
+    <span className="history-title" title={titleText}>
+      {titleNode}
+    </span>
+  );
+
+  // 時間控制組的 "顯示全部" 按鍵, 固定時刻的標籤與曲線圖的操作說明. 一般排列時位於工具列下列,
+  // 卡片放大時其中作用於該卡片者位於卡片的標題列. 操作說明於記錄檔載入後一直顯示.
   const hint = t(pinned === null ? "history.pinHint" : "history.repinHint");
+  const showAllButton = info && (
+    <button type="button" className="btn" aria-pressed={all} onClick={showAll}>
+      {t("history.showAll")}
+    </button>
+  );
+  const pinTag = pinned !== null && (
+    <span className="pin-tag">
+      {t("history.pinned", { time: edgeText(pinned) })}
+      <button
+        type="button"
+        className="pin-tag-clear"
+        aria-label={t("history.clearPin")}
+        title={t("history.clearPin")}
+        onClick={() => setHistoryPinned(null)}
+      >
+        ✕
+      </button>
+    </span>
+  );
+  const hintText = info && (
+    <span className="history-hint" title={hint}>
+      {hint}
+    </span>
+  );
+
+  let zoom: Zoom | null = null;
+  if (info && maxed && zoomShown(maxed, info.devices, hidden, compact, true)) {
+    let controls: ReactNode;
+    if (maxed.card === "device") {
+      controls = (
+        <>
+          {showAllButton}
+          {pinTag}
+          {hintText}
+        </>
+      );
+    } else if (maxed.card === "procs") {
+      controls = (
+        <>
+          {showAllButton}
+          {pinTag}
+        </>
+      );
+    } else {
+      controls = pinTag;
+    }
+    zoom = { ...maxed, source: title, controls };
+  }
 
   return (
     <main className="main">
-      <div className="toolbar history-toolbar">
-        <button type="button" className="btn btn-ghost" onClick={() => showPage("recordings")}>
-          <ArrowLeftIcon />
-          {t("history.back")}
-        </button>
-        <span className="history-head">
-          <span className="history-title" title={titleText}>
-            {titleNode}
-          </span>
-        </span>
-      </div>
-      <div className="toolbar controlbar">
-        <div className="control-time">
-          {info && (
-            <button type="button" className="btn" aria-pressed={all} onClick={showAll}>
-              {t("history.showAll")}
+      {!zoom && (
+        <>
+          <div className="toolbar history-toolbar">
+            <button type="button" className="btn btn-ghost" onClick={() => showPage("recordings")}>
+              <ArrowLeftIcon />
+              {t("history.back")}
             </button>
-          )}
-          {pinned !== null && (
-            <span className="pin-tag">
-              {t("history.pinned", { time: edgeText(pinned) })}
-              <button
-                type="button"
-                className="pin-tag-clear"
-                aria-label={t("history.clearPin")}
-                title={t("history.clearPin")}
-                onClick={() => setHistoryPinned(null)}
-              >
-                ✕
-              </button>
-            </span>
-          )}
-          {info && (
-            <span className="history-hint" title={hint}>
-              {hint}
-            </span>
-          )}
-        </div>
-        <DeviceControls hostID={info?.host ?? ""} devices={info?.devices ?? null} />
-      </div>
+            <span className="history-head">{title}</span>
+          </div>
+          <div className="toolbar controlbar">
+            <div className="control-time">
+              {showAllButton}
+              {pinTag}
+              {hintText}
+            </div>
+            <DeviceControls hostID={info?.host ?? ""} devices={info?.devices ?? null} />
+          </div>
+        </>
+      )}
       <div className="content">
         {loaded === null && <div className="empty-note">{t("history.loading")}</div>}
         {loaded && "error" in loaded && (
@@ -398,8 +440,9 @@ export function HistoryView() {
             onMaxPick={pickMax}
             timeText={edgeText}
             edge={edge}
-            onZoom={zoom}
+            onZoom={zoomBy}
             cursorDate={!sameDay}
+            zoom={zoom}
           />
         )}
       </div>

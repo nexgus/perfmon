@@ -6,8 +6,10 @@ import type { Devices } from "../api/types";
 import { Chart, ChartLegend, type ChartData, type ChartEdge, type ChartLegendExtra, type ChartMarks, type ChartSeries } from "../chart/Chart";
 import type { SharedHover } from "../chart/hoverStore";
 import { EyeIcon, EyeOffIcon, GripIcon } from "../components/Icons";
+import { MaximizeButton } from "../components/MaximizeButton";
 import { useT, type Translator } from "../i18n";
 import { setHiddenDevices, useCardsPerRow, type DeviceKey } from "../state/app";
+import type { CardZoom } from "../state/maximize";
 import type { Store } from "../state/store";
 import {
   COMPACT_CARD_MIN,
@@ -70,6 +72,9 @@ export interface DeviceAreaProps {
   logical: { picks: Map<number, LogicalPick[]>; max: number };
   // onWidth 回傳回報某張小卡曲線圖寬度的函數.
   onWidth: (key: DeviceKey) => (w: number) => void;
+  // zoom 存在時裝置區只顯示放大的裝置小卡 key, 標題列另含 zoom 的來源標示與時間控制項. 該裝置
+  // 須存在且未被隱藏, 裝置區不為精簡狀態, 由呼叫端確認 (見 zoomShown).
+  zoom?: (CardZoom & { key: DeviceKey }) | null;
 }
 
 const noSeries: ChartSeries[] = [];
@@ -143,37 +148,50 @@ interface DeviceCardProps {
   marks: DeviceMarks | null;
   // placeholder 為真時此小卡正被拖曳, 其所在的格子即放開後的位置, 只顯示虛線框.
   placeholder: boolean;
+  hostID: string;
+  // zoom 存在時此小卡為放大的卡片, 見 DeviceAreaProps 的 zoom.
+  zoom: CardZoom | null;
   onWidth: (w: number) => void;
   onHide: () => void;
   onGrab: (key: DeviceKey, e: React.PointerEvent<HTMLElement>) => void;
 }
 
 // DeviceCard 為一張裝置小卡, 由上而下為上段 (標題列, 讀數與圖例) 與曲線圖, 兩段沿用所在列的
-// 兩段 (見 .dev-row). 標題列左側依序為拖曳把手, 裝置標籤與型號名稱, 右端為隱藏鍵; 按住標題列
-// 隱藏鍵以外的位置並拖曳即移動小卡. 圖例位於上段的底端, 沒有須列於圖例的項目時不顯示.
-// 拖曳中被拖曳的小卡仍位於放開後的格子, 只以虛線框取代其外觀.
+// 兩段 (見 .dev-row). 標題列左側依序為拖曳把手, 裝置標籤與型號名稱, 右端依序為放大按鍵與隱藏鍵;
+// 按住標題列放大按鍵與隱藏鍵以外的位置並拖曳即移動小卡. 圖例位於上段的底端, 沒有須列於圖例的
+// 項目時不顯示. 拖曳中被拖曳的小卡仍位於放開後的格子, 只以虛線框取代其外觀. 放大時標題列沒有
+// 拖曳把手, 不可拖曳, 也沒有隱藏鍵; 最左端為來源標示, 最右端為還原按鍵, 其左側為時間控制項.
 const DeviceCard = memo(function DeviceCard(p: DeviceCardProps) {
   const t = useT();
   const c = p.chart;
   const own = p.marks?.device === p.device.key ? p.marks : null;
   const hide = t("device.hide", { label: p.label });
+  const zoom = p.zoom;
   // 小卡被隱藏或移除時, 其曲線圖不再參與查詢寬度的計算.
   const onWidth = p.onWidth;
   useEffect(() => () => onWidth(0), [onWidth]);
   return (
     <section className={p.placeholder ? "card dev-card dev-placeholder" : "card dev-card"} data-key={p.device.key}>
       <div className="dev-top">
-        <div className="dev-head" onPointerDown={(e) => p.onGrab(p.device.key, e)}>
-          <span className="dev-grip">
-            <GripIcon />
-          </span>
+        <div className={zoom ? "dev-head zoomed" : "dev-head"} onPointerDown={zoom ? undefined : (e) => p.onGrab(p.device.key, e)}>
+          {zoom ? (
+            zoom.source
+          ) : (
+            <span className="dev-grip">
+              <GripIcon />
+            </span>
+          )}
           <span className="gpu-badge">{p.label}</span>
           <span className="dev-name ellipsis" title={p.name}>
             {p.name}
           </span>
-          <button type="button" className="icon-btn dev-hide" title={hide} aria-label={hide} onClick={p.onHide}>
-            <EyeOffIcon />
-          </button>
+          {zoom?.controls && <span className="card-zoom-time">{zoom.controls}</span>}
+          <MaximizeButton hostID={p.hostID} target={{ card: "device", key: p.device.key }} on={zoom !== null} label={p.label} />
+          {!zoom && (
+            <button type="button" className="icon-btn dev-hide" title={hide} aria-label={hide} onClick={p.onHide}>
+              <EyeOffIcon />
+            </button>
+          )}
         </div>
         <div className="dev-readouts">{p.readouts}</div>
         {(p.legend.length > 0 || own?.legend) && <ChartLegend series={p.legend} values={p.values} naText={t("value.na")} extra={own?.legend} />}
@@ -553,8 +571,10 @@ export function DeviceArea(p: DeviceAreaProps) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [resizing, setResizing] = useState(false);
   const presentKeys = list.map((d) => d.key);
-  // shownKeys 為顯示中的小卡, 依排列的順序; 被隱藏與目前不存在的裝置不佔格子.
-  const shownKeys = fullOrder(layout, presentKeys).filter((k) => byKey.has(k) && !hiddenKeys.has(k));
+  // shownKeys 為顯示中的小卡, 依排列的順序; 被隱藏與目前不存在的裝置不佔格子. 放大時只顯示
+  // 放大的小卡, 佔滿一列.
+  const zoom = !p.compact && p.zoom && byKey.has(p.zoom.key) ? p.zoom : null;
+  const shownKeys = zoom ? [zoom.key] : fullOrder(layout, presentKeys).filter((k) => byKey.has(k) && !hiddenKeys.has(k));
 
   // 各列的容器寬度決定每列的張數.
   useLayoutEffect(() => {
@@ -572,7 +592,7 @@ export function DeviceArea(p: DeviceAreaProps) {
   // 拖曳期間沿用開始時的格子. 游標位於裝置區之內時, 畫面為被拖曳的小卡放在放開後位置的排列,
   // 該小卡為虛線框的空格; 否則為拖曳前的排列.
   const grid = drag?.started ? drag.grid : null;
-  const k = grid ? grid.k : columns(setting, width, p.compact ? COMPACT_CARD_MIN : DEV_CARD_MIN, shownKeys.length);
+  const k = grid ? grid.k : zoom ? 1 : columns(setting, width, p.compact ? COMPACT_CARD_MIN : DEV_CARD_MIN, shownKeys.length);
   const to = drag?.started ? drag.to : null;
   const moving = drag && to !== null ? drag.key : null;
   const placed = drag && to !== null ? placeAt(shownKeys, drag.key, to) : shownKeys;
@@ -665,7 +685,7 @@ export function DeviceArea(p: DeviceAreaProps) {
   const onGrab = useCallback(
     (key: DeviceKey, e: React.PointerEvent<HTMLElement>) => {
       const area = areaRef.current;
-      if (e.button !== 0 || dragRef.current || !area || (e.target as HTMLElement).closest(".dev-hide")) {
+      if (e.button !== 0 || dragRef.current || !area || (e.target as HTMLElement).closest(".dev-hide, .card-max")) {
         return;
       }
       e.preventDefault();
@@ -829,6 +849,8 @@ export function DeviceArea(p: DeviceAreaProps) {
         legend={legendOf(d.kind, series)}
         marks={p.marks}
         placeholder={d.key === moving}
+        hostID={p.hostID}
+        zoom={zoom?.key === d.key ? zoom : null}
         onWidth={p.onWidth(d.key)}
         onHide={() => void setHiddenDevices(p.hostID, withHidden(hidden, d, true))}
         onGrab={onGrab}
@@ -839,9 +861,11 @@ export function DeviceArea(p: DeviceAreaProps) {
   // 裝置區的高度: 程序卡片收合時延伸至內容區底部. 展開時預設取得內容區扣除程序卡片最小高度後的
   // 全部高度 (grow 使其後的程序卡片不再伸展, 見 .device-area.grow), 使用者調整後為所記住的高度.
   // 兩者皆可收縮至各列最小高度的總和, 程序卡片因此不低於其最小高度. 所有裝置皆被隱藏時只有一行
-  // 說明文字, 裝置區為其內容的高度, 程序卡片取得其餘的高度.
-  const grow = !p.fill && layout.height === null && !allHidden;
-  const areaStyle: CSSProperties = p.fill
+  // 說明文字, 裝置區為其內容的高度, 程序卡片取得其餘的高度. 放大時裝置區取得內容區的全部高度,
+  // 不使用調整後的高度, 也沒有調整高度的間隙.
+  const fill = p.fill || zoom !== null;
+  const grow = !fill && layout.height === null && !allHidden;
+  const areaStyle: CSSProperties = fill
     ? { flex: "1 0 auto" }
     : { flex: grow ? "1 1 auto" : `0 1 ${layout.height !== null ? `${layout.height}px` : "auto"}` };
   // 多出的高度由各列平分. 拖曳期間各列固定為開始時的高度 (見 Grid), 不因內容而增高, 格子因此
@@ -861,7 +885,7 @@ export function DeviceArea(p: DeviceAreaProps) {
             {row.map((key) => card(byKey.get(key) as DeviceInfo))}
           </div>
         ))}
-        {!p.fill && rows.length > 0 && <div className={resizing ? "dev-gutter active" : "dev-gutter"} onPointerDown={onBottomGutter} />}
+        {!fill && rows.length > 0 && <div className={resizing ? "dev-gutter active" : "dev-gutter"} onPointerDown={onBottomGutter} />}
       </div>
     </div>
   );

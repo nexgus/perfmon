@@ -40,6 +40,7 @@ import {
   type DeviceKey,
   type MaxSelection,
 } from "../state/app";
+import type { Zoom } from "../state/maximize";
 import { useStore } from "../state/store";
 import { columnLegend, findMax, MaximaCard } from "./MaximaCard";
 import { cpuReadingAt, historyFields, liveAt, loadAt, memoryAt, sampleGPU, systemAt } from "./readout";
@@ -105,6 +106,8 @@ export interface HistoryBlockProps {
   onZoom: (factor: number, at: number) => void;
   // cursorDate 為真 (記錄檔的起訖時刻不在同一天) 時, 曲線圖游標下方的時刻標籤含日期.
   cursorDate: boolean;
+  // zoom 存在時只顯示放大的卡片, 該卡片須在畫面上, 由呼叫端確認 (見 zoomShown).
+  zoom?: Zoom | null;
 }
 
 // HistoryBlock 為歷史畫面中記錄檔的內容: 最大值卡片, 裝置區與程序卡片. 讀數與程序卡片顯示
@@ -129,6 +132,7 @@ export const HistoryBlock = memo(function HistoryBlock({
   edge,
   onZoom,
   cursorDate,
+  zoom = null,
 }: HistoryBlockProps) {
   const t = useT();
   const devices = info.devices;
@@ -276,47 +280,58 @@ export const HistoryBlock = memo(function HistoryBlock({
   );
   const procs = useProcessesAt(info.path, readAt);
 
+  // 放大時只顯示放大的卡片.
   return (
     <>
-      <MaximaCard
-        devices={shown}
-        allHidden={list.length > 0 && shown.length === 0}
-        maxima={maxima}
-        sel={selHidden ? null : maxSel}
-        collapsed={maximaCollapsed}
-        onToggle={onToggleMaxima}
-        onPick={onMaxPick}
-        timeText={timeText}
-      />
-      <DeviceArea
-        hostID={info.host}
-        devices={devices}
-        readings={readings}
-        compact={compact}
-        fill={procsCollapsed}
-        chart={chart}
-        series={series}
-        marks={marks}
-        logical={logical}
-        onWidth={widthFor}
-      />
-      <ProcessTable
-        hostID={info.host}
-        cpus={cpus}
-        gpus={gpus}
-        title={
-          procs === undefined
-            ? t("monitor.processes")
-            : procs === null
-              ? t("history.noProcessRecord", { time: formatClock(readAt) })
-              : t("history.processesAt", { time: formatClock(procs.time) })
-        }
-        procs={procs?.processes ?? noProcs}
-        emptyText={t("history.noProcesses")}
-        missingText={t("history.processAbsent")}
-        collapsed={procsCollapsed}
-        onToggle={onToggleProcs}
-      />
+      {(!zoom || zoom.card === "maxima") && (
+        <MaximaCard
+          hostID={info.host}
+          devices={shown}
+          allHidden={list.length > 0 && shown.length === 0}
+          maxima={maxima}
+          sel={selHidden ? null : maxSel}
+          collapsed={maximaCollapsed}
+          onToggle={onToggleMaxima}
+          onPick={onMaxPick}
+          timeText={timeText}
+          zoom={zoom?.card === "maxima" ? zoom : null}
+        />
+      )}
+      {(!zoom || zoom.card === "device") && (
+        <DeviceArea
+          hostID={info.host}
+          devices={devices}
+          readings={readings}
+          compact={compact}
+          fill={procsCollapsed}
+          chart={chart}
+          series={series}
+          marks={marks}
+          logical={logical}
+          onWidth={widthFor}
+          zoom={zoom?.card === "device" ? zoom : null}
+        />
+      )}
+      {(!zoom || zoom.card === "procs") && (
+        <ProcessTable
+          hostID={info.host}
+          cpus={cpus}
+          gpus={gpus}
+          title={
+            procs === undefined
+              ? t("monitor.processes")
+              : procs === null
+                ? t("history.noProcessRecord", { time: formatClock(readAt) })
+                : t("history.processesAt", { time: formatClock(procs.time) })
+          }
+          procs={procs?.processes ?? noProcs}
+          emptyText={t("history.noProcesses")}
+          missingText={t("history.processAbsent")}
+          collapsed={procsCollapsed}
+          onToggle={onToggleProcs}
+          zoom={zoom?.card === "procs" ? zoom : null}
+        />
+      )}
     </>
   );
 });

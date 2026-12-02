@@ -177,3 +177,23 @@ export const ResetLayoutIcon = () => (
     <path d="M11 10v4h4" />
   </Icon>
 );
+
+// MaximizeIcon 為卡片放大按鍵的圖示, 四角各一個朝外的箭頭; RestoreIcon 為還原按鍵的圖示, 四角
+// 各一個朝內的箭頭.
+export const MaximizeIcon = () => (
+  <Icon size={14}>
+    <path d="M3 9V3h6M3 3l6 6" />
+    <path d="M15 3h6v6M21 3l-6 6" />
+    <path d="M3 15v6h6M3 21l6-6" />
+    <path d="M21 15v6h-6M21 21l-6-6" />
+  </Icon>
+);
+
+export const RestoreIcon = () => (
+  <Icon size={14}>
+    <path d="M3 3l6 6M4 9h5V4" />
+    <path d="M21 3l-6 6M20 9h-5V4" />
+    <path d="M3 21l6-6M4 15h5v5" />
+    <path d="M21 21l-6-6M20 15h-5v5" />
+  </Icon>
+);
