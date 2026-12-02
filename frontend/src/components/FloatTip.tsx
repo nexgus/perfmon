@@ -5,9 +5,9 @@ import { createPortal } from "react-dom";
 const tipGap = 14;
 const tipMargin = 4;
 
-// FloatTip 為程式自行繪製的滑鼠提示框, 外觀沿用曲線圖的數值提示. 繪於 body 之下的獨立圖層,
-// 不被捲動區域裁切. (x, y) 為游標於視窗內的位置; 提示框預設位於游標右下方, 下方放不下時改
-// 顯示於游標上方, 右側放不下時向左移入視窗.
+// FloatTip 為程式自行繪製的滑鼠提示框, 外觀沿用曲線圖無資料時段的說明框. 繪於 body 之下的
+// 獨立圖層, 不被捲動區域裁切. (x, y) 為游標於視窗內的位置; 提示框預設位於游標右下方, 下方
+// 放不下時改顯示於游標上方, 右側放不下時向左移入視窗.
 export function FloatTip({ x, y, children }: { x: number; y: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });

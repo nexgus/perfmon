@@ -275,7 +275,7 @@ func TestSampleAtHost(t *testing.T) {
 	}
 	b, _ := json.Marshal(r)
 	want := `{"time":` + fmt.Sprint(tm) + `,"gpus":[],"cpus":[{"id":0,"util":16,"logical":[10,21]},{"id":1,"util":30,"logical":[null,30]}],` +
-		`"memory":{"total":1000,"used":250,"swap_total":500,"swap_used":0,"percent":25,"swap_percent":0},"load_avg":[0.91,2.5,0]}`
+		`"memory":{"total":1000,"used":250,"shared":null,"compressed":null,"buffers":null,"cache":null,"swap_total":500,"swap_used":0,"percent":25,"swap_percent":0},"load_avg":[0.91,2.5,0]}`
 	if string(b) != want {
 		t.Fatalf("got  %s\nwant %s", b, want)
 	}
@@ -326,7 +326,12 @@ func TestMaximaHost(t *testing.T) {
 
 func TestQueryReadings(t *testing.T) {
 	w := newCPURec(t, 0)
-	addHost(t, w, 0, hostValues([]int32{10, 50, 20, -1}, 250, 0, 100))
+	h0 := hostValues([]int32{10, 50, 20, -1}, 250, 0, 100)
+	h0.Set(recording.HostMemShared, 10)
+	h0.Set(recording.HostMemCompressed, 0)
+	h0.Set(recording.HostMemBuffers, 30)
+	h0.Set(recording.HostMemCache, 40)
+	addHost(t, w, 0, h0)
 	addHost(t, w, 1, hostValues([]int32{-1, -1, -1, -1}, 333, 100, 175))
 	h := hostValues(nil, 0, 0, 0)
 	h.Has &^= 1 << recording.HostMemTotal
@@ -363,6 +368,10 @@ func TestQueryReadings(t *testing.T) {
 	near(raw.SwapPercent, 0, 17, 0)
 	near(raw.Load1, 1, 1.75, 0)
 	near(raw.MemTotal, 1000, 1000, nn)
+	near(raw.MemShared, 10, nn, nn)
+	near(raw.MemCompressed, 0, nn, nn)
+	near(raw.MemBuffers, 30, nn, nn)
+	near(raw.MemCache, 40, nn, nn)
 
 	// 一個像素含多筆取樣時取平均, 只計有數值者.
 	two := q(2, true)

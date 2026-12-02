@@ -113,11 +113,16 @@ const hybridCPUs: CPU[] = [
 
 const buildCPUs: CPU[] = [{ id: 0, name: "AMD Ryzen 9 7950X 16-Core Processor", logical_cpus: range(0, 31) }];
 
-// MemSpec 為假主機的記憶體與 swap 總量; swap 為 0 表示沒有 swap.
+// MemSpec 為假主機的記憶體與 swap 總量; swap 為 0 表示沒有 swap. zswap 為真時已使用量含
+// compressed 一項, 否則 compressed 為 0.
 interface MemSpec {
   total: number;
   swap: number;
+  zswap?: boolean;
 }
+
+// 網址參數 membreak=0 時記憶體讀數沒有分項, 模擬加入分項之前的記錄檔.
+const memBreakdown = params.get("membreak") !== "0";
 
 // GUI 一律以 200 ms 取樣.
 const intervalMS = 200;
@@ -198,7 +203,7 @@ function initialHosts(): MockHost[] {
   list.push({
     status: status("erin@build-01", "build-01", "erin", "connected"),
     devices: devices("build-01", [], buildCPUs),
-    mem: { total: 62.5 * GiB, swap: 0 },
+    mem: { total: 62.5 * GiB, swap: 0, zswap: true },
     lastAgo: 0,
     seed: 5,
   });
@@ -339,14 +344,21 @@ function cpuReading(h: MockHost, c: CPU, t: number): CPUReading {
   return { id: c.id, util: vals.length > 0 ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : null, logical };
 }
 
+// memReading 回傳假主機的記憶體讀數. 分項依 htop 的分類: used 為已使用量 (純 used, shared
+// 與 compressed 之和), buffers 與 cache 不計入已使用量; 各項之和不超過總量.
 function memReading(h: MockHost, t: number): MemoryReading | null {
   const m = h.mem;
   if (!m) {
     return null;
   }
-  const used = Math.floor(m.total * (0.45 + 0.2 * wave(t, h.seed + 40, 120)));
+  const shared = Math.floor(m.total * (0.015 + 0.005 * wave(t, h.seed + 42, 90)));
+  const compressed = m.zswap ? Math.floor(m.total * (0.01 + 0.006 * wave(t, h.seed + 43, 150))) : 0;
+  const pure = Math.floor(m.total * (0.33 + 0.2 * wave(t, h.seed + 40, 120)));
+  const used = pure + shared + compressed;
+  const buffers = Math.floor(m.total * 0.006);
+  const cache = Math.floor(m.total * (0.3 + 0.08 * wave(t, h.seed + 44, 300)));
   const swapUsed = m.swap > 0 ? Math.floor(m.swap * (0.1 + 0.05 * wave(t, h.seed + 41, 200))) : 0;
-  return {
+  const out: MemoryReading = {
     total: m.total,
     used,
     swap_total: m.swap,
@@ -354,6 +366,13 @@ function memReading(h: MockHost, t: number): MemoryReading | null {
     percent: Math.round((used / m.total) * 100),
     swap_percent: m.swap > 0 ? Math.round((swapUsed / m.swap) * 100) : null,
   };
+  if (memBreakdown) {
+    out.shared = shared;
+    out.compressed = compressed;
+    out.buffers = buffers;
+    out.cache = cache;
+  }
+  return out;
 }
 
 function loadAvg(h: MockHost, t: number): (number | null)[] | null {
@@ -699,6 +718,10 @@ function readingSeries(h: MockHost, avg: (fn: (t: number) => number | null) => (
   if (h.mem) {
     out.mem_total = avg((t) => memReading(h, t)?.total ?? null);
     out.mem_used = avg((t) => memReading(h, t)?.used ?? null);
+    out.mem_shared = avg((t) => memReading(h, t)?.shared ?? null);
+    out.mem_compressed = avg((t) => memReading(h, t)?.compressed ?? null);
+    out.mem_buffers = avg((t) => memReading(h, t)?.buffers ?? null);
+    out.mem_cache = avg((t) => memReading(h, t)?.cache ?? null);
     out.swap_total = avg((t) => memReading(h, t)?.swap_total ?? null);
     out.swap_used = avg((t) => memReading(h, t)?.swap_used ?? null);
     out.swap_percent = avg((t) => memReading(h, t)?.swap_percent ?? null);

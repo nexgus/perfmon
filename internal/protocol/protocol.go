@@ -192,12 +192,19 @@ type LogicalCPU struct {
 	Total uint64 `json:"total"`
 }
 
-// Memory 為記憶體與 swap 的用量, 單位為位元組.
+// Memory 為記憶體與 swap 的用量, 單位為位元組. Used 為記憶體的已使用量, 含 Shared 與
+// Compressed; Shared, Compressed, Buffers 與 Cache 為其分項 (算法見 docs/perfmon-design.md 5.2),
+// 純 used 不另外傳送, 為 Used 減 Shared 與 Compressed. 四個分項為指標, 使缺少分項的 sample
+// 訊息 (舊版遠端程式) 可與數值 0 區別.
 type Memory struct {
-	Total     uint64 `json:"total"`
-	Used      uint64 `json:"used"`
-	SwapTotal uint64 `json:"swap_total"`
-	SwapUsed  uint64 `json:"swap_used"`
+	Total      uint64  `json:"total"`
+	Used       uint64  `json:"used"`
+	Shared     *uint64 `json:"shared,omitempty"`
+	Compressed *uint64 `json:"compressed,omitempty"`
+	Buffers    *uint64 `json:"buffers,omitempty"`
+	Cache      *uint64 `json:"cache,omitempty"`
+	SwapTotal  uint64  `json:"swap_total"`
+	SwapUsed   uint64  `json:"swap_used"`
 }
 
 // LoadAvg 為 1, 5, 15 分鐘的平均負載.

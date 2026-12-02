@@ -1,5 +1,6 @@
 import { memo, useCallback, useMemo } from "react";
-import type { CPU, Curve, Device, HostStatus, Live, Process } from "../api/types";
+import { backend } from "../api/backend";
+import type { CPU, Curve, Device, Field, HostStatus, Live, Process, QueryResult } from "../api/types";
 import type { ChartSeries } from "../chart/Chart";
 import { createHoverStore } from "../chart/hoverStore";
 import { fieldsFor, gpuSeries, toChartData } from "../chart/gpuSeries";
@@ -17,16 +18,26 @@ import {
 import { useChartWidth } from "../devices/useChartWidth";
 import { formatClock } from "../format";
 import { useT } from "../i18n";
-import { emptyLive, liveStore, setProcessesCollapsed, useSizeUnits, type DeviceKey } from "../state/app";
+import { cpuReadingAt, historyFields, liveAt, loadAt, memoryAt } from "../history/readout";
+import { emptyLive, liveStore, setProcessesCollapsed, type DeviceKey } from "../state/app";
 import { useStore } from "../state/store";
+import { gridFor, gridRange } from "./liveCurves";
 import { ProcessTable } from "./ProcessTable";
+import { useCurveFeed } from "./useCurveFeed";
 import { useLiveCurves } from "./useLiveCurves";
 
 const noCPUs: CPU[] = [];
 const noGPUs: Device[] = [];
 const noProcs: Process[] = [];
+const noLogical: number[] = [];
 // 監看畫面的曲線圖共用的滑鼠狀態.
 const hoverStore = createHoverStore();
+
+// queryReadings 查詢主機的讀數序列, 供滑鼠位於曲線圖上時的讀數使用. 讀數序列含全部邏輯 CPU,
+// 故不另列邏輯 CPU.
+function queryReadings(id: string, from: number, to: number, width: number, fields: Field[], logical: number[]): Promise<QueryResult | null> {
+  return backend.query(id, from, to, width, fields, logical, false, true);
+}
 
 export interface HostBlockProps {
   host: HostStatus;
@@ -42,10 +53,11 @@ export interface HostBlockProps {
 }
 
 // HostBlock 為監看畫面中一台主機的內容: 裝置區與程序卡片. 重新連線中的主機照常顯示斷線前
-// 的讀數與曲線.
+// 的讀數與曲線. 讀數 (含圖例的數值) 於滑鼠位於任一張曲線圖上時顯示滑鼠所指時刻的數值, 取值
+// 方式與歷史畫面相同: 另以與曲線相同的像素範圍查詢讀數序列, 取所指像素的平均值; 查得之前與
+// 滑鼠不在曲線圖上時顯示最新一筆取樣. 程序卡片一律顯示最新一筆.
 export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
   const t = useT();
-  const units = useSizeUnits();
   const { host } = p;
   const live: Live = useStore(liveStore, (m) => m[host.id]) ?? emptyLive(host.id);
   const [chartWidth, widthFor] = useChartWidth();
@@ -82,22 +94,47 @@ export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
         } else if (d.kind === "mem") {
           m.set(d.key, memSeries(result, t));
         } else {
-          m.set(d.key, gpuSeries(result, d.id, d.gpu, p.curves, units, t, result.file_max?.find((x) => x.id === d.id)?.fields ?? {}));
+          m.set(d.key, gpuSeries(result, d.id, d.gpu, p.curves, t, result.file_max?.find((x) => x.id === d.id)?.fields ?? {}));
         }
       }
     }
     return m;
-  }, [result, list, logical.picks, p.curves, units, t, host.id]);
+  }, [result, list, logical.picks, p.curves, t, host.id]);
 
-  const readings = useMemo(
-    (): Readings => ({
+  // 滑鼠所指時刻的讀數序列, 像素範圍與曲線查詢相同, 使讀數與曲線出自同一個像素.
+  const hover = useStore(hoverStore, (h) => h.t);
+  const grid = enabled && chartWidth > 0 ? gridRange(gridFor(p.to, p.span, chartWidth)) : null;
+  const atHover = useCurveFeed(
+    host.id,
+    hover !== null && grid !== null,
+    grid?.from ?? 0,
+    grid?.to ?? 0,
+    grid?.width ?? 0,
+    historyFields,
+    noLogical,
+    queryReadings,
+  );
+  const readAt = hover !== null && atHover !== null ? hover : null;
+
+  const readings = useMemo((): Readings => {
+    if (readAt !== null) {
+      return {
+        cpu: (id) => {
+          const cpu = cpus.find((c) => c.id === id);
+          return cpu ? cpuReadingAt(atHover, cpu, readAt) : undefined;
+        },
+        memory: memoryAt(atHover, readAt),
+        load: loadAt(atHover, readAt),
+        gpu: (id) => liveAt(atHover, id, readAt),
+      };
+    }
+    return {
       cpu: (id) => live.cpus?.find((c) => c.id === id),
       memory: live.memory ?? undefined,
       load: live.load_avg ?? undefined,
       gpu: (id) => (live.has_sample ? (live.gpus?.find((g) => g.id === id) ?? undefined) : undefined),
-    }),
-    [live],
-  );
+    };
+  }, [live, readAt, atHover, cpus]);
   const chart = useMemo(
     (): DeviceChartProps => ({ from: p.to - p.span, to: p.to, data, hoverStore, onZoom: p.onZoom }),
     [p.to, p.span, data, p.onZoom],
@@ -125,6 +162,7 @@ export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
         devices={devices}
         readings={readings}
         compact={p.compact}
+        fill={p.procsCollapsed}
         chart={chart}
         series={series}
         marks={null}

@@ -120,6 +120,11 @@ func TestHostValuesRoundTrip(t *testing.T) {
 	if v, ok := recs[0].Host.Value(HostMemUsed); !ok || v != 1000 {
 		t.Fatal("mem used")
 	}
+	for i, m := range []HostMetric{HostMemShared, HostMemCompressed, HostMemBuffers, HostMemCache} {
+		if v, ok := recs[0].Host.Value(m); !ok || v != uint64(m)*1000 || m != HostMetric(7+i) {
+			t.Fatalf("memory breakdown metric %d = %d, %v", m, v, ok)
+		}
+	}
 	if !reflect.DeepEqual(recs[1].Host, HostValues{}) || !reflect.DeepEqual(recs[2].Host, HostValues{}) {
 		t.Fatalf("all missing or wrong length = %+v / %+v", recs[1].Host, recs[2].Host)
 	}

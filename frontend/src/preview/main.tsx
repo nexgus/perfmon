@@ -17,10 +17,11 @@
 //   page=recordings|history|settings (顯示該畫面),
 //   rhost=<n> (進入記錄檔第一層第 n 列的第二層, 自 0 起; 指定 select, openrec, confirmdelete 或
 //   page=history 而未指定時為 0), select=all|<第二層由上而下的列號, 以逗號分隔, 自 0 起> (選取), openrec=1 (按 Open,
-//   顯示歷史畫面), confirmdelete=1 (按 Delete, 顯示確認視窗), dialog=quit (結束確認視窗),
+//   顯示歷史畫面), openrow=<n> (按第二層第 n 列的 Open, 自 0 起, 未指定時為 0), confirmdelete=1 (按 Delete, 顯示確認視窗), dialog=quit (結束確認視窗),
 //   window=about (關於視窗, 以 600 x 600 的視窗檢視; tab=about|licenses,
 //   platform=windows 顯示 Windows 的資訊, jump=<n> 點選第三方授權分頁表中第 n 個授權種類),
-//   pins=1 (第一台主機的程序卡片預先置頂兩列, 其中一列為不在程序清單中的程序).
+//   pins=1 (第一台主機的程序卡片預先置頂兩列, 其中一列為不在程序清單中的程序),
+//   membreak=0 (記憶體讀數沒有分項, 模擬加入分項之前的記錄檔).
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "../App";
@@ -251,7 +252,7 @@ function scenario(): void {
           click(".toolbar .btn:last-child");
         }
         if (page === "history" || params.get("openrec") === "1") {
-          click(".toolbar .btn-primary");
+          click(".rec-row .btn-sm", Number(params.get("openrow") ?? 0));
         }
       }, 100);
     }, 300);

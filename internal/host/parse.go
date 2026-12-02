@@ -70,8 +70,12 @@ func parseStat(b []byte) []protocol.LogicalCPU {
 	return out
 }
 
-// parseMeminfo 解析 /proc/meminfo. 缺少 MemTotal 或 MemAvailable 時回傳 nil;
-// 缺少 swap 的列時以 0 計.
+// parseMeminfo 解析 /proc/meminfo, 記憶體的分項算法與 htop 相同. 缺少 MemTotal 或 MemFree
+// 時回傳 nil, 其餘各列缺少時以 0 計. 所有減法皆以 sub 防止無號整數下溢, 不足時取 0: cache
+// 為 Cached 加 SReclaimable 減 Shmem, 核心的數值異常使 Shmem 較大時取 0; 純 used 為
+// MemTotal 減 MemFree, Buffers, Cached, SReclaimable 之和, 該和大於 MemTotal 時改減
+// MemFree, 再減 compressed 且不小於 0. 已使用量為純 used, shared 與 compressed 之和,
+// 不採用 htop 對 ZFS ARC 的調整.
 func parseMeminfo(b []byte) *protocol.Memory {
 	vals := map[string]uint64{}
 	for _, line := range strings.Split(string(b), "\n") {
@@ -93,15 +97,29 @@ func parseMeminfo(b []byte) *protocol.Memory {
 		vals[key] = n
 	}
 	total, ok1 := vals["MemTotal"]
-	avail, ok2 := vals["MemAvailable"]
+	free, ok2 := vals["MemFree"]
 	if !ok1 || !ok2 {
 		return nil
 	}
+	buffers, cached, reclaimable := vals["Buffers"], vals["Cached"], vals["SReclaimable"]
+	shared, compressed := vals["Shmem"], vals["Zswap"]
+	cache := sub(cached+reclaimable, shared)
+	var used uint64
+	if sum := free + buffers + cached + reclaimable; sum <= total {
+		used = total - sum
+	} else {
+		used = sub(total, free)
+	}
+	used = sub(used, compressed)
 	return &protocol.Memory{
-		Total:     total,
-		Used:      sub(total, avail),
-		SwapTotal: vals["SwapTotal"],
-		SwapUsed:  sub(vals["SwapTotal"], vals["SwapFree"]),
+		Total:      total,
+		Used:       used + shared + compressed,
+		Shared:     &shared,
+		Compressed: &compressed,
+		Buffers:    &buffers,
+		Cache:      &cache,
+		SwapTotal:  vals["SwapTotal"],
+		SwapUsed:   sub(vals["SwapTotal"], vals["SwapFree"]),
 	}
 }
 

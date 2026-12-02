@@ -145,6 +145,10 @@ N 為 0 且遠端程式的協定版本為 1 時不建立記錄檔, 因為沒有�
 | 9 | `load_avg_1` | optional uint32 | 1 分鐘平均負載乘以 100 |
 | 10 | `load_avg_5` | optional uint32 | 5 分鐘平均負載乘以 100 |
 | 11 | `load_avg_15` | optional uint32 | 15 分鐘平均負載乘以 100 |
+| 12 | `mem_shared` | optional uint64 | 記憶體的 shared, 位元組 |
+| 13 | `mem_compressed` | optional uint64 | 記憶體的 compressed, 位元組 |
+| 14 | `mem_buffers` | optional uint64 | 記憶體的 buffers, 位元組 |
+| 15 | `mem_cache` | optional uint64 | 記憶體的 cache, 位元組 |
 
 說明區 `devices.cpus` 所列的全部邏輯 CPU 依全域編號遞增排列後共 L 個, `logical_cpu_util` 的第 i 個元素為其中第 i 個邏輯 CPU 的使用率. 所有邏輯 CPU 皆沒有使用率時, `logical_cpu_util` 與 `logical_cpu_missing` 皆沒有元素; 否則 `logical_cpu_util` 恰為 L 個元素, `logical_cpu_missing` 依遞增列出其中沒有使用率者的索引, 索引由 0 起算, 這些索引的元素寫入 0, 讀取端不予採用. sample 訊息中不在說明區的邏輯 CPU 不存入.
 
@@ -154,7 +158,7 @@ N 為 0 且遠端程式的協定版本為 1 時不建立記錄檔, 因為沒有�
 - 兩筆 sample 訊息中任一筆沒有該邏輯 CPU.
 - `total` 的差值不大於 0, 或 `busy` 的差值小於 0.
 
-編號 5 至 8 的欄位依序取自 sample 訊息 `memory` 的 `total`, `used`, `swap_total`, `swap_used`. 編號 9 至 11 的欄位依序為 sample 訊息 `load_avg` 的三個值乘以 100 後四捨五入的整數; 原值只有兩位小數, 因此不損失資訊. sample 訊息省略 `memory` 或 `load_avg` 時, 對應的欄位無值.
+編號 5 至 8 的欄位依序取自 sample 訊息 `memory` 的 `total`, `used`, `swap_total`, `swap_used`. 編號 12 至 15 的欄位依序取自 sample 訊息 `memory` 的 `shared`, `compressed`, `buffers`, `cache`; 這四項與 used 合為記憶體已使用量的分項, 算法與 htop 相同, shared 為 `/proc/meminfo` 的 `Shmem`, compressed 為 `Zswap`, buffers 為 `Buffers`, cache 為 `Cached` 加 `SReclaimable` 減 `Shmem`; used 為 `mem_used` 減去 `mem_shared` 與 `mem_compressed`, 不另外存放. 加入這四項之前產生的記錄檔沒有這四個欄位, 其 `mem_used` 為 `MemTotal` 減 `MemAvailable`. 編號 9 至 11 的欄位依序為 sample 訊息 `load_avg` 的三個值乘以 100 後四捨五入的整數; 原值只有兩位小數, 因此不損失資訊. sample 訊息省略 `memory` 或 `load_avg` 時, 對應的欄位無值.
 
 sample 訊息內的 GPU 以 `id` 與 `devices.gpus` 元素的 `id` 配對. sample 訊息中沒有某張 GPU 時, 其對應元素的所有欄位皆無值.
 

@@ -42,14 +42,57 @@ func TestParseStat(t *testing.T) {
 }
 
 func TestParseMeminfo(t *testing.T) {
-	in := "MemTotal:       16384 kB\nMemFree: 100 kB\nMemAvailable:    4096 kB\nSwapTotal:  2048 kB\nSwapFree:  512 kB\n"
-	got := parseMeminfo([]byte(in))
-	want := &protocol.Memory{Total: 16384 * 1024, Used: 12288 * 1024, SwapTotal: 2048 * 1024, SwapUsed: 1536 * 1024}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("got %+v, want %+v", got, want)
+	const kb = 1024
+	u := func(v uint64) *uint64 { return &v }
+	cases := []struct {
+		name string
+		in   string
+		want *protocol.Memory
+	}{
+		{
+			"general",
+			"MemTotal: 16384 kB\nMemFree: 1000 kB\nBuffers: 200 kB\nCached: 3000 kB\nShmem: 500 kB\nSReclaimable: 300 kB\nSwapTotal: 2048 kB\nSwapFree: 512 kB\n",
+			&protocol.Memory{
+				Total: 16384 * kb, Used: (16384 - 1000 - 200 - 3000 - 300 + 500) * kb,
+				Shared: u(500 * kb), Compressed: u(0), Buffers: u(200 * kb), Cache: u((3000 + 300 - 500) * kb),
+				SwapTotal: 2048 * kb, SwapUsed: 1536 * kb,
+			},
+		},
+		{
+			"sum exceeds total",
+			"MemTotal: 1000 kB\nMemFree: 100 kB\nBuffers: 400 kB\nCached: 500 kB\nSReclaimable: 200 kB\nShmem: 50 kB\n",
+			&protocol.Memory{
+				Total: 1000 * kb, Used: (1000 - 100 + 50) * kb,
+				Shared: u(50 * kb), Compressed: u(0), Buffers: u(400 * kb), Cache: u(650 * kb),
+			},
+		},
+		{
+			"zswap",
+			"MemTotal: 10000 kB\nMemFree: 1000 kB\nBuffers: 100 kB\nCached: 2000 kB\nSReclaimable: 100 kB\nShmem: 300 kB\nZswap: 400 kB\n",
+			&protocol.Memory{
+				Total: 10000 * kb, Used: (10000 - 1000 - 100 - 2000 - 100 - 400 + 300 + 400) * kb,
+				Shared: u(300 * kb), Compressed: u(400 * kb), Buffers: u(100 * kb), Cache: u(1800 * kb),
+			},
+		},
+		{
+			"underflow guards",
+			"MemTotal: 1000 kB\nMemFree: 900 kB\nCached: 10 kB\nShmem: 50 kB\nZswap: 500 kB\n",
+			&protocol.Memory{
+				Total: 1000 * kb, Used: (0 + 50 + 500) * kb,
+				Shared: u(50 * kb), Compressed: u(500 * kb), Buffers: u(0), Cache: u(0),
+			},
+		},
 	}
-	if parseMeminfo([]byte("MemTotal: 1 kB\n")) != nil {
-		t.Error("meminfo without MemAvailable accepted")
+	for _, c := range cases {
+		if got := parseMeminfo([]byte(c.in)); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
+		}
+	}
+	if parseMeminfo([]byte("MemTotal: 1 kB\nMemAvailable: 1 kB\n")) != nil {
+		t.Error("meminfo without MemFree accepted")
+	}
+	if parseMeminfo([]byte("MemFree: 1 kB\n")) != nil {
+		t.Error("meminfo without MemTotal accepted")
 	}
 }
 
@@ -193,7 +236,7 @@ func TestCPUsNoTopology(t *testing.T) {
 func TestSample(t *testing.T) {
 	proc, sys := fakeRoots(t)
 	write(t, filepath.Join(proc, "stat"), "cpu 4 0 0 0\ncpu0 4 0 0 0\n")
-	write(t, filepath.Join(proc, "meminfo"), "MemTotal: 10 kB\nMemAvailable: 4 kB\n")
+	write(t, filepath.Join(proc, "meminfo"), "MemTotal: 10 kB\nMemFree: 4 kB\n")
 	write(t, filepath.Join(proc, "loadavg"), "1.00 2.00 3.00 1/1 1\n")
 	write(t, filepath.Join(proc, "self/auxv"), "")
 	// 一般程序.

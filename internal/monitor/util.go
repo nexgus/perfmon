@@ -136,6 +136,17 @@ func (c *cpuTracker) hostValues(topo recording.Topology, smp *protocol.Sample) r
 		h.Set(recording.HostMemUsed, m.Used)
 		h.Set(recording.HostSwapTotal, m.SwapTotal)
 		h.Set(recording.HostSwapUsed, m.SwapUsed)
+		for _, f := range []struct {
+			m recording.HostMetric
+			v *uint64
+		}{
+			{recording.HostMemShared, m.Shared}, {recording.HostMemCompressed, m.Compressed},
+			{recording.HostMemBuffers, m.Buffers}, {recording.HostMemCache, m.Cache},
+		} {
+			if f.v != nil {
+				h.Set(f.m, *f.v)
+			}
+		}
 	}
 	if l := smp.LoadAvg; l != nil {
 		for i, m := range []recording.HostMetric{recording.HostLoad1, recording.HostLoad5, recording.HostLoad15} {

@@ -136,3 +136,23 @@ export const ChartIcon = () => (
     <path d="M3 21h18" />
   </Icon>
 );
+
+// GripIcon 為裝置小卡標題列左端的拖曳把手, 六點排成兩欄三列.
+export const GripIcon = () => (
+  <svg aria-hidden="true" width={8} height={13} viewBox="0 0 8 13" fill="currentColor" style={{ flex: "none" }}>
+    <circle cx="1.5" cy="1.5" r="1.5" />
+    <circle cx="6.5" cy="1.5" r="1.5" />
+    <circle cx="1.5" cy="6.5" r="1.5" />
+    <circle cx="6.5" cy="6.5" r="1.5" />
+    <circle cx="1.5" cy="11.5" r="1.5" />
+    <circle cx="6.5" cy="11.5" r="1.5" />
+  </svg>
+);
+
+// ResetLayoutIcon 為重設排列按鍵的逆時針環形箭頭.
+export const ResetLayoutIcon = () => (
+  <Icon size={15}>
+    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+    <path d="M3 3v5h5" />
+  </Icon>
+);

@@ -1,7 +1,6 @@
 // 把曲線查詢的結果換算為曲線圖 (chart/Chart.tsx) 的輸入. 監看畫面與歷史畫面共用.
-import type { Curve, Device, Field, Gap, QueryResult, SeriesData, SeriesValues, SizeUnits } from "../api/types";
+import type { Curve, Device, Field, Gap, QueryResult, SeriesData, SeriesValues } from "../api/types";
 import type { Translator } from "../i18n";
-import { memGiga, memGigaKey } from "../format";
 import type { ChartData, ChartGap, ChartSeries } from "./Chart";
 
 // allCurves 為曲線選單的順序, 亦為圖例與曲線的繪製順序.
@@ -88,10 +87,6 @@ function scaled(a: SeriesValues | undefined, full: number): SeriesValues | undef
   return a.map((v) => (v === null || v === undefined ? null : (v / full) * 100));
 }
 
-function round(v: number | null | undefined): number | null {
-  return v === null || v === undefined ? null : Math.round(v);
-}
-
 // FileMaxValues 為單張 GPU 各欄位於整個記錄檔的最大值 (原始取樣值).
 export type FileMaxValues = Partial<Record<Field, number>>;
 
@@ -111,13 +106,12 @@ export function gpuSeries(
   gpuID: number,
   device: Device | undefined,
   curves: Curve[],
-  units: SizeUnits,
   t: Translator,
   fileMax: FileMaxValues | null | undefined,
 ): ChartSeries[] {
   const g = res.gpus?.find((x) => x.id === gpuID);
   const out: ChartSeries[] = [];
-  const na = t("value.na");
+  const pctWidest = t("unit.percent", { value: 100 });
   for (const c of allCurves) {
     if (!curves.includes(c)) {
       continue;
@@ -129,16 +123,7 @@ export function gpuSeries(
       if (c !== "util" && !hasValue(d)) {
         continue;
       }
-      out.push({
-        ...base,
-        avg,
-        min: d?.min,
-        max: d?.max,
-        format: (i) => {
-          const v = round(avg[i]);
-          return v === null ? na : t("unit.percent", { value: v });
-        },
-      });
+      out.push({ ...base, avg, min: d?.min, max: d?.max, widest: pctWidest });
       continue;
     }
     if (c === "mem") {
@@ -152,16 +137,7 @@ export function gpuSeries(
         avg: pct,
         min: scaled(d?.min, total),
         max: scaled(d?.max, total),
-        format: (i) => {
-          const v = avg[i];
-          if (v === null || v === undefined) {
-            return na;
-          }
-          return t("value.memPercent", {
-            value: t(memGigaKey(units), { value: memGiga(v, units) }),
-            percent: t("unit.percent", { value: Math.round((v / total) * 100) }),
-          });
-        },
+        widest: pctWidest,
       });
       continue;
     }
@@ -192,10 +168,7 @@ export function gpuSeries(
       avg: scaled(avg, full) as SeriesValues,
       min: scaled(d?.min, full),
       max: scaled(d?.max, full),
-      format: (i) => {
-        const v = round(avg[i]);
-        return v === null ? na : t(unitKey, { value: v });
-      },
+      widest: t(unitKey, { value: Math.max(full, c === "temp" || c === "fan" ? 100 : 0) }),
     });
   }
   return out;

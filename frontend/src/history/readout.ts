@@ -71,7 +71,8 @@ export function cpuReadingAt(res: QueryResult | null, cpu: CPU, t: number): CPUR
 }
 
 // memoryAt 回傳記憶體與 swap 在時刻 t 的讀數, 為最接近 t 且有任一項數值的像素的平均值. 用量與
-// 總量各自平均後四捨五入; 佔比取各自曲線的平均值 (每筆取樣已先取整) 再四捨五入. swap 總量的
+// 總量各自平均後四捨五入, 已使用量的分項亦同, 舊記錄檔沒有分項時為 null; 佔比取各自曲線的
+// 平均值 (每筆取樣已先取整) 再四捨五入. swap 總量的
 // 平均為 0 或無值時以 0 表示, 顯示 No swap. 沒有記憶體的資料, 或距 t 超過約 16 個像素時為
 // undefined.
 export function memoryAt(res: QueryResult | null, t: number): MemoryReading | undefined {
@@ -89,6 +90,10 @@ export function memoryAt(res: QueryResult | null, t: number): MemoryReading | un
   return {
     total: roundedAt(r.mem_total, i),
     used: roundedAt(r.mem_used, i),
+    shared: roundedAt(r.mem_shared, i),
+    compressed: roundedAt(r.mem_compressed, i),
+    buffers: roundedAt(r.mem_buffers, i),
+    cache: roundedAt(r.mem_cache, i),
     swap_total: swapTotal,
     swap_used: roundedAt(r.swap_used, i),
     percent: rounded(ram, i),

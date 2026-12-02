@@ -10,8 +10,8 @@ export interface SharedSelect {
 
 // SharedHover 為同一畫面的曲線圖共用的滑鼠狀態. t 為滑鼠所指的時刻 (Unix 微秒), 滑鼠
 // 不在任一張曲線圖上時為 null; src 為滑鼠所在曲線圖的識別字串. panning 為任一張曲線圖
-// 正在平移, 此時所有曲線圖隱藏游標與數值提示. select 為任一張曲線圖正在選取的時段,
-// 所有曲線圖於該時段畫出選取區並隱藏游標與數值提示; 未選取時為 null.
+// 正在平移, 此時所有曲線圖隱藏游標與時刻標籤. select 為任一張曲線圖正在選取的時段,
+// 所有曲線圖於該時段畫出選取區並隱藏游標與時刻標籤; 未選取時為 null.
 export interface SharedHover {
   t: number | null;
   src: string | null;

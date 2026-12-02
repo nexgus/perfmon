@@ -36,7 +36,6 @@ import {
   clearHistoryMaxSel,
   setMaximaCollapsed,
   setProcessesCollapsed,
-  useSizeUnits,
   type DeviceKey,
   type MaxSelection,
 } from "../state/app";
@@ -102,6 +101,8 @@ export interface HistoryBlockProps {
   // edge 為曲線圖的橫向捲動介面. onZoom 回報曲線圖上的滾輪與捏合縮放.
   edge: ChartEdge;
   onZoom: (factor: number, at: number) => void;
+  // cursorDate 為真 (記錄檔的起訖時刻不在同一天) 時, 曲線圖游標下方的時刻標籤含日期.
+  cursorDate: boolean;
 }
 
 // HistoryBlock 為歷史畫面中記錄檔的內容: 最大值卡片, 裝置區與程序卡片. 讀數與程序卡片顯示
@@ -125,9 +126,9 @@ export const HistoryBlock = memo(function HistoryBlock({
   timeText,
   edge,
   onZoom,
+  cursorDate,
 }: HistoryBlockProps) {
   const t = useT();
-  const units = useSizeUnits();
   const devices = info.devices;
   const gpus = devices.gpus;
   const cpus = devices.cpus ?? noCPUs;
@@ -197,12 +198,12 @@ export const HistoryBlock = memo(function HistoryBlock({
         } else if (d.kind === "mem") {
           m.set(d.key, memSeries(curveResult, t));
         } else {
-          m.set(d.key, gpuSeries(curveResult, d.id, d.gpu, curves, units, t, fileMaxOf(maxima, d.id)));
+          m.set(d.key, gpuSeries(curveResult, d.id, d.gpu, curves, t, fileMaxOf(maxima, d.id)));
         }
       }
     }
     return m;
-  }, [curveResult, list, logical.picks, curves, units, t, maxima, info.host]);
+  }, [curveResult, list, logical.picks, curves, t, maxima, info.host]);
 
   // 選取最大值時, 該裝置的曲線圖頂端標出該欄位的所有出現處, 圖例最後加一項說明.
   const selDevice = maxSel ? shown.find((d) => d.key === maxSel.device) : undefined;
@@ -260,10 +261,9 @@ export const HistoryBlock = memo(function HistoryBlock({
     },
   };
 
-  const pinHint = t(pinned === null ? "history.pinHint" : "history.repinHint");
   const chart = useMemo(
-    (): DeviceChartProps => ({ from, to, data, hoverStore, pinned, onPin, pinHint, edge, onZoom }),
-    [from, to, data, pinned, onPin, pinHint, edge, onZoom],
+    (): DeviceChartProps => ({ from, to, data, hoverStore, cursorDate, pinned, onPin, edge, onZoom }),
+    [from, to, data, cursorDate, pinned, onPin, edge, onZoom],
   );
   const procs = useProcessesAt(info.path, readAt);
 
@@ -284,6 +284,7 @@ export const HistoryBlock = memo(function HistoryBlock({
         devices={devices}
         readings={readings}
         compact={compact}
+        fill={procsCollapsed}
         chart={chart}
         series={series}
         marks={marks}

@@ -132,10 +132,16 @@ export interface CPUReading {
 }
 
 // MemoryReading 為記憶體與 swap 的讀數, 用量與總量的單位為位元組. percent 為 RAM 的佔比,
-// 亦即記憶體曲線的值; swap_percent 於 swap 總量為 0 時為 null.
+// 亦即記憶體曲線的值; swap_percent 於 swap 總量為 0 時為 null. used 為記憶體的已使用量, 即
+// 純 used, shared 與 compressed 之和; shared, compressed, buffers 與 cache 為已使用量的分項,
+// 沒有分項的資料 (加入分項之前的記錄檔) 時為 null 或缺少.
 export interface MemoryReading {
   total: number | null;
   used: number | null;
+  shared?: number | null;
+  compressed?: number | null;
+  buffers?: number | null;
+  cache?: number | null;
   swap_total: number | null;
   swap_used: number | null;
   percent?: number | null;
@@ -334,14 +340,20 @@ export interface MemoryCurves {
   ram: SeriesData | null;
 }
 
-// ReadingSeries 為歷史畫面文字讀數用的序列, 只有平均值, 與 QueryResult.times 逐點對應, 留空的
+// ReadingSeries 為文字讀數用的序列, 只有平均值, 與 QueryResult.times 逐點對應, 留空的
 // 點為 null. logical_cpus 以邏輯 CPU 的全域編號為鍵. 其餘只於有記憶體的資料時提供: 用量與
-// 總量的單位為位元組, swap_percent 為 swap 佔比 (每筆取樣先取整再平均), load1, load5 與
-// load15 為平均負載的原值. 意義見 internal/history 的 ReadingSeries.
+// 總量的單位為位元組, swap_percent 為 swap 佔比 (每筆取樣先取整再平均), mem_shared,
+// mem_compressed, mem_buffers 與 mem_cache 為記憶體已使用量的分項, 算法同 mem_used, 舊記錄檔
+// 沒有分項時為留空的點, load1, load5 與 load15 為平均負載的原值. 意義見 internal/history 的
+// ReadingSeries.
 export interface ReadingSeries {
   logical_cpus?: Record<string, SeriesValues | null | undefined> | null;
   mem_total?: SeriesValues | null;
   mem_used?: SeriesValues | null;
+  mem_shared?: SeriesValues | null;
+  mem_compressed?: SeriesValues | null;
+  mem_buffers?: SeriesValues | null;
+  mem_cache?: SeriesValues | null;
   swap_total?: SeriesValues | null;
   swap_used?: SeriesValues | null;
   swap_percent?: SeriesValues | null;
@@ -354,7 +366,8 @@ export interface ReadingSeries {
 // last 為範圍內最後一筆取樣的時刻; counts 只於以 stats 查詢且降採樣時提供, 為各像素
 // 範圍內的取樣筆數. file_max 只於監看畫面的查詢提供, 為寫入中的記錄檔 (含尚未存檔的
 // 取樣) 至查詢當下的最大值. cpus 與 memory 一律回傳; logical_cpus 以邏輯 CPU 的全域編號
-// 為鍵, 只含查詢所列且存在者. readings 只於查詢要求讀數序列 (歷史畫面) 時提供.
+// 為鍵, 只含查詢所列且存在者. readings 只於查詢要求讀數序列時提供, 即歷史畫面, 以及監看
+// 畫面滑鼠位於曲線圖上時.
 export interface QueryResult {
   from: number;
   to: number;

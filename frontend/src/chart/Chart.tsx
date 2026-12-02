@@ -1,7 +1,8 @@
 // 可重複使用的曲線圖. 以 canvas 繪製, 縱軸固定為 0 至 100, 橫軸為 [from, to] 的
-// 時刻 (Unix 微秒). 元件只負責繪製與滑鼠懸停的讀數, 不查詢資料, 也不認得監看畫面
-// 或歷史畫面; 資料的換算見 chart/gpuSeries.ts.
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+// 時刻 (Unix 微秒). 元件只負責繪製, 游標與游標下方的時刻標籤, 不查詢資料, 也不認得監看
+// 畫面或歷史畫面; 資料的換算見 chart/gpuSeries.ts. 曲線的數值不以浮動提示顯示, 改由圖例
+// (ChartLegend) 顯示讀數所示時刻的數值.
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { onThemeChange } from "../theme";
 import { formatClock, formatClockShort } from "../format";
 import { isMac } from "../platform";
@@ -12,7 +13,7 @@ export interface ChartSeries {
   key: string;
   // color 為曲線顏色的 CSS 變數名稱, 例如 "--curve-util".
   color: string;
-  // label 為圖例與懸停讀數的名稱; scaleLabel 為圖例中滿刻度的說明, 可省略.
+  // label 為圖例的名稱; scaleLabel 為圖例中滿刻度的說明, 可省略.
   label: string;
   scaleLabel?: string;
   // avg 為已換算至 0 至 100 的平均值, min 與 max 為降採樣時的最小與最大值, 長度皆
@@ -20,8 +21,8 @@ export interface ChartSeries {
   avg: (number | null)[];
   min?: (number | null)[];
   max?: (number | null)[];
-  // format 回傳第 i 點的實際數值與單位, 用於懸停讀數.
-  format: (i: number) => string;
+  // widest 為圖例數值可能的最長文字, 圖例的數值以此固定寬度, 數值變化時圖例不移動.
+  widest?: string;
   // onRemove 省略時圖例不可移除該曲線; 提供時圖例於名稱右側顯示 ✕ 按鍵, removeLabel 為其
   // 滑鼠提示文字.
   onRemove?: () => void;
@@ -31,9 +32,9 @@ export interface ChartSeries {
 export interface ChartGap {
   start: number;
   end: number;
-  // detail 為懸停時顯示於起訖時刻之下的原因.
+  // detail 為說明框中顯示於起訖時刻之下的原因.
   detail: string;
-  // title 省略時懸停讀數的第一行為 gapTitle 組出的 "No data 起 - 訖"; 歷史畫面於
+  // title 省略時說明框的第一行為 gapTitle 組出的 "No data 起 - 訖"; 歷史畫面於
   // 記錄檔起訖之外的時段傳入自己的說明.
   title?: string;
 }
@@ -69,18 +70,20 @@ export interface ChartProps {
   data: ChartData | null;
   series: ChartSeries[];
   ariaLabel: string;
-  // gapTitle 回傳無資料時段懸停讀數的第一行, 例如 "No data 14:29:44 - 14:30:08".
+  // gapTitle 回傳無資料時段說明框的第一行, 例如 "No data 14:29:44 - 14:30:08".
   gapTitle: (start: string, end: string) => string;
   // onWidth 回報曲線圖繪圖區的實際寬度 (CSS 像素), 供呼叫端決定查詢的像素寬度.
   onWidth?: (width: number) => void;
   // hoverStore 為同一畫面的曲線圖共用的滑鼠狀態. 滑鼠所在的曲線圖寫入所指的時刻, 其餘
-  // 曲線圖於同一時刻畫出游標與數值提示.
+  // 曲線圖於同一時刻畫出游標與時刻標籤.
   hoverStore: Store<SharedHover>;
+  // cursorDate 為真時游標下方的時刻標籤於 HH:MM:SS 之前加上 MM-DD, 用於起訖時刻不在同一天
+  // 的記錄檔.
+  cursorDate?: boolean;
   // pinned 為固定時刻, 位於 [from, to] 內時畫一條固定線. onPin 於點選繪圖區時回報該處
-  // 的時刻. pinHint 為數值提示最下方的操作說明. 三者皆省略時 (監看畫面) 不啟用.
+  // 的時刻. 兩者皆省略時 (監看畫面) 不啟用.
   pinned?: number | null;
   onPin?: (t: number) => void;
-  pinHint?: string;
   // edge 於歷史畫面傳入, 啟用邊緣提示, 邊緣自動捲動與橫向滾動; 省略時 (監看畫面) 不啟用.
   edge?: ChartEdge;
   // onZoom 回報繪圖區上按住 Ctrl (macOS 另可按住 ⌘) 的滾輪或觸控板捏合. factor 為顯示範圍
@@ -124,6 +127,8 @@ export interface ChartEdge {
 // 間距, 單位皆為像素.
 const TICK_CHAR = 6;
 const TICK_GAP = 16;
+// 游標下方時刻標籤的左右內距與外框寬度之和 (像素).
+const CURSOR_LABEL_PAD = 10;
 // TICK_STEPS 為時間刻度可用的間隔, 單位為秒, 由小到大.
 const TICK_STEPS = [
   1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800,
@@ -172,10 +177,12 @@ function cssVar(el: Element, name: string): string {
   return getComputedStyle(el).getPropertyValue(name).trim();
 }
 
+// Hover 為一張曲線圖的游標. 有取樣點時 t 為游標所吸附的取樣點的時刻, x 為其位置; 位於
+// 無資料時段時 t 為 null, gap 為該時段, 只畫說明框, 不畫游標與時刻標籤.
 interface Hover {
   x: number;
-  lines: ReactNode;
-  line: boolean;
+  t: number | null;
+  gap: ChartGap | null;
 }
 
 // 重疊的曲線輪流上色時, 每個色段沿橫軸的長度 (CSS 像素); 不隨縮放或顯示範圍改變.
@@ -550,29 +557,49 @@ function timeTicks(from: number, to: number, width: number): TimeTick[] {
   return out;
 }
 
-// ChartLegend 為曲線圖的圖例, 含各曲線的名稱與滿刻度說明, 可移除的曲線另有 ✕ 按鍵. 圖例
-// 由呼叫端放置於繪圖區上方.
-export const ChartLegend = memo(function ChartLegend({ series, extra }: { series: ChartSeries[]; extra?: ChartLegendExtra | null }) {
+// ChartLegend 為曲線圖的圖例, 每項依序為曲線顏色, 名稱與數值, 其後為滿刻度說明, 可移除的
+// 曲線於數值右側另有 ✕ 按鍵. values 為各曲線 (以 key 為鍵) 的數值文字, null 為沒有數值,
+// 此時以淡色顯示 naText; 數值的寬度依 widest 固定. 圖例由呼叫端放置於繪圖區上方.
+export const ChartLegend = memo(function ChartLegend({
+  series,
+  values,
+  naText,
+  extra,
+}: {
+  series: ChartSeries[];
+  values: Record<string, string | null>;
+  naText: string;
+  extra?: ChartLegendExtra | null;
+}) {
   return (
     <div className="chart-legend">
-      {series.map((s) => (
-        <span key={s.key} className="chart-legend-item">
-          <span className="chart-legend-swatch" style={{ background: `var(${s.color})` }} />
-          {s.label}
-          {s.scaleLabel && <span className="chart-legend-scale"> {s.scaleLabel}</span>}
-          {s.onRemove && (
-            <button
-              type="button"
-              className="chart-legend-remove"
-              aria-label={s.removeLabel}
-              title={s.removeLabel}
-              onClick={s.onRemove}
+      {series.map((s) => {
+        const v = values[s.key] ?? null;
+        return (
+          <span key={s.key} className="chart-legend-item">
+            <span className="chart-legend-swatch" style={{ background: `var(${s.color})` }} />
+            {s.label}
+            <span
+              className={v === null ? "chart-legend-value na" : "chart-legend-value"}
+              style={s.widest ? { minWidth: `${s.widest.length}ch` } : undefined}
             >
-              ✕
-            </button>
-          )}
-        </span>
-      ))}
+              {v ?? naText}
+            </span>
+            {s.scaleLabel && <span className="chart-legend-scale">({s.scaleLabel})</span>}
+            {s.onRemove && (
+              <button
+                type="button"
+                className="chart-legend-remove"
+                aria-label={s.removeLabel}
+                title={s.removeLabel}
+                onClick={s.onRemove}
+              >
+                ✕
+              </button>
+            )}
+          </span>
+        );
+      })}
       {extra && (
         <span key={extra.key} className="chart-legend-item">
           <span className="chart-legend-swatch chart-legend-mark" style={{ background: `var(${extra.color})` }} />
@@ -584,7 +611,7 @@ export const ChartLegend = memo(function ChartLegend({ series, extra }: { series
 });
 
 // 曲線圖的高度由外層的版面決定, 繪圖區的寬與高皆隨外框改變而重繪.
-function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hoverStore, pinned, onPin, pinHint, edge, onZoom, marks }: ChartProps) {
+function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hoverStore, cursorDate, pinned, onPin, edge, onZoom, marks }: ChartProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -893,8 +920,8 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
     }
   }, [width, height, from, to, data, series, marks, theme]);
 
-  // own 為真表示滑鼠在本張曲線圖上: 該處為中斷區間時顯示說明, 並附操作說明行. 其餘
-  // 曲線圖只在該時刻有取樣時畫游標與數值提示.
+  // own 為真表示滑鼠在本張曲線圖上: 該處為無資料時段時顯示說明框. 其餘曲線圖只在該時刻有
+  // 取樣點時畫游標與時刻標籤.
   const describe = useCallback(
     (x: number, own: boolean): Hover | null => {
       if (width <= 0) {
@@ -905,56 +932,27 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
       if (data) {
         const gap = data.gaps.find((g) => t >= g.start && t <= g.end);
         if (gap) {
-          if (!own) {
-            return null;
-          }
-          return {
-            x,
-            line: false,
-            lines: (
-              <>
-                <div className="chart-tip-head">{gap.title ?? gapTitle(formatClock(gap.start), formatClock(gap.end))}</div>
-                <div>{gap.detail}</div>
-                {own && pinHint && <div className="chart-tip-hint">{pinHint}</div>}
-              </>
-            ),
-          };
+          return own ? { x, t: null, gap } : null;
         }
         const i = nearestIndex(data, series, t, (span / width) * 8);
         if (i >= 0) {
-          const px = ((pointTime(data, i) - from) / span) * width;
-          return {
-            x: px,
-            line: true,
-            lines: (
-              <>
-                <div className="chart-tip-head">{formatClock(pointTime(data, i))}</div>
-                {series.map((s) => (
-                  <div key={s.key} className="chart-tip-row">
-                    <span className="chart-tip-swatch" style={{ background: `var(${s.color})` }} />
-                    <span className="chart-tip-name">{s.label}</span>
-                    <span className="chart-tip-value">{s.format(i)}</span>
-                  </div>
-                ))}
-                {own && pinHint && <div className="chart-tip-hint">{pinHint}</div>}
-              </>
-            ),
-          };
+          const pt = pointTime(data, i);
+          return { x: ((pt - from) / span) * width, t: pt, gap: null };
         }
       }
       return null;
     },
-    [data, series, from, to, width, gapTitle, pinHint],
+    [data, series, from, to, width],
   );
 
-  // 資料更新時, 滑鼠仍停在圖上則以新資料重算懸停讀數.
+  // 資料更新時, 滑鼠仍停在圖上則以新資料重算游標.
   useEffect(() => {
     if (pointer.current !== null) {
       setHover(describe(pointer.current, true));
     }
   }, [describe]);
 
-  // 滑鼠在其他曲線圖上時, 依共用的時刻重算本張圖的游標與數值提示.
+  // 滑鼠在其他曲線圖上時, 依共用的時刻重算本張圖的游標與時刻標籤.
   const remoteT = shared.src !== id ? shared.t : null;
   const remote = useMemo((): Hover | null => {
     if (remoteT === null || width <= 0) {
@@ -1139,8 +1137,23 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
   } else if (edge) {
     plotClass = "chart-plot selectable";
   }
-  const tipLeft = shown && width > 0 && shown.x > width * 0.62 ? undefined : shown ? shown.x + 8 : undefined;
-  const tipRight = shown && width > 0 && shown.x > width * 0.62 ? width - shown.x + 8 : undefined;
+  const gap = !busy && shown?.gap ? shown.gap : null;
+  const tipLeft = gap && shown && shown.x <= width * 0.62 ? shown.x + 8 : undefined;
+  const tipRight = gap && shown && shown.x > width * 0.62 ? width - shown.x + 8 : undefined;
+
+  // 游標下方的時刻標籤位於時間軸上, 以游標為中心, 限制於繪圖區內; 與其重疊的刻度文字不顯示.
+  // 寬度依等寬字型的字元數計算, 與刻度文字的重疊判斷使用同一個寬度.
+  const cursorT = !busy && shown && shown.t !== null ? shown.t : null;
+  const cursorText = cursorT === null ? null : cursorDate ? `${formatDay(cursorT)} ${formatClock(cursorT)}` : formatClock(cursorT);
+  const cursorW = cursorText === null ? 0 : cursorText.length * TICK_CHAR + CURSOR_LABEL_PAD;
+  const cursorLeft = shown && cursorText !== null ? Math.min(Math.max(0, shown.x - cursorW / 2), Math.max(0, width - cursorW)) : 0;
+  const ticks = timeTicks(from, to, width).filter((tick) => {
+    const half = (tick.label.length * TICK_CHAR) / 2;
+    if (tick.x - half < 0 || tick.x + half > width) {
+      return false;
+    }
+    return cursorText === null || tick.x + half + 2 < cursorLeft || tick.x - half - 2 > cursorLeft + cursorW;
+  });
 
   return (
     <div className="chart">
@@ -1181,21 +1194,25 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
             {selLabel}
           </div>
         )}
-        {!busy && shown?.line && <div className="chart-cursor" style={{ left: shown.x }} />}
-        {!busy && shown && (
+        {cursorT !== null && shown && <div className="chart-cursor" style={{ left: shown.x }} />}
+        {gap && (
           <div className="chart-tip" style={{ left: tipLeft, right: tipRight }}>
-            {shown.lines}
+            <div className="chart-tip-head">{gap.title ?? gapTitle(formatClock(gap.start), formatClock(gap.end))}</div>
+            <div>{gap.detail}</div>
           </div>
         )}
       </div>
       <div className="chart-xaxis">
-        {timeTicks(from, to, width)
-          .filter((tick) => tick.x - (tick.label.length * TICK_CHAR) / 2 >= 0 && tick.x + (tick.label.length * TICK_CHAR) / 2 <= width)
-          .map((tick) => (
-            <span key={tick.t} style={{ left: tick.x }}>
-              {tick.label}
-            </span>
-          ))}
+        {ticks.map((tick) => (
+          <span key={tick.t} style={{ left: tick.x }}>
+            {tick.label}
+          </span>
+        ))}
+        {cursorText !== null && (
+          <span className="chart-time" style={{ left: cursorLeft, width: cursorW }}>
+            {cursorText}
+          </span>
+        )}
       </div>
     </div>
   );

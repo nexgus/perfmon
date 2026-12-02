@@ -66,11 +66,16 @@ type CPUReading struct {
 }
 
 // MemoryReading 為記憶體與 swap 某一筆取樣的讀數, 用量與總量的單位為位元組; 取不到的數值為
-// null. Percent 與 SwapPercent 為記憶體與 swap 的佔比, 以 RAMPercent 算出; 用量或總量取不到,
+// null; Shared, Compressed, Buffers 與 Cache 為記憶體已使用量的分項, 該筆取樣沒有分項 (舊記錄檔)
+// 時為 null. Percent 與 SwapPercent 為記憶體與 swap 的佔比, 以 RAMPercent 算出; 用量或總量取不到,
 // 或總量為 0 時為 null. 記憶體小卡的曲線即 Percent.
 type MemoryReading struct {
 	Total       *uint64 `json:"total"`
 	Used        *uint64 `json:"used"`
+	Shared      *uint64 `json:"shared"`
+	Compressed  *uint64 `json:"compressed"`
+	Buffers     *uint64 `json:"buffers"`
+	Cache       *uint64 `json:"cache"`
 	SwapTotal   *uint64 `json:"swap_total"`
 	SwapUsed    *uint64 `json:"swap_used"`
 	Percent     *int    `json:"percent"`
@@ -112,6 +117,8 @@ func NewHostReading(topo recording.Topology, h *recording.HostValues) HostReadin
 	}{
 		{recording.HostMemTotal, &mem.Total}, {recording.HostMemUsed, &mem.Used},
 		{recording.HostSwapTotal, &mem.SwapTotal}, {recording.HostSwapUsed, &mem.SwapUsed},
+		{recording.HostMemShared, &mem.Shared}, {recording.HostMemCompressed, &mem.Compressed},
+		{recording.HostMemBuffers, &mem.Buffers}, {recording.HostMemCache, &mem.Cache},
 	} {
 		if v, ok := h.Value(f.m); ok {
 			*f.dst = &v

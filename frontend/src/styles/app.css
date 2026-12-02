@@ -590,20 +590,28 @@ button:disabled {
   min-width: 0;
 }
 
-/* 裝置區. 裝置小卡排成網格, 每列的張數依寬度與小卡的最小寬度決定, 同一列的小卡平均分配寬度
-   並撐滿該列 (含最後一列), 同一列的小卡等高; 裝置清單按鍵位於右端, 網格填滿其餘的寬度.
-   裝置小卡的最小寬度以 GPU 小卡最寬的一列讀數 (TEMP, FAN 與含上限的 POWER) 可完整顯示為準,
-   精簡小卡的最小寬度以 GPU 的兩項主要數值可完整顯示為準. */
+/* 裝置區. 裝置小卡排成多列, 位於左側並填滿其餘的寬度, 右端為裝置清單按鍵與重設排列按鍵.
+   各列的組成, 小卡的寬度比例與列高比例由程式決定 (見 devices/layout.ts), 裝置區的高度亦由
+   程式以 flex 設定: 可收縮至各列最小高度的總和, 程序卡片因此不低於其最小高度. 精簡狀態的
+   精簡小卡排成網格, 每列的張數依寬度與最小寬度 (--dev-card-min, 由程式設定) 決定, 同一列的
+   小卡平均分配寬度並撐滿該列. */
 .device-area {
-  --dev-card-min: 300px;
   display: flex;
-  align-items: flex-start;
   gap: 10px;
   flex: none;
 }
 
-.device-area.compact {
-  --dev-card-min: 220px;
+.device-rows {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 同一列的小卡等高, 列高不低於該列各小卡最小高度的最大者. 欄寬由程式設定. */
+.dev-row {
+  display: grid;
 }
 
 .device-grid {
@@ -611,12 +619,12 @@ button:disabled {
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
+  align-content: flex-start;
   gap: 10px;
 }
 
 /* 裝置小卡由上而下為標題列, 讀數與曲線圖; 曲線圖填滿小卡的剩餘高度. */
 .dev-card {
-  flex: 1 1 var(--dev-card-min);
   min-width: 0;
   box-sizing: border-box;
   display: flex;
@@ -625,12 +633,120 @@ button:disabled {
   padding: 8px 14px 10px;
 }
 
+/* 移動中的小卡於原位置以半透明顯示. */
+.dev-card.dragging {
+  opacity: 0.45;
+}
+
+/* 可拖曳的間隙: 同一列相鄰小卡之間調整寬度, 相鄰列之間調整列高, 最下一列與程序卡片之間調整
+   裝置區的高度. 滑鼠停留或拖曳中時, 間隙中央顯示一條強調色的細條. */
+.dev-gutter {
+  position: relative;
+  flex: none;
+}
+
+.dev-gutter-col {
+  width: 10px;
+  cursor: ew-resize;
+}
+
+.dev-gutter-row {
+  height: 10px;
+  cursor: ns-resize;
+}
+
+.dev-gutter-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -10px;
+  height: 10px;
+  cursor: ns-resize;
+}
+
+.dev-gutter::after {
+  content: "";
+  position: absolute;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+}
+
+.dev-gutter-col::after {
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 4px;
+}
+
+.dev-gutter-row::after,
+.dev-gutter-bottom::after {
+  left: 0;
+  right: 0;
+  top: 3px;
+  height: 4px;
+}
+
+.dev-gutter:hover::after,
+.dev-gutter.active::after {
+  opacity: 1;
+}
+
+/* 移動小卡時標示放開後位置的插入線: 直線插入某列, 橫線自成一列. 位置由程式決定. */
+.dev-drop {
+  position: absolute;
+  z-index: 5;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.dev-drop-v {
+  width: 4px;
+  transform: translateX(-50%);
+}
+
+.dev-drop-h {
+  height: 4px;
+  transform: translateY(-50%);
+}
+
+/* 移動小卡期間游標一律為抓取的手形. */
+html.moving-card,
+html.moving-card * {
+  cursor: grabbing !important;
+}
+
+/* 裝置區右端的按鍵, 由上而下為裝置清單按鍵與重設排列按鍵, 靠裝置區頂端. */
+.devarea-tools {
+  flex: none;
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 標題列: 按住隱藏鍵以外的位置並拖曳即移動小卡, 游標為手形. */
 .dev-head {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
   min-height: 24px;
+  cursor: grab;
+  user-select: none;
+}
+
+.dev-head .dev-hide {
+  cursor: default;
+}
+
+/* 拖曳把手, 位於標題列左端, 一直顯示. */
+.dev-grip {
+  display: inline-flex;
+  flex: none;
+  margin-left: -4px;
+  color: var(--text-3);
 }
 
 .dev-head .gpu-badge {
@@ -649,10 +765,14 @@ button:disabled {
   margin-right: -6px;
 }
 
+/* 讀數區分為標籤, 橫條與數值三欄, 每項讀數佔一行; 同一張小卡內各行的標籤與數值因此上下
+   對齊, 橫條取得其餘的寬度. 沒有橫條的一行由標籤與數值組成, 數值靠右; 邏輯 CPU 小格, RAM
+   分項與 TEMP, FAN, POWER 一行橫跨三欄. */
 .dev-readouts {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 6px 10px;
   min-width: 0;
 }
 
@@ -884,6 +1004,7 @@ button:disabled {
 /* 邏輯 CPU 小格. 顏色深淺代表使用率, 沒有數值的小格只畫外框; 加入曲線的小格加上與曲線同色的
    粗外框. 第一個標籤列的右端為色階圖例. */
 .lcpu-area {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -950,7 +1071,7 @@ button:disabled {
   outline-offset: 1px;
 }
 
-/* 自行繪製的滑鼠提示框, 外觀沿用曲線圖的數值提示, 位置由程式依游標決定. */
+/* 自行繪製的滑鼠提示框, 外觀沿用曲線圖無資料時段的說明框, 位置由程式依游標決定. */
 .chart-tip.float-tip {
   position: fixed;
   z-index: 50;
@@ -967,18 +1088,6 @@ button:disabled {
   white-space: nowrap;
 }
 
-.readout-main {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.readout-line {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-}
-
 .readout-label {
   font-size: 10px;
   letter-spacing: 0.06em;
@@ -992,17 +1101,28 @@ button:disabled {
   font-weight: 600;
 }
 
-/* 同一列有用量與百分比兩個數值時的容器, 百分比在右, 與使用率的數值上下對齊. */
+/* 數值欄靠右, 各行的百分比因此上下對齊. 有用量與百分比兩個數值時, 百分比在右. */
+.readout-num {
+  justify-self: end;
+  white-space: nowrap;
+}
+
 .readout-group {
   display: flex;
   align-items: baseline;
   gap: 12px;
-  white-space: nowrap;
 }
 
 .readout-group .readout-big:not(:last-child) {
   color: var(--text-2);
   font-weight: 500;
+}
+
+/* 沒有橫條的一行, 數值橫跨橫條與數值兩欄並靠右. */
+.readout-text {
+  grid-column: 2 / 4;
+  justify-self: end;
+  white-space: nowrap;
 }
 
 .readout-value {
@@ -1019,6 +1139,7 @@ button:disabled {
 }
 
 .bar {
+  display: flex;
   height: 5px;
   border-radius: 3px;
   background: var(--grid);
@@ -1026,6 +1147,7 @@ button:disabled {
 }
 
 .bar-fill {
+  flex: none;
   height: 100%;
 }
 
@@ -1033,18 +1155,49 @@ button:disabled {
   height: 3px;
 }
 
-/* TEMP, FAN, POWER 並列的一行, 各欄依內容決定寬度. */
-.readout-grid {
-  display: grid;
-  grid-template-columns: repeat(3, auto);
+/* TEMP, FAN, POWER 並列的一行, 各項依內容決定寬度, 平均分散於整行, 不換行. */
+.readout-small {
+  grid-column: 1 / -1;
+  display: flex;
   justify-content: space-between;
-  gap: 6px 12px;
+  gap: 12px;
 }
 
 .readout-cell {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* RAM 分項: 位於 RAM 橫條的下一行, 依橫條的順序列出各段的色塊, 名稱與用量, 寬度不足時換行. */
+.ram-parts {
+  grid-column: 1 / -1;
   display: flex;
-  flex-direction: column;
-  gap: 1px;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: -2px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.ram-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.ram-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.ram-part-value {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  color: var(--text);
 }
 
 /* 曲線圖. 繪圖區頂端對齊讀數欄頂端, 時間軸刻度底端對齊讀數欄底端. */
@@ -1082,6 +1235,21 @@ button:disabled {
 /* 時段標記的圖例色塊與標記同高. */
 .chart-legend-mark {
   height: 4px;
+}
+
+/* 圖例的數值以等寬字型靠右顯示, 寬度由程式依可能的最長數值固定, 數值變化時圖例不移動. */
+.chart-legend-value {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.chart-legend-value.na {
+  color: var(--text-3);
+  font-weight: 400;
 }
 
 .chart-legend-scale {
@@ -1239,6 +1407,7 @@ button:disabled {
   color: var(--accent);
 }
 
+/* 曲線圖無資料時段的說明框, 只顯示於滑鼠所在的曲線圖, 位置由程式依游標決定. */
 .chart-tip {
   position: absolute;
   top: 6px;
@@ -1255,7 +1424,7 @@ button:disabled {
   pointer-events: none;
 }
 
-/* 操作說明過長時於提示內換行, 提示的寬度不因說明而超出繪圖區. */
+/* 提示框最下方的附註, 例如邏輯 CPU 已達上限的說明, 過長時於提示框內換行. */
 .chart-tip-hint {
   max-width: 280px;
   white-space: normal;
@@ -1269,25 +1438,6 @@ button:disabled {
 
 .chart-tip-head {
   color: var(--text-2);
-}
-
-.chart-tip-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.chart-tip-swatch {
-  width: 8px;
-  height: 2px;
-}
-
-.chart-tip-name {
-  flex: 1;
-}
-
-.chart-tip-value {
-  font-weight: 600;
 }
 
 .chart-xaxis {
@@ -1305,6 +1455,22 @@ button:disabled {
   top: 0;
   transform: translateX(-50%);
   white-space: nowrap;
+}
+
+/* 游標下方的時刻標籤, 位於時間軸上, 以外框與刻度文字區別; 位置與寬度由程式決定, 限制於
+   繪圖區內. */
+.chart-xaxis > .chart-time {
+  top: -3px;
+  box-sizing: border-box;
+  height: 15px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  line-height: 13px;
+  text-align: center;
+  transform: none;
 }
 
 /* 程序卡片. 展開時取得內容區中 GPU 卡片下方剩餘的高度, 卡片底緣貼齊內容區底部. */
@@ -2168,10 +2334,15 @@ button:disabled {
   outline-offset: 1px;
 }
 
-/* 歷史畫面工具列的標題與固定時刻標籤. 此區填滿返回按鍵與縮放控制項之間的空間, 標題過長時
+/* 歷史畫面的工具列不換行; 寬度不足時先截斷曲線圖的操作說明, 再截斷標題. */
+.history-toolbar {
+  flex-wrap: nowrap;
+}
+
+/* 歷史畫面工具列的標題與固定時刻標籤. 此區填滿返回按鍵與操作說明之間的空間, 標題過長時
    截斷而不使工具列換行, 固定時刻標籤緊接於標題之後. */
 .history-head {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -2195,6 +2366,18 @@ button:disabled {
 .history-title > * {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 曲線圖的操作說明, 位於 "Show All" 按鍵左側, 以淡色小字顯示. 其收縮比例遠大於標題, 寬度
+   不足時先以省略號截斷, 截斷至零之後標題才開始截斷; 完整說明於滑鼠停留時顯示. */
+.history-hint {
+  flex: 0 100000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-3);
 }
 
 /* 標題過長時先截斷 user@addr 與起訖時刻, 主機名稱維持完整. */

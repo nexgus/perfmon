@@ -21,9 +21,9 @@ const (
 	sampleGPUs           = 2
 	sampleLogicalUtil    = 3
 	sampleLogicalMissing = 4
-	// sampleMemTotal 至 sampleLoad15 (5 至 11) 依序對應 HostMetric 的各值.
+	// sampleMemTotal 至 sampleMemCache (5 至 15) 依序對應 HostMetric 的各值.
 	sampleMemTotal = 5
-	sampleLoad15   = 11
+	sampleMemCache = 15
 
 	textText = 1
 
@@ -437,7 +437,7 @@ func decodeSample(b []byte, ids []int, rec *Record) error {
 			util, err = decodeCleared(util, f)
 		case f.num == sampleLogicalMissing:
 			missing, err = decodeCleared(missing, f)
-		case f.num >= sampleMemTotal && f.num <= sampleLoad15 && f.typ == protowire.VarintType:
+		case f.num >= sampleMemTotal && f.num <= sampleMemCache && f.typ == protowire.VarintType:
 			rec.Host.Set(HostMetric(f.num-sampleMemTotal), f.v)
 		}
 		return err

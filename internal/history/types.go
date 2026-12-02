@@ -107,17 +107,21 @@ type MemoryCurves struct {
 // LogicalCPUs 為與範圍重疊的檔案所列的全部邏輯 CPU 的使用率 (整數, 單位為百分比), 以全域編號為
 // 鍵. 其餘為記憶體與主機整體的數值, 只於有記憶體的資料時提供: 用量與總量的單位為位元組, 各自
 // 平均; SwapPercent 為 swap 的佔比, 每筆取樣先四捨五入為整數再平均, 算法與 MemoryCurves.RAM
-// 相同; Load1, Load5 與 Load15 為平均負載的原值 (兩位小數). RAM 的佔比讀數取 Memory.RAM 的平均.
+// 相同; MemShared, MemCompressed, MemBuffers 與 MemCache 為記憶體已使用量分項的平均, 單位為位元組, 舊記錄檔沒有分項時皆為留空的點; Load1, Load5 與 Load15 為平均負載的原值 (兩位小數). RAM 的佔比讀數取 Memory.RAM 的平均.
 type ReadingSeries struct {
-	LogicalCPUs map[int]Values `json:"logical_cpus"`
-	MemTotal    Values         `json:"mem_total,omitempty"`
-	MemUsed     Values         `json:"mem_used,omitempty"`
-	SwapTotal   Values         `json:"swap_total,omitempty"`
-	SwapUsed    Values         `json:"swap_used,omitempty"`
-	SwapPercent Values         `json:"swap_percent,omitempty"`
-	Load1       Values         `json:"load1,omitempty"`
-	Load5       Values         `json:"load5,omitempty"`
-	Load15      Values         `json:"load15,omitempty"`
+	LogicalCPUs   map[int]Values `json:"logical_cpus"`
+	MemTotal      Values         `json:"mem_total,omitempty"`
+	MemUsed       Values         `json:"mem_used,omitempty"`
+	SwapTotal     Values         `json:"swap_total,omitempty"`
+	SwapUsed      Values         `json:"swap_used,omitempty"`
+	SwapPercent   Values         `json:"swap_percent,omitempty"`
+	MemShared     Values         `json:"mem_shared,omitempty"`
+	MemCompressed Values         `json:"mem_compressed,omitempty"`
+	MemBuffers    Values         `json:"mem_buffers,omitempty"`
+	MemCache      Values         `json:"mem_cache,omitempty"`
+	Load1         Values         `json:"load1,omitempty"`
+	Load5         Values         `json:"load5,omitempty"`
+	Load15        Values         `json:"load15,omitempty"`
 }
 
 // GapReason 為無資料時段的原因種類, 供畫面依語言設定顯示.

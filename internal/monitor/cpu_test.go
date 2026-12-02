@@ -84,7 +84,7 @@ func TestLiveCPU(t *testing.T) {
 	lv, _ = e.m.Live(id)
 	b, _ := json.Marshal(lv.HostReading)
 	want := `{"cpus":[{"id":0,"util":36,"logical":[30,41]},{"id":1,"util":null,"logical":[null,null]}],` +
-		`"memory":{"total":1000,"used":333,"swap_total":0,"swap_used":0,"percent":33,"swap_percent":null},"load_avg":[0.91,1.5,0]}`
+		`"memory":{"total":1000,"used":333,"shared":null,"compressed":null,"buffers":null,"cache":null,"swap_total":0,"swap_used":0,"percent":33,"swap_percent":null},"load_avg":[0.91,1.5,0]}`
 	if string(b) != want {
 		t.Fatalf("readings %s\nwant     %s", b, want)
 	}

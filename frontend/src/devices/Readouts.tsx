@@ -1,5 +1,5 @@
 // 裝置小卡的讀數: 實體 CPU, 記憶體與 GPU 各一種. 監看畫面與歷史畫面共用.
-import { memo, useState, type MouseEvent } from "react";
+import { Fragment, memo, useState, type MouseEvent } from "react";
 import type { CPU, CPUReading, Device, LiveGPU, MemoryReading, SizeUnits } from "../api/types";
 import { FloatTip } from "../components/FloatTip";
 import { memGiga, memGigaKey } from "../format";
@@ -11,6 +11,20 @@ export function Bar({ pct, color, thin }: { pct: number; color: string; thin?: b
   return (
     <div className={thin ? "bar bar-thin" : "bar"}>
       <div className="bar-fill" style={{ width: `${Math.max(0, Math.min(100, pct))}%`, background: `var(${color})` }} />
+    </div>
+  );
+}
+
+// SegmentBar 為依序以多段上色的橫條, 每段的 pct 為佔整條長度的百分比, 其餘為未使用.
+function SegmentBar({ segments }: { segments: { pct: number; color: string }[] }) {
+  let left = 100;
+  return (
+    <div className="bar">
+      {segments.map((s) => {
+        const w = Math.max(0, Math.min(left, s.pct));
+        left -= w;
+        return <div key={s.color} className="bar-fill" style={{ width: `${w}%`, background: `var(${s.color})` }} />;
+      })}
     </div>
   );
 }
@@ -34,35 +48,59 @@ function memText(used: number | null, total: number | null | undefined, units: S
 
 const v = (x: number | null | undefined) => (x === null || x === undefined ? null : x);
 
-// PercentLine 為一列橫條讀數: 標籤與數值在上, 橫條在下, 數值位於橫條右端的正上方.
+// 讀數每項佔一行, 由左至右為標籤, 橫條與數值, 三者分別位於讀數區的三欄, 同一張小卡內各行的
+// 標籤與數值因此上下對齊, 橫條取得其餘的寬度 (見 .dev-readouts).
+
+// PercentLine 為一行百分比的橫條讀數.
 function PercentLine({ label, pct, color }: { label: string; pct: number | null; color: string }) {
   const t = useT();
   return (
-    <div className="readout-main">
-      <div className="readout-line">
-        <span className="readout-label">{label}</span>
-        <Value big text={pct === null ? null : t("unit.percent", { value: pct })} />
-      </div>
+    <>
+      <span className="readout-label">{label}</span>
       <Bar pct={pct ?? 0} color={color} />
-    </div>
+      <span className="readout-num">
+        <Value big text={pct === null ? null : t("unit.percent", { value: pct })} />
+      </span>
+    </>
   );
 }
 
-// UsageLine 為記憶體類的橫條讀數: 用量以次要文字色顯示, 佔比與其他百分比上下對齊; 取不到
-// 佔比時不顯示佔比.
-function UsageLine({ label, text, pct, color }: { label: string; text: string | null; pct: number | null; color: string }) {
+// UsageLine 為記憶體類的橫條讀數: 數值依序為用量與佔比, 用量以次要文字色顯示, 佔比與其他
+// 百分比上下對齊; 取不到佔比時不顯示佔比. segments 提供時橫條依序分段上色, 否則以 color 單色.
+function UsageLine({
+  label,
+  text,
+  pct,
+  color,
+  segments,
+}: {
+  label: string;
+  text: string | null;
+  pct: number | null;
+  color: string;
+  segments?: { pct: number; color: string }[];
+}) {
   const t = useT();
   return (
-    <div className="readout-main">
-      <div className="readout-line">
-        <span className="readout-label">{label}</span>
-        <span className="readout-group">
-          <Value big text={text} />
-          {pct !== null && <span className="readout-big">{t("unit.percent", { value: pct })}</span>}
-        </span>
-      </div>
-      <Bar pct={pct ?? 0} color={color} />
-    </div>
+    <>
+      <span className="readout-label">{label}</span>
+      {segments ? <SegmentBar segments={segments} /> : <Bar pct={pct ?? 0} color={color} />}
+      <span className="readout-num readout-group">
+        <Value big text={text} />
+        {pct !== null && <span className="readout-big">{t("unit.percent", { value: pct })}</span>}
+      </span>
+    </>
+  );
+}
+
+// TextLine 為沒有橫條的一行讀數, 由標籤與數值組成, 數值靠右與其他各行的數值對齊.
+function TextLine({ label, text, na }: { label: string; text: string | null; na?: boolean }) {
+  const t = useT();
+  return (
+    <>
+      <span className="readout-label">{label}</span>
+      <span className={`readout-text readout-big${text === null || na ? " na" : ""}`}>{text ?? t("value.na")}</span>
+    </>
   );
 }
 
@@ -100,15 +138,17 @@ export const GpuReadouts = memo(function GpuReadouts({ device, gpu }: { device: 
     <>
       <PercentLine label={t("readout.util")} pct={v(gpu?.util)} color="--curve-util" />
       {gpmBars.map(([label, raw, color]) => (
-        <PercentLine key={label} label={label} pct={v(raw)} color={color} />
+        <Fragment key={label}>
+          <PercentLine label={label} pct={v(raw)} color={color} />
+        </Fragment>
       ))}
       <UsageLine label={t("readout.mem")} text={memText(used, total, units, t)} pct={memPct} color="--curve-mem" />
-      <div className="readout-grid">
+      <div className="readout-small">
         {small.map(([label, text]) => (
-          <div key={label} className="readout-cell">
+          <span key={label} className="readout-cell">
             <span className="readout-label">{label}</span>
-            <Value text={text} />
-          </div>
+            <Value big text={text} />
+          </span>
         ))}
       </div>
     </>
@@ -141,12 +181,62 @@ function swapPercent(m: MemoryReading): number | null {
   return m.swap_used !== null && m.swap_total ? Math.round((m.swap_used / m.swap_total) * 100) : null;
 }
 
-// MemReadouts 為記憶體小卡的讀數: RAM, SWAP 與 LOAD AVG. swap 總量為 0 時 SWAP 一列以
-// "No swap" 取代數值, 不畫橫條.
+// ramParts 為 RAM 橫條與 RAM 分項的五段, 依序為 used, shared, compressed, buffers 與 cache;
+// color 為各段的顏色, label 為分項名稱的文字鍵.
+const ramParts = [
+  { key: "used", color: "--curve-mem", label: "readout.memUsed" },
+  { key: "shared", color: "--curve-power", label: "readout.memShared" },
+  { key: "compressed", color: "--curve-clk-mem", label: "readout.memCompressed" },
+  { key: "buffers", color: "--curve-fan", label: "readout.memBuffers" },
+  { key: "cache", color: "--curve-clk-gpu", label: "readout.memCache" },
+] as const;
+
+// ramBreakdown 回傳 RAM 五段的用量 (位元組), 依 ramParts 的順序; used 段為已使用量減去 shared
+// 與 compressed. 沒有分項的資料 (任一項為 null 或缺少) 或取不到已使用量時回傳 null.
+function ramBreakdown(m: MemoryReading | undefined): number[] | null {
+  if (!m || m.used === null) {
+    return null;
+  }
+  const { shared, compressed, buffers, cache } = m;
+  if (shared == null || compressed == null || buffers == null || cache == null) {
+    return null;
+  }
+  return [Math.max(0, m.used - shared - compressed), shared, compressed, buffers, cache];
+}
+
+// RamParts 為 RAM 分項: 依 RAM 橫條的順序列出各段的色塊, 名稱與用量, 單位只寫於行末;
+// compressed 為 0 時不列. 寬度不足時換行.
+function RamParts({ parts, units }: { parts: number[]; units: SizeUnits }) {
+  const t = useT();
+  const items = ramParts.map((p, i) => ({ ...p, bytes: parts[i] })).filter((p) => p.key !== "compressed" || p.bytes > 0);
+  return (
+    <div className="ram-parts">
+      {items.map((p, i) => {
+        const num = memGiga(p.bytes, units);
+        return (
+          <span key={p.key} className="ram-part">
+            <span className="ram-swatch" style={{ background: `var(${p.color})` }} />
+            <span className="ram-part-name">{t(p.label)}</span>
+            <span className="ram-part-value">{i === items.length - 1 ? t(memGigaKey(units), { value: num }) : num}</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+// MemReadouts 為記憶體小卡的讀數: RAM, RAM 分項, SWAP 與 LOAD AVG. RAM 橫條有分項的資料時
+// 依 used, shared, compressed, buffers, cache 五段上色, 其下一行為 RAM 分項; 沒有分項的資料時
+// 以 used 段的顏色單色顯示, 不顯示 RAM 分項. swap 總量為 0 時 SWAP 一行以 "No swap" 取代數值,
+// 不畫橫條.
 export const MemReadouts = memo(function MemReadouts({ memory, load }: { memory: MemoryReading | undefined; load: (number | null)[] | undefined }) {
   const t = useT();
   const units = useSizeUnits();
   const m = memory;
+  const parts = ramBreakdown(m);
+  const total = m?.total;
+  const segments =
+    parts && total ? parts.map((bytes, i) => ({ pct: (bytes / total) * 100, color: ramParts[i].color })) : undefined;
   return (
     <>
       <UsageLine
@@ -154,14 +244,11 @@ export const MemReadouts = memo(function MemReadouts({ memory, load }: { memory:
         text={m ? memText(v(m.used), m.total, units, t) : null}
         pct={ramPercent(m)}
         color="--curve-mem"
+        segments={segments}
       />
+      {parts && <RamParts parts={parts} units={units} />}
       {m && m.swap_total === 0 ? (
-        <div className="readout-main">
-          <div className="readout-line">
-            <span className="readout-label">{t("readout.swap")}</span>
-            <span className="readout-value na">{t("readout.noSwap")}</span>
-          </div>
-        </div>
+        <TextLine label={t("readout.swap")} text={t("readout.noSwap")} na />
       ) : (
         <UsageLine
           label={t("readout.swap")}
@@ -170,10 +257,7 @@ export const MemReadouts = memo(function MemReadouts({ memory, load }: { memory:
           color="--curve-mem"
         />
       )}
-      <div className="readout-line">
-        <span className="readout-label">{t("readout.loadAvg")}</span>
-        <Value big text={loadText(load, t)} />
-      </div>
+      <TextLine label={t("readout.loadAvg")} text={loadText(load, t)} />
     </>
   );
 });

@@ -52,6 +52,7 @@
   "devices.groupGpu": "GPU",
   "devices.hint": "Checked devices are shown. Hidden devices are still sampled and recorded, and their processes are still listed.",
   "devices.tipHidden": "Devices: {count} hidden. Processes are still listed.",
+  "devices.resetLayout": "Reset Layout",
   "charts.hide": "Hide Charts",
   "charts.show": "Show Charts",
 
@@ -112,6 +113,11 @@
   "readout.swap": "SWAP",
   "readout.noSwap": "No swap",
   "readout.loadAvg": "LOAD AVG",
+  "readout.memUsed": "Used",
+  "readout.memShared": "Shared",
+  "readout.memCompressed": "Compressed",
+  "readout.memBuffers": "Buffers",
+  "readout.memCache": "Cache",
   "readout.load": "LOAD",
   "readout.logicalCpus": "LOGICAL CPUS",
   "readout.pCores": "P-CORES",
@@ -128,7 +134,6 @@
 
   "value.na": "N/A",
   "value.pair": "{used} / {total}",
-  "value.memPercent": "{value} ({percent})",
 
   "unit.percent": "{value} %",
   "unit.celsius": "{value} °C",

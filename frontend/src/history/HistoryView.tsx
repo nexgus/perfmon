@@ -330,9 +330,12 @@ export function HistoryView() {
     titleNode = <span className="toolbar-title">{titleText}</span>;
   }
 
+  // 曲線圖的操作說明位於工具列右側, 記錄檔載入後一直顯示.
+  const hint = t(pinned === null ? "history.pinHint" : "history.repinHint");
+
   return (
     <main className="main">
-      <div className="toolbar">
+      <div className="toolbar history-toolbar">
         <button type="button" className="btn btn-ghost" onClick={() => showPage("recordings")}>
           <ArrowLeftIcon />
           {t("history.back")}
@@ -356,6 +359,11 @@ export function HistoryView() {
             </span>
           )}
         </span>
+        {info && (
+          <span className="history-hint" title={hint}>
+            {hint}
+          </span>
+        )}
         {info && (
           <button type="button" className="btn" aria-pressed={all} onClick={showAll}>
             {t("history.showAll")}
@@ -386,6 +394,7 @@ export function HistoryView() {
             timeText={edgeText}
             edge={edge}
             onZoom={zoom}
+            cursorDate={!sameDay}
           />
         )}
       </div>

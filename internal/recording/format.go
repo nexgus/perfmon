@@ -323,24 +323,34 @@ const (
 	HostLoad1
 	HostLoad5
 	HostLoad15
+	// HostMemShared, HostMemCompressed, HostMemBuffers 與 HostMemCache 為記憶體已使用量的分項,
+	// 單位為位元組.
+	HostMemShared
+	HostMemCompressed
+	HostMemBuffers
+	HostMemCache
 	numHostMetrics
 )
 
-// HostValues 為取樣記錄中主機整體的數值, 即 Sample 訊息編號 3 至 11 的欄位.
+// HostValues 為取樣記錄中主機整體的數值, 即 Sample 訊息編號 3 至 15 的欄位.
 type HostValues struct {
 	// LogicalUtil 為各邏輯 CPU 的使用率, 順序與 Topology.Logical 相同, 沒有使用率者為 -1.
 	// 所有邏輯 CPU 皆沒有使用率時為 nil. 讀取時長度依檔案所存者而定, 超出長度的邏輯 CPU
 	// 視為沒有使用率.
 	LogicalUtil []int32
 	// Has 的第 m 個位元為 1 表示 HostMetric m 有值, 無值者其數值為 0.
-	Has       uint8
-	MemTotal  uint64
-	MemUsed   uint64
-	SwapTotal uint64
-	SwapUsed  uint64
-	Load1     uint64
-	Load5     uint64
-	Load15    uint64
+	Has           uint16
+	MemTotal      uint64
+	MemUsed       uint64
+	SwapTotal     uint64
+	SwapUsed      uint64
+	Load1         uint64
+	Load5         uint64
+	Load15        uint64
+	MemShared     uint64
+	MemCompressed uint64
+	MemBuffers    uint64
+	MemCache      uint64
 }
 
 // Value 回傳欄位 m 的數值與是否有值.
@@ -374,8 +384,16 @@ func (h *HostValues) field(m HostMetric) *uint64 {
 		return &h.Load1
 	case HostLoad5:
 		return &h.Load5
+	case HostLoad15:
+		return &h.Load15
+	case HostMemShared:
+		return &h.MemShared
+	case HostMemCompressed:
+		return &h.MemCompressed
+	case HostMemBuffers:
+		return &h.MemBuffers
 	}
-	return &h.Load15
+	return &h.MemCache
 }
 
 // Util 回傳第 i 個邏輯 CPU (Topology.Logical 的索引) 的使用率; 沒有使用率時 ok 為假.

@@ -480,6 +480,7 @@ func (e *engine) checkGap(rec *recording.Record) bool {
 var hostRead = []recording.HostMetric{
 	recording.HostMemTotal, recording.HostMemUsed, recording.HostSwapTotal, recording.HostSwapUsed,
 	recording.HostLoad1, recording.HostLoad5, recording.HostLoad15, swapPercentSeries,
+	recording.HostMemShared, recording.HostMemCompressed, recording.HostMemBuffers, recording.HostMemCache,
 }
 
 // swapPercentSeries 為 hostRead 中 swap 佔比序列的標記, 不是記錄檔的欄位.
@@ -708,6 +709,7 @@ func (e *engine) result(files []*queryFile) *Result {
 			at := func(j int) Values { return avg(e.rhostBase + j) }
 			r.MemTotal, r.MemUsed, r.SwapTotal, r.SwapUsed = at(0), at(1), at(2), at(3)
 			r.Load1, r.Load5, r.Load15, r.SwapPercent = at(4), at(5), at(6), at(7)
+			r.MemShared, r.MemCompressed, r.MemBuffers, r.MemCache = at(8), at(9), at(10), at(11)
 		}
 		res.Readings = r
 	}

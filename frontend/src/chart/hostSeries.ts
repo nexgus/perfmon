@@ -7,7 +7,6 @@ import type { ChartSeries } from "./Chart";
 // percentSeries 回傳以百分比為值的一條曲線, 縱軸直接對應 0 至 100.
 function percentSeries(res: QueryResult, key: string, color: string, label: string, d: SeriesData | null | undefined, t: Translator): ChartSeries {
   const avg = d?.avg ?? res.times.map(() => null);
-  const na = t("value.na");
   return {
     key,
     color,
@@ -15,10 +14,7 @@ function percentSeries(res: QueryResult, key: string, color: string, label: stri
     avg,
     min: d?.min,
     max: d?.max,
-    format: (i) => {
-      const v = avg[i];
-      return v === null || v === undefined ? na : t("unit.percent", { value: Math.round(v) });
-    },
+    widest: t("unit.percent", { value: 100 }),
   };
 }
 
