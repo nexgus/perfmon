@@ -79,6 +79,7 @@ func TestRoundTrip(t *testing.T) {
 	must(s.SetLogicalCPUCurves("gpu02", []int{1}))
 	must(s.SetLogicalCPUCurves("gpu02", nil))
 	must(s.SetChartsHidden(true))
+	must(s.SetSidebarCollapsed(true))
 	must(s.SetProcsCollapsed("alice@10.0.0.5:2222", true))
 	must(s.SetProcsCollapsed("gpu02", true))
 	must(s.SetProcsCollapsed("gpu02", false))
@@ -101,6 +102,9 @@ func TestRoundTrip(t *testing.T) {
 	}
 	if _, ok := s2.Snapshot().LogicalCPUCurves["gpu02"]; ok || !s2.Snapshot().ChartsHidden {
 		t.Errorf("logical CPU curves %v, charts hidden %v", s2.Snapshot().LogicalCPUCurves, s2.Snapshot().ChartsHidden)
+	}
+	if !s2.Snapshot().SidebarCollapsed {
+		t.Errorf("sidebar collapsed = false")
 	}
 	if s2.Snapshot().SizeUnits != SizeUnitsDecimal {
 		t.Errorf("size units = %v", s2.Snapshot().SizeUnits)
@@ -943,5 +947,8 @@ func TestLegacyCollapsedGPUsDropped(t *testing.T) {
 	}
 	if string(top["charts_hidden"]) != "true" {
 		t.Fatalf("charts_hidden = %s", top["charts_hidden"])
+	}
+	if string(top["sidebar_collapsed"]) != "false" {
+		t.Fatalf("sidebar_collapsed = %s", top["sidebar_collapsed"])
 	}
 }

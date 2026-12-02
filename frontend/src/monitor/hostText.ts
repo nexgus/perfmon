@@ -23,6 +23,12 @@ export function statusClass(h: HostStatus): string {
   return `status-${h.state}`;
 }
 
+// showsStatusLine 回報側欄的主機卡片是否顯示狀態文字列. 燈號已表達連線狀態, 只有斷線原因與
+// 已重試的次數無法由燈號得知, 才以文字顯示.
+export function showsStatusLine(h: HostStatus): boolean {
+  return !!h.reason || h.retries > 0;
+}
+
 // canEdit 回報主機是否可編輯或刪除; 只有未連線的主機可以.
 export function canEdit(h: HostStatus): boolean {
   return h.state === "disconnected";

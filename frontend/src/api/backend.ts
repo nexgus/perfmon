@@ -103,6 +103,7 @@ export const backend: Backend = {
   setMonitorSpan: (ms) => settings.SetMonitorSpan(ms),
   setCurves: (curves) => settings.SetCurves(curves),
   setChartsHidden: (hidden) => settings.SetChartsHidden(hidden),
+  setSidebarCollapsed: (collapsed) => settings.SetSidebarCollapsed(collapsed),
   setHiddenDevices: (hostID, hidden) => settings.SetHiddenDevices(hostID, hidden),
   setLogicalCPUCurves: (hostID, ids) => settings.SetLogicalCPUCurves(hostID, ids),
   setProcessesCollapsed: (hostID, collapsed) => settings.SetProcessesCollapsed(hostID, collapsed),

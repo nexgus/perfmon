@@ -546,6 +546,8 @@ export interface SettingsData {
   curves: Curve[] | null;
   // charts_hidden 為裝置區是否為精簡狀態, 所有主機與歷史畫面共用.
   charts_hidden: boolean;
+  // sidebar_collapsed 為側欄是否收合為窄條.
+  sidebar_collapsed: boolean;
   // hidden_devices 與 logical_cpu_curves 以主機識別字串為鍵, 為隱藏的裝置與已加入曲線圖的
   // 邏輯 CPU (全域編號, 依加入的先後); 沒有內容的主機不存放.
   hidden_devices: Record<string, HiddenDevices | undefined> | null;
@@ -674,6 +676,7 @@ export interface Backend {
   setMonitorSpan(ms: number): Promise<void>;
   setCurves(curves: Curve[]): Promise<void>;
   setChartsHidden(hidden: boolean): Promise<void>;
+  setSidebarCollapsed(collapsed: boolean): Promise<void>;
   // setHiddenDevices 與 setLogicalCPUCurves 以整份內容取代該主機的記錄.
   setHiddenDevices(hostID: string, hidden: HiddenDevices): Promise<void>;
   setLogicalCPUCurves(hostID: string, ids: number[]): Promise<void>;

@@ -163,6 +163,11 @@ func (s *SettingsService) SetCurves(curves []settings.Curve) error {
 	return toErr(s.b.store.SetCurves(curves))
 }
 
+// SetSidebarCollapsed 變更側欄是否收合為窄條.
+func (s *SettingsService) SetSidebarCollapsed(collapsed bool) error {
+	return toErr(s.b.store.SetSidebarCollapsed(collapsed))
+}
+
 // SetChartsHidden 變更是否隱藏曲線圖 (裝置區的精簡狀態), 所有主機與歷史畫面共用.
 func (s *SettingsService) SetChartsHidden(hidden bool) error {
 	return toErr(s.b.store.SetChartsHidden(hidden))

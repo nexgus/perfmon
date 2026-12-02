@@ -339,6 +339,9 @@ type Data struct {
 	// ChartsHidden 為是否隱藏曲線圖, 即裝置區是否為精簡狀態, 所有主機與歷史畫面共用.
 	ChartsHidden bool `json:"charts_hidden"`
 
+	// SidebarCollapsed 為側欄是否收合為窄條.
+	SidebarCollapsed bool `json:"sidebar_collapsed"`
+
 	// Hosts 依新增的先後排列.
 	Hosts []Host `json:"hosts"`
 

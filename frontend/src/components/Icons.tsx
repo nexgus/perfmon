@@ -63,6 +63,22 @@ export const SettingsIcon = () => (
   </Icon>
 );
 
+// CollapseIcon 為側欄收合鍵的圖示 (向左的雙箭頭), 箭頭方向即側欄移動的方向.
+export const CollapseIcon = () => (
+  <Icon size={14}>
+    <path d="m11 17-5-5 5-5" />
+    <path d="m18 17-5-5 5-5" />
+  </Icon>
+);
+
+// ExpandIcon 為側欄展開鍵的圖示 (向右的雙箭頭).
+export const ExpandIcon = () => (
+  <Icon size={14}>
+    <path d="m6 17 5-5-5-5" />
+    <path d="m13 17 5-5-5-5" />
+  </Icon>
+);
+
 export const ChevronDown = ({ size = 13 }: { size?: number }) => (
   <Icon size={size}>
     <path d="m6 9 6 6 6-6" />

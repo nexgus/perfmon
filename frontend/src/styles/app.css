@@ -134,9 +134,20 @@ button:disabled {
 }
 
 .sidebar-title {
-  padding: 0 8px 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 4px;
   font-size: 13px;
   font-weight: 600;
+}
+
+/* 收合後的窄條: 寬度為方形圖示按鍵加左右內距, 頂端為展開按鍵, 底部為兩個入口. */
+.sidebar.collapsed {
+  flex-basis: 44px;
+  width: 44px;
+  align-items: flex-start;
+  overflow: hidden;
 }
 
 .side-hosts {
@@ -888,6 +899,16 @@ html.moving-card * {
 .devlist-anchor {
   position: relative;
   flex: none;
+}
+
+/* 側欄的收合與展開鍵及窄條上的入口平時即有框線與底色, 因為它們緊鄰標題或獨立於窄條上, 沒有框線時會被看成裝飾圖示. */
+.side-icon-btn {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+.side-icon-btn:hover:not([aria-pressed="true"]) {
+  background: var(--surface-2);
 }
 
 .devlist-btn {

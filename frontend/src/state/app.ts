@@ -449,6 +449,11 @@ export function setChartsHidden(hidden: boolean): Promise<void> {
   return saveSetting("charts_hidden", hidden, () => backend.setChartsHidden(hidden));
 }
 
+// setSidebarCollapsed 切換側欄是否收合為窄條.
+export function setSidebarCollapsed(collapsed: boolean): Promise<void> {
+  return saveSetting("sidebar_collapsed", collapsed, () => backend.setSidebarCollapsed(collapsed));
+}
+
 const sortIDs = (ids: Iterable<number>) => [...new Set(ids)].sort((a, b) => a - b);
 
 // setHiddenDevices 以 hidden 取代一台主機隱藏的裝置; 監看畫面與歷史畫面共用. 沒有隱藏任何

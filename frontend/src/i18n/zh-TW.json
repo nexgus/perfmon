@@ -3,6 +3,8 @@
   "sidebar.addHost": "新增主機",
   "sidebar.recordings": "記錄檔",
   "sidebar.settings": "設定",
+  "sidebar.hide": "隱藏主機列表",
+  "sidebar.show": "顯示主機列表",
 
   "action.connect": "連線",
   "action.disconnect": "中斷連線",

@@ -7,13 +7,15 @@ import {
   disconnect,
   hostsStore,
   selectHost,
+  setSidebarCollapsed,
+  settingsStore,
   showPage,
   showRecordings,
   uiStore,
 } from "../state/app";
 import { useStore } from "../state/store";
-import { canEdit, statusClass, statusText } from "../monitor/hostText";
-import { DeleteIcon, EditIcon, PlusIcon, RecordingsIcon, SettingsIcon } from "./Icons";
+import { canEdit, showsStatusLine, statusClass, statusText } from "../monitor/hostText";
+import { CollapseIcon, DeleteIcon, EditIcon, ExpandIcon, PlusIcon, RecordingsIcon, SettingsIcon } from "./Icons";
 import { StatusIcon } from "./StatusIcon";
 
 export interface SidebarProps {
@@ -52,7 +54,7 @@ const HostItem = memo(function HostItem({
         <StatusIcon state={host.state} />
         <span className="ellipsis">{host.name}</span>
       </button>
-      <div className={`side-host-status ${statusClass(host)}`}>{statusText(host, t)}</div>
+      {showsStatusLine(host) && <div className={`side-host-status ${statusClass(host)}`}>{statusText(host, t)}</div>}
       <div className="side-host-actions">
         {host.state === "disconnected" ? (
           <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={toggle}>
@@ -94,6 +96,7 @@ export function Sidebar({ onAdd, onEdit, onDelete }: SidebarProps) {
   const hosts = useStore(hostsStore, (h) => h);
   const page = useStore(uiStore, (u) => u.page);
   const selected = useStore(uiStore, (u) => u.selected);
+  const collapsed = useStore(settingsStore, (s) => s?.sidebar_collapsed ?? false);
   const [version, setVersion] = useState("");
   useEffect(() => {
     backend.about().then(
@@ -101,9 +104,57 @@ export function Sidebar({ onAdd, onEdit, onDelete }: SidebarProps) {
       () => setVersion(""),
     );
   }, []);
+  const recordingsSelected = page === "recordings" || page === "history";
+  if (collapsed) {
+    return (
+      <nav className="sidebar collapsed" aria-label={t("sidebar.hosts")}>
+        <button
+          type="button"
+          className="icon-btn side-icon-btn"
+          aria-label={t("sidebar.show")}
+          title={t("sidebar.show")}
+          onClick={() => void setSidebarCollapsed(false)}
+        >
+          <ExpandIcon />
+        </button>
+        <div className="flex1" />
+        <button
+          type="button"
+          className="icon-btn side-icon-btn"
+          aria-pressed={recordingsSelected}
+          aria-label={t("sidebar.recordings")}
+          title={t("sidebar.recordings")}
+          onClick={showRecordings}
+        >
+          <RecordingsIcon />
+        </button>
+        <button
+          type="button"
+          className="icon-btn side-icon-btn"
+          aria-pressed={page === "settings"}
+          aria-label={t("sidebar.settings")}
+          title={t("sidebar.settings")}
+          onClick={() => showPage("settings")}
+        >
+          <SettingsIcon />
+        </button>
+      </nav>
+    );
+  }
   return (
     <nav className="sidebar" aria-label={t("sidebar.hosts")}>
-      <div className="sidebar-title">{t("app.name")}</div>
+      <div className="sidebar-title">
+        <button
+          type="button"
+          className="icon-btn side-icon-btn"
+          aria-label={t("sidebar.hide")}
+          title={t("sidebar.hide")}
+          onClick={() => void setSidebarCollapsed(true)}
+        >
+          <CollapseIcon />
+        </button>
+        <span>{t("app.name")}</span>
+      </div>
       <ul className="side-hosts">
         {hosts.map((h) => (
           <HostItem
@@ -125,7 +176,7 @@ export function Sidebar({ onAdd, onEdit, onDelete }: SidebarProps) {
       <div className="side-nav">
         <button
           type="button"
-          className={`side-nav-item${page === "recordings" || page === "history" ? " selected" : ""}`}
+          className={`side-nav-item${recordingsSelected ? " selected" : ""}`}
           onClick={showRecordings}
         >
           <RecordingsIcon />

@@ -413,6 +413,11 @@ func (s *Store) SetCurves(curves []Curve) error {
 	})
 }
 
+// SetSidebarCollapsed 設定側欄是否收合為窄條.
+func (s *Store) SetSidebarCollapsed(collapsed bool) error {
+	return s.update(func(d *Data) error { d.SidebarCollapsed = collapsed; return nil })
+}
+
 // SetChartsHidden 設定是否隱藏曲線圖 (裝置區的精簡狀態), 所有主機與歷史畫面共用.
 func (s *Store) SetChartsHidden(hidden bool) error {
 	return s.update(func(d *Data) error { d.ChartsHidden = hidden; return nil })

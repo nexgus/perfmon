@@ -5,6 +5,8 @@
   "sidebar.addHost": "Add Host",
   "sidebar.recordings": "Recordings",
   "sidebar.settings": "Settings",
+  "sidebar.hide": "Hide Hosts",
+  "sidebar.show": "Show Hosts",
 
   "action.connect": "Connect",
   "action.disconnect": "Disconnect",

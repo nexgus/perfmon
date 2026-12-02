@@ -18,6 +18,7 @@ import {
 } from "../state/app";
 import { useStore } from "../state/store";
 import { ChartsToggle, ZoomControls } from "./controls";
+import { statusText } from "./hostText";
 import { HostBlock } from "./HostBlock";
 
 const defaultSpanMS = 300_000;
@@ -89,6 +90,7 @@ export function MonitorView() {
               onSelect={() => selectHost(h.id)}
               onClose={h.state === "disconnected" ? () => closeTab(h.id) : undefined}
               closeLabel={t("monitor.closeTab", { name: h.name })}
+              title={statusText(h, t)}
             >
               <StatusIcon state={h.state} />
               <span className="mono">{h.name}</span>

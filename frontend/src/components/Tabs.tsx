@@ -48,16 +48,18 @@ export function Tab({
   onSelect,
   onClose,
   closeLabel,
+  title,
   children,
 }: {
   selected: boolean;
   onSelect: () => void;
   onClose?: () => void;
   closeLabel?: string;
+  title?: string;
   children: ReactNode;
 }) {
   return (
-    <div role="presentation" className={`tab${selected ? " selected" : ""}${onClose ? " closable" : ""}`}>
+    <div role="presentation" className={`tab${selected ? " selected" : ""}${onClose ? " closable" : ""}`} title={title}>
       <button type="button" role="tab" aria-selected={selected} className="tab-label" onClick={onSelect}>
         {children}
       </button>
