@@ -1,12 +1,10 @@
 import { memo } from "react";
 import type { Field, FieldMax, RecordingMaxima, SizeUnits } from "../api/types";
 import { ChevronDown, ChevronRight } from "../components/Icons";
-import { MaximizeButton } from "../components/MaximizeButton";
 import { deviceLabel, type DeviceInfo } from "../devices/model";
 import { memGiga, memGigaKey } from "../format";
 import { useT, type MessageKey, type Translator } from "../i18n";
 import { useSizeUnits, type DeviceKey, type MaxColumn, type MaxSelection } from "../state/app";
-import type { CardZoom } from "../state/maximize";
 
 // maxColumns 為最大值卡片的欄位, 依裝置區的順序合併各種裝置小卡的讀數項目, 另加 CPU 時脈, GPU
 // 時脈與記憶體時脈. label 為欄位名稱, legend 為曲線圖例中該項目的名稱.
@@ -134,11 +132,7 @@ function maxValueText(col: MaxColumn, m: FieldMax, d: DeviceInfo, units: SizeUni
   return { text: t("unit.mhz", { value: n }), pct: null };
 }
 
-const maximaTarget = { card: "maxima" } as const;
-
 export interface MaximaCardProps {
-  // hostID 為收合狀態與放大狀態所屬主機的識別字串.
-  hostID: string;
   // devices 為顯示中的裝置, 依裝置區的順序; allHidden 為主機有裝置而全部被隱藏.
   devices: DeviceInfo[];
   allHidden: boolean;
@@ -151,30 +145,24 @@ export interface MaximaCardProps {
   onPick: (sel: MaxSelection, t: number) => void;
   // timeText 回傳時刻的文字, 格式同固定時刻標籤.
   timeText: (us: number) => string;
-  // zoom 存在時此卡片為放大的卡片, 意義同程序卡片的 zoom.
-  zoom?: CardZoom | null;
 }
 
 // MaximaCard 為歷史畫面最上方的最大值卡片, 每個顯示中的裝置一列, 列出各欄位於整個記錄檔的
-// 最大值; 欄位不適用於該裝置的格留白. 數值為按鍵, 點選即把固定時刻設為該數值第一處出現的時刻. 標題列右側於未選取時
-// 為操作說明, 選取時為選取的項目, 出現處的序號與切換出現處的按鍵; 卡片收合時照常顯示. 標題列的
-// 最右端為放大按鍵. 放大時一律展開而不改變所記住的收合狀態, 標題沒有收合箭頭, 點選沒有作用;
-// 標題列最左端為來源標示, 放大按鍵改為還原按鍵, 其左側為時間控制項, 表格取得標題列以外的全部
-// 高度.
+// 最大值; 欄位不適用於該裝置的格留白. 數值為按鍵, 點選即把固定時刻設為該數值第一處出現的時刻,
+// 滑鼠停留時的提示文字為出現的時刻與點選的作用. 標題列右側於選取時為選取的項目, 出現處的序號與
+// 切換出現處的按鍵, 未選取時為空; 卡片收合時照常顯示. 卡片高度
+// 依內容, 所有裝置的列皆完整列出, 放大不會多看到任何內容, 因此沒有放大按鍵, 只能收合與展開.
 export const MaximaCard = memo(function MaximaCard({
-  hostID,
   devices,
   allHidden,
   maxima,
   sel,
-  collapsed: storedCollapsed,
+  collapsed,
   onToggle,
   onPick,
   timeText,
-  zoom,
 }: MaximaCardProps) {
   const t = useT();
-  const collapsed = storedCollapsed && !zoom;
   const units = useSizeUnits();
 
   const selMax = sel ? findMax(maxima, sel.device, sel.column) : undefined;
@@ -220,32 +208,15 @@ export const MaximaCard = memo(function MaximaCard({
         )}
       </span>
     );
-  } else {
-    status = (
-      <span className="max-status">
-        <span className="ellipsis">{t("history.maxHint")}</span>
-      </span>
-    );
   }
 
   const head = (
     <div className="procs-head">
-      {zoom ? (
-        <>
-          {zoom.source}
-          <span className="card-title">
-            <span className="ellipsis">{t("history.maxTitle")}</span>
-          </span>
-        </>
-      ) : (
-        <button type="button" className="card-title" aria-expanded={!collapsed} onClick={() => onToggle(!collapsed)}>
-          {collapsed ? <ChevronRight /> : <ChevronDown />}
-          <span className="ellipsis">{t("history.maxTitle")}</span>
-        </button>
-      )}
+      <button type="button" className="card-title" aria-expanded={!collapsed} onClick={() => onToggle(!collapsed)}>
+        {collapsed ? <ChevronRight /> : <ChevronDown />}
+        <span className="ellipsis">{t("history.maxTitle")}</span>
+      </button>
       {status}
-      {zoom?.controls && <span className="card-zoom-time">{zoom.controls}</span>}
-      <MaximizeButton hostID={hostID} target={maximaTarget} on={!!zoom} />
     </div>
   );
 
@@ -292,7 +263,7 @@ export const MaximaCard = memo(function MaximaCard({
   };
 
   return (
-    <section className={zoom ? "card procs max-card card-zoomed" : "card procs max-card"}>
+    <section className="card procs max-card">
       {head}
       <div className="max-scroll">
         <table className="procs-table max-table">

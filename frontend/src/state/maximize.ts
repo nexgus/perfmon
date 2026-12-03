@@ -7,8 +7,8 @@ import { deviceList, isHidden, memKey, sysKey } from "../devices/model";
 import { settingsStore, type DeviceKey } from "./app";
 import { Store, useStore } from "./store";
 
-// Maximized 為放大的卡片: 一張裝置小卡, 程序卡片或最大值卡片.
-export type Maximized = { card: "device"; key: DeviceKey } | { card: "procs" } | { card: "maxima" };
+// Maximized 為放大的卡片: 一張裝置小卡或程序卡片.
+export type Maximized = { card: "device"; key: DeviceKey } | { card: "procs" };
 
 // CardZoom 為放大的卡片於標題列額外顯示的內容: source 為標題列最左端的來源標示, controls 為
 // 位於放大按鍵左側的時間控制項.
@@ -44,14 +44,11 @@ export function setMaximized(hostID: string, target: Maximized | null): void {
 
 // zoomShown 回報放大的卡片 target 是否在畫面上, 監看畫面與歷史畫面據此決定是否覆蓋工具列, 並
 // 由主機的內容只顯示該卡片. devices 為顯示中主機或記錄檔的裝置, hidden 為該主機隱藏的裝置,
-// compact 為裝置區是否為精簡狀態, maxima 為畫面是否有最大值卡片 (只有歷史畫面). 裝置小卡須
-// 存在, 未被隱藏且不在精簡狀態; 不在畫面上時畫面以一般排列顯示, 放大狀態保留.
-export function zoomShown(target: Maximized, devices: Devices, hidden: HiddenDevices, compact: boolean, maxima: boolean): boolean {
-  switch (target.card) {
-    case "procs":
-      return true;
-    case "maxima":
-      return maxima;
+// compact 為裝置區是否為精簡狀態. 裝置小卡須存在, 未被隱藏且不在精簡狀態; 不在畫面上時畫面以
+// 一般排列顯示, 放大狀態保留.
+export function zoomShown(target: Maximized, devices: Devices, hidden: HiddenDevices, compact: boolean): boolean {
+  if (target.card === "procs") {
+    return true;
   }
   return !compact && deviceList(devices).some((d) => d.key === target.key && !isHidden(hidden, d));
 }

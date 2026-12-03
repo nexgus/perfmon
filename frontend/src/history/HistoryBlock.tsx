@@ -314,9 +314,8 @@ export const HistoryBlock = memo(function HistoryBlock({
   // 放大時只顯示放大的卡片.
   return (
     <>
-      {(!zoom || zoom.card === "maxima") && (
+      {!zoom && (
         <MaximaCard
-          hostID={info.host}
           devices={shown}
           allHidden={list.length > 0 && shown.length === 0}
           maxima={maxima}
@@ -325,7 +324,6 @@ export const HistoryBlock = memo(function HistoryBlock({
           onToggle={onToggleMaxima}
           onPick={onMaxPick}
           timeText={timeText}
-          zoom={zoom?.card === "maxima" ? zoom : null}
         />
       )}
       {(!zoom || zoom.card === "device") && (

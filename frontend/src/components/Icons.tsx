@@ -206,3 +206,21 @@ export const ScaleIcon = ({ filled }: { filled: boolean }) => (
     <path d="M6 7.5h5M6 12h7M6 16.5h5" style={filled ? { stroke: "var(--surface)" } : undefined} />
   </Icon>
 );
+
+// PinIcon 為固定時刻的圖示, 外形為圖釘; 出現於固定時刻的標籤與歷史畫面曲線圖游標所指的時刻,
+// 表示點選曲線圖即固定該時刻.
+export const PinIcon = ({ size = 12 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M9 3h6l-1 6 4 4H6l4-4Z" />
+    <path d="M12 13v8" />
+  </Icon>
+);
+
+// FitIcon 為歷史畫面 "顯示全部" 按鍵的圖示, 兩條直線之間一對朝外的箭頭, 表示顯示範圍延伸至
+// 記錄檔的兩端.
+export const FitIcon = () => (
+  <Icon>
+    <path d="M3 5v14M21 5v14" />
+    <path d="M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3" />
+  </Icon>
+);

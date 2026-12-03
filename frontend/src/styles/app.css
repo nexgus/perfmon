@@ -536,6 +536,19 @@ button:disabled {
   outline-offset: -2px;
 }
 
+/* 歷史畫面縮放控制項外框內最右側的 "顯示全部" 按鍵, 以分隔線與放大按鍵隔開; 處於顯示全部狀態時
+   呈按下的外觀, 與裝置控制組的開關按鍵相同. */
+.zoom-fit {
+  align-self: stretch;
+  height: auto;
+  border-left: 1px solid var(--border-strong);
+}
+
+.zoom-fit[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 /* 範圍長度只供顯示, 欄寬固定以容納最長的文字, 兩側按鍵不隨文字長短移動. */
 .zoom-span {
   align-self: stretch;
@@ -945,18 +958,10 @@ html.moving-card * {
   gap: 8px 14px;
 }
 
-/* 裝置小卡的時間控制項填滿型號名稱與放大按鍵之間的寬度並靠右. 歷史畫面的操作說明不計入此區
-   的內容寬度 (width 為 0, 實際寬度由 flex 分配), 只取得來源標示, 型號名稱與其他控制項以外剩餘
-   的寬度, 放不下時以省略號截斷; 此區因此不小於按鍵與標籤的寬度. */
+/* 裝置小卡的時間控制項填滿型號名稱與放大按鍵之間的寬度並靠右, 不小於按鍵與標籤的寬度. */
 .dev-head .card-zoom-time {
   flex: 1 1 auto;
   justify-content: flex-end;
-}
-
-/* 操作說明至少保留數個字的寬度, 寬度不足時仍看得到開頭與省略號, 不會整段消失. */
-.dev-head .card-zoom-time .history-hint {
-  width: 0;
-  min-width: 8em;
 }
 
 /* 裝置控制組的外框, 高度, 框線與圓角同 .zoom, 框內的按鍵以分隔線隔開. 不裁切內容 (不設
@@ -1201,6 +1206,14 @@ html.moving-card * {
   font-weight: 400;
 }
 
+/* 讀數區的數值, 以 min-width 保留可能的最長寫法的寬度 (ch), 數值與 N/A 在其中靠右, 數值變化時讀數
+   不移動. 組合數值的可變段 (.readout-seg) 各自保留寬度並靠右. */
+.readout-fixed,
+.readout-seg {
+  display: inline-block;
+  text-align: right;
+}
+
 /* 讀數標籤前的曲線色塊, 表示該讀數的曲線畫在曲線圖上. */
 .readout-swatch {
   display: inline-block;
@@ -1220,7 +1233,7 @@ html.moving-card * {
   gap: 5px 14px;
 }
 
-/* 一格讀數: 色塊與標籤在前, 數值緊接其後, 不靠右對齊, 不換行. */
+/* 一格讀數: 色塊與標籤在前, 數值於其後 (數值保留的寬度見 .readout-fixed), 不換行. */
 .readout-cell {
   position: relative;
   display: flex;
@@ -1315,14 +1328,15 @@ html.moving-card * {
 }
 
 /* RAM 分項: 位於 RAM 的下一列, 橫跨兩欄, 依 RAM 長條的順序列出各段的色塊, 名稱與用量, 寬度不足
-   時換行; 各行靠右對齊, 右緣與數值欄的右緣一致. 色塊的位置一律保留, 讀數長條關閉時隱藏色塊
-   (visibility), 開關讀數長條時各項的位置與換行處因此不變. */
+   時換行; 各行靠右對齊, 右緣與數值欄的右緣一致. 各項的用量以 min-width 保留固定寬度並靠右, 用量
+   變化時各項的位置與換行處不變. 色塊的位置一律保留, 讀數長條關閉時隱藏色塊 (visibility), 開關
+   讀數長條時各項的位置與換行處因此不變. */
 .ram-parts {
   grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 2px 12px;
+  gap: 2px 6px;
   font-size: 11px;
   color: var(--text-2);
 }
@@ -1349,6 +1363,7 @@ html.moving-card * {
   font-family: var(--font-mono);
   font-weight: 500;
   color: var(--text);
+  text-align: right;
 }
 
 /* 曲線圖. 繪圖區頂端對齊讀數欄頂端, 時間軸刻度底端對齊讀數欄底端. 第三欄為右側刻度, 所有
@@ -1677,8 +1692,12 @@ button.chart-legend-scale-icon:focus-visible {
   transform: none;
 }
 
+/* 歷史畫面的時刻之前有圖釘圖示, 表示點選即固定該時刻. */
 .chart-time-clock {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 
 /* 時刻標籤中滑鼠所指的曲線, 依序為曲線顏色的色塊與名稱, 字型與圖例相同. */
@@ -1822,7 +1841,8 @@ button.chart-legend-scale-icon:focus-visible {
   scrollbar-gutter: stable;
 }
 
-/* COMMAND 以外各欄依內容決定寬度, COMMAND 欄取得其餘寬度. */
+/* COMMAND 以外各欄的寬度為欄內內容與欄位名稱下方保留元素 (.col-reserve) 的較寬者, COMMAND 欄取得
+   其餘寬度. */
 .procs-table {
   width: 100%;
   border-collapse: separate;
@@ -1954,6 +1974,18 @@ button.chart-legend-scale-icon:focus-visible {
   text-align: right;
 }
 
+/* 欄位名稱下方不佔高度也不可見的保留元素, 以 width (ch) 保留有上限的數值欄可能的最長寫法, 以
+   min-width (像素) 保留該欄出現過的最大寬度. 字型與字級同表格內容 (.procs-table td), ch 因此與
+   內容的字寬一致. */
+.procs-table .col-reserve {
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
 .procs-table td.na {
   color: var(--text-3);
 }
@@ -2048,18 +2080,6 @@ button.chart-legend-scale-icon:focus-visible {
   overflow-y: hidden;
 }
 
-/* 放大的最大值卡片: 表格取得標題列以外的全部高度, 列數超出時於卡片內上下捲動. 最小高度與程序
-   卡片的表格內容區相同, 為欄位名稱列加 5.5 列. */
-.max-card.card-zoomed {
-  flex: 1 0 auto;
-}
-
-.card-zoomed .max-scroll {
-  flex: 1 1 0;
-  min-height: calc(var(--procs-row) * 6.5);
-  overflow-y: auto;
-}
-
 .max-table th.num,
 .max-table td.num {
   padding-left: 6px;
@@ -2106,7 +2126,7 @@ button.chart-legend-scale-icon:focus-visible {
   color: var(--text-2);
 }
 
-/* 標題列右側的操作說明或選取狀態, 過長時截斷文字, 切換出現處的按鍵維持完整. */
+/* 標題列右側的選取狀態, 過長時截斷文字, 切換出現處的按鍵維持完整. */
 .max-status {
   margin-left: auto;
   display: inline-flex;
@@ -2576,6 +2596,7 @@ button.chart-legend-scale-icon:focus-visible {
 }
 
 /* 歷史畫面. */
+/* 固定時刻的標籤, 依序為圖釘圖示, 時刻與清除按鍵. */
 .pin-tag {
   display: inline-flex;
   align-items: center;
@@ -2588,6 +2609,10 @@ button.chart-legend-scale-icon:focus-visible {
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
+}
+
+.pin-tag > svg {
+  margin-right: 3px;
 }
 
 .pin-tag-clear {
@@ -2641,18 +2666,6 @@ button.chart-legend-scale-icon:focus-visible {
 .history-title > * {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/* 曲線圖的操作說明, 位於工具列下列時間控制組的右端, 以淡色小字顯示, 填滿其餘的寬度, 放不下時
-   以省略號截斷; 完整說明於滑鼠停留時顯示. */
-.history-hint {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  color: var(--text-3);
 }
 
 /* 標題過長時先截斷 user@addr 與起訖時刻, 主機名稱維持完整. */

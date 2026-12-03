@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ChartIcon, MinusIcon, PlusIcon } from "../components/Icons";
 import { formatSpan } from "../format";
 import { useT } from "../i18n";
@@ -37,11 +38,26 @@ export function stepSpan(span: number, dir: 1 | -1, min: number, max: number): n
   return Math.min(max, Math.max(min, next ?? (dir === 1 ? max : min)));
 }
 
-// ZoomControls 為監看畫面工具列的縮放控制項, 由左至右為標籤, 縮小按鍵, 範圍長度與放大按鍵,
-// 後三者位於同一個外框內. span, min 與 max 為顯示範圍的長度與其上下限 (微秒). 範圍長度只供
-// 顯示, 欄寬固定, 文字長短變化時兩側按鍵不移動. 縮小按鍵把長度移至較長的相鄰級距, 放大按鍵
-// 移至較短的相鄰級距, 以 onSpan 回報新的長度; 已達上下限的按鍵停用.
-export function ZoomControls({ span, min, max, onSpan }: { span: number; min: number; max: number; onSpan: (span: number) => void }) {
+// ZoomControls 為監看畫面與歷史畫面的縮放控制項, 由左至右為標籤, 縮小按鍵, 範圍長度與放大按鍵,
+// 後三者位於同一個外框內; children 接於放大按鍵之後, 同在外框內 (歷史畫面的 "顯示全部" 按鍵).
+// span, min 與 max 為顯示範圍的長度與其上下限 (微秒). 範圍長度只供顯示, 欄寬固定, 文字長短
+// 變化時兩側按鍵不移動. 縮小按鍵把長度移至較長的相鄰級距, 放大按鍵移至較短的相鄰級距, 以
+// onSpan 回報新的長度; 已達上下限的按鍵停用. inTip 取代放大按鍵的滑鼠提示文字.
+export function ZoomControls({
+  span,
+  min,
+  max,
+  onSpan,
+  inTip,
+  children,
+}: {
+  span: number;
+  min: number;
+  max: number;
+  onSpan: (span: number) => void;
+  inTip?: string;
+  children?: ReactNode;
+}) {
   const t = useT();
   return (
     <div role="group" aria-label={t("zoom.group")} className="zoom-group">
@@ -62,12 +78,13 @@ export function ZoomControls({ span, min, max, onSpan }: { span: number; min: nu
           type="button"
           className="zoom-btn"
           aria-label={t("zoom.in")}
-          title={t(isMac ? "zoom.inTipMac" : "zoom.inTipWin")}
+          title={inTip ?? t(isMac ? "zoom.inTipMac" : "zoom.inTipWin")}
           disabled={span <= min}
           onClick={() => onSpan(stepSpan(span, -1, min, max))}
         >
           <PlusIcon />
         </button>
+        {children}
       </div>
     </div>
   );

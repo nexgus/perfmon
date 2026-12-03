@@ -8,7 +8,7 @@ import { formatClock, formatClockShort } from "../format";
 import { isMac } from "../platform";
 import { useStore, type Store } from "../state/store";
 import type { SharedHover } from "./hoverStore";
-import { ScaleIcon } from "../components/Icons";
+import { PinIcon, ScaleIcon } from "../components/Icons";
 
 export interface ChartSeries {
   key: string;
@@ -1426,7 +1426,10 @@ function ChartImpl({
         ))}
         {cursorText !== null && (
           <span className="chart-time" ref={timeRef} style={{ left: cursorLeft, maxWidth: width }}>
-            <span className="chart-time-clock">{cursorText}</span>
+            <span className="chart-time-clock">
+              {hasEdge && <PinIcon size={10} />}
+              {cursorText}
+            </span>
             {listed.map((s) => (
               <span key={s.key} className="chart-time-curve">
                 <span className="chart-time-swatch" style={{ background: `var(${s.color})` }} />
@@ -1439,7 +1442,10 @@ function ChartImpl({
         {cursorText !== null && named.length >= 2 && (
           <div className="chart-time-measure" aria-hidden="true">
             <span className="chart-time" ref={measureRef}>
-              <span className="chart-time-clock">{cursorText}</span>
+              <span className="chart-time-clock">
+              {hasEdge && <PinIcon size={10} />}
+              {cursorText}
+            </span>
               {named.map((s) => (
                 <span key={s.key} className="chart-time-curve">
                   <span className="chart-time-swatch" />

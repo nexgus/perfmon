@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { backend } from "../api/backend";
 import { serviceError } from "../api/errors";
 import type { RecordingInfo } from "../api/types";
 import type { ChartEdge } from "../chart/Chart";
-import { ArrowLeftIcon } from "../components/Icons";
+import { ArrowLeftIcon, FitIcon, PinIcon } from "../components/Icons";
 import { formatClock, formatDateRange, formatDateTime, formatLength } from "../format";
 import { useT } from "../i18n";
 import {
@@ -22,6 +22,8 @@ import {
 import { useMaximized, zoomShown, type Zoom } from "../state/maximize";
 import { useStore } from "../state/store";
 import { DeviceControls } from "../devices/DeviceControls";
+import { ZoomControls } from "../monitor/controls";
+import { isMac } from "../platform";
 import { useHidden } from "../devices/model";
 import { HistoryBlock } from "./HistoryBlock";
 
@@ -64,9 +66,8 @@ function baseName(path: string): string {
 // HistoryView 為歷史畫面: 頂端為兩列工具列, 上列為返回按鍵與標題, 下列左側為時間控制組, 右側為
 // 裝置控制組; 其下為開啟中記錄檔的最大值卡片, 裝置區與程序卡片. 該主機放大的卡片在畫面上時, 不
 // 顯示兩列工具列, 內容區只有該卡片; 卡片的標題列最左端為與工具列相同的標題, 時間控制組中作用於
-// 該卡片的控制項移至其標題列: 裝置小卡為 "顯示全部" 按鍵, 固定時刻的標籤與曲線圖的操作說明,
-// 程序卡片為 "顯示全部" 按鍵與固定時刻的標籤, 最大值卡片為固定時刻的標籤. 移至標題列的控制項
-// 與工具列上的是同一組, 同一時間只出現於一處.
+// 整個時間控制組 (縮放控制項與固定時刻的標籤) 移至其標題列. 最大值卡片沒有放大按鍵. 移至標題列
+// 的控制項與工具列上的是同一組, 同一時間只出現於一處.
 // 時間捲動由曲線圖邊緣自動捲動與橫向滾動達成. 捲動範圍為該記錄檔的開始時刻到結束時刻.
 export function HistoryView() {
   const t = useT();
@@ -346,17 +347,34 @@ export function HistoryView() {
     </span>
   );
 
-  // 時間控制組的 "顯示全部" 按鍵, 固定時刻的標籤與曲線圖的操作說明. 一般排列時位於工具列下列,
-  // 卡片放大時其中作用於該卡片者位於卡片的標題列. 操作說明於記錄檔載入後一直顯示.
-  const hint = t(pinned === null ? "history.pinHint" : "history.repinHint");
-  const showAllButton = info && (
-    <button type="button" className="btn" aria-pressed={all} onClick={showAll}>
-      {t("history.showAll")}
-    </button>
+  // 時間控制組為縮放控制項與固定時刻的標籤. 縮放控制項的外框內, 放大按鍵之後為 "顯示全部" 按鍵,
+  // 處於顯示全部狀態時呈按下的外觀. 縮放按鍵以顯示範圍的中央為準變更長度. 一般排列時位於工具列
+  // 下列, 卡片放大時位於卡片的標題列. 固定時刻的標籤為圖釘圖示與時刻, 滑鼠停留時顯示完整說明.
+  const zoomControls = info && (
+    <ZoomControls
+      span={span}
+      min={minLen}
+      max={total}
+      onSpan={(next) => zoomBy(next / span, 0.5)}
+      inTip={t(isMac ? "history.zoomInTipMac" : "history.zoomInTipWin")}
+    >
+      <button
+        type="button"
+        className="zoom-btn zoom-fit"
+        aria-label={t("history.showAll")}
+        title={t("history.showAll")}
+        aria-pressed={all}
+        onClick={showAll}
+      >
+        <FitIcon />
+      </button>
+    </ZoomControls>
   );
+  const pinText = pinned !== null ? t("history.pinned", { time: edgeText(pinned) }) : "";
   const pinTag = pinned !== null && (
-    <span className="pin-tag">
-      {t("history.pinned", { time: edgeText(pinned) })}
+    <span className="pin-tag" title={pinText} aria-label={pinText}>
+      <PinIcon />
+      {edgeText(pinned)}
       <button
         type="button"
         className="pin-tag-clear"
@@ -368,34 +386,16 @@ export function HistoryView() {
       </button>
     </span>
   );
-  const hintText = info && (
-    <span className="history-hint" title={hint}>
-      {hint}
-    </span>
+  const timeControls = (
+    <>
+      {zoomControls}
+      {pinTag}
+    </>
   );
 
   let zoom: Zoom | null = null;
-  if (info && maxed && zoomShown(maxed, info.devices, hidden, compact, true)) {
-    let controls: ReactNode;
-    if (maxed.card === "device") {
-      controls = (
-        <>
-          {showAllButton}
-          {pinTag}
-          {hintText}
-        </>
-      );
-    } else if (maxed.card === "procs") {
-      controls = (
-        <>
-          {showAllButton}
-          {pinTag}
-        </>
-      );
-    } else {
-      controls = pinTag;
-    }
-    zoom = { ...maxed, source: title, controls };
+  if (info && maxed && zoomShown(maxed, info.devices, hidden, compact)) {
+    zoom = { ...maxed, source: title, controls: timeControls };
   }
 
   return (
@@ -410,11 +410,7 @@ export function HistoryView() {
             <span className="history-head">{title}</span>
           </div>
           <div className="toolbar controlbar">
-            <div className="control-time">
-              {showAllButton}
-              {pinTag}
-              {hintText}
-            </div>
+            <div className="control-time">{timeControls}</div>
             <DeviceControls hostID={info?.host ?? ""} devices={info?.devices ?? null} />
           </div>
         </>

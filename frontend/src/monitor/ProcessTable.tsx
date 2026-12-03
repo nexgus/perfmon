@@ -296,6 +296,15 @@ function sameGeo(a: Geo | null, b: Geo): boolean {
 
 const procsTarget = { card: "procs" } as const;
 
+// Grown 為指令欄以外各欄出現過的最大內容寬度 (像素); token 為計算時的主機, 語言, 容量單位與字型,
+// 改變時重新計算. 見 ProcessTable 的 grown.
+interface Grown {
+  token: string;
+  w: Partial<Record<ProcColumn, number>>;
+}
+
+const noGrown: Grown["w"] = {};
+
 // dragSlop 為按下與放開滑鼠之間的位移上限 (像素), 超過即視為拖曳.
 const dragSlop = 4;
 
@@ -470,6 +479,38 @@ export const ProcessTable = memo(function ProcessTable({
   const range = clip?.range ?? 0;
   const x = Math.min(scrollX, range);
 
+  // 指令欄以外各欄的寬度只增不減: grown 為各欄出現過的最大內容寬度 (像素), 由欄位名稱下方不佔高度
+  // 的保留元素 (.col-reserve) 撐住, 數值變化或程序增減時各欄因此不縮窄. 每次繪製後量測各欄, 較記住
+  // 的寬度寬時更新; 量得的值與 grownRef (最後一次交給 setGrown 的值) 比較, 理由同 tipRef. 主機,
+  // 語言, 容量單位改變或字型載入完成時重新計算.
+  const widthToken = `${hostID}|${t.lang}|${units}|${fontEpoch}`;
+  const [grown, setGrown] = useState<Grown>({ token: widthToken, w: {} });
+  const grownRef = useRef(grown);
+  const grownW = grown.token === widthToken ? grown.w : noGrown;
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    if (!scroll) {
+      return;
+    }
+    const old = grownRef.current;
+    const base = old.token === widthToken ? old.w : noGrown;
+    let next: Grown["w"] | null = old.token === widthToken ? null : { ...base };
+    for (const th of scroll.querySelectorAll<HTMLTableCellElement>("tr.col-row th[data-col]")) {
+      const id = th.dataset.col as ProcColumn;
+      const cs = getComputedStyle(th);
+      const edge = ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"] as const;
+      const w = edge.reduce((a, k) => a - parseFloat(cs[k]), th.getBoundingClientRect().width);
+      if (w > (base[id] ?? 0) + 0.5) {
+        next = { ...(next ?? base), [id]: w };
+      }
+    }
+    if (next) {
+      const g = { token: widthToken, w: next };
+      grownRef.current = g;
+      setGrown(g);
+    }
+  });
+
   // 捲軸為水平位置的唯一來源, 畫面只讀取其位置, 不於每次繪製後寫回; 寫回會把過時的
   // 位置蓋過使用者拖曳的結果. 唯一的例外是卡片由收合恢復展開, 捲軸重新建立時, 把
   // 先前的位置設定回捲軸一次. 捲動範圍變小時把記住的位置收回至範圍內; 捲軸本身由
@@ -589,6 +630,18 @@ export const ProcessTable = memo(function ProcessTable({
     );
   }
   const cols = columns.length + 1;
+  // reserve 為有上限的數值欄可能的最長寫法的寬度 (ch, 依表格內容的等寬字型): GPU 組的 UTIL 為
+  // "100%"; CPU 組的 UTIL 以一個邏輯 CPU 為 100%, 上限為該主機邏輯 CPU 數乘以 100; 兩組的 MEM 依
+  // bytesUnit 的寫法, 數字至多 4 位, 為 "9999 GiB" (十進位為 GB, 未達 1 GiB 時為 MiB 或 MB). 沒有
+  // 上限的欄不設下限. 實際寫法較長時由 grown 依出現過的最長寫法撐開.
+  const logicalCount = cpus.reduce((n, c) => n + c.logical_cpus.length, 0);
+  const memCh = Math.max(t(memGigaKey(units), { value: 9999 }).length, t(bytesUnit(0, units).key, { value: 9999 }).length);
+  const reserve: Partial<Record<ProcColumn, number>> = {
+    cpu_util: t("unit.percent", { value: Math.max(1, logicalCount) * 100 }).length,
+    cpu_mem: memCh,
+    gpu_util: t("unit.percent", { value: 100 }).length,
+    gpu_mem: memCh,
+  };
   const usage = (n: number | null, mem: boolean) => {
     if (n === null) {
       return mem ? t("value.na") : "-";
@@ -653,6 +706,7 @@ export const ProcessTable = memo(function ProcessTable({
                     ref={c.id === "command" ? cmdHeadRef : undefined}
                     scope="col"
                     className={cls || undefined}
+                    data-col={c.id === "command" ? undefined : c.id}
                     aria-sort={on ? (sort.order === "asc" ? "ascending" : "descending") : undefined}
                   >
                     <button
@@ -669,6 +723,16 @@ export const ProcessTable = memo(function ProcessTable({
                       {t(c.label)}
                       <SortIcon up={on && sort.order === "asc"} />
                     </button>
+                    {c.id !== "command" && (
+                      <span
+                        className="col-reserve"
+                        aria-hidden="true"
+                        style={{
+                          width: reserve[c.id] ? `${reserve[c.id]}ch` : undefined,
+                          minWidth: grownW[c.id] ? `${grownW[c.id]}px` : undefined,
+                        }}
+                      />
+                    )}
                   </th>
                 );
               })}

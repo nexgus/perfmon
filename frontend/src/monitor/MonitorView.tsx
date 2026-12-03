@@ -79,8 +79,7 @@ function HostContent({ host, zoom }: { host: HostStatus; zoom: Zoom | null }) {
 // 的主機與保留的分頁, 依側欄的主機順序; 保留的分頁於名稱右側帶有關閉鍵. 已按下 "連線" 而後端尚未回報的主機視為正在連線.
 // 選取中主機放大的卡片在畫面上時, 不顯示兩列工具列, 內容區只有該卡片; 卡片的標題列最左端以
 // 狀態圖示與主機名稱標示來源, 外觀與滑鼠停留時的提示文字同分頁. 放大的裝置小卡另於標題列顯示
-// 縮放控制項; 程序卡片一律顯示最新一筆, 不移入任何控制項. 監看畫面沒有最大值卡片, 放大的對象為
-// 最大值卡片時以一般排列顯示.
+// 縮放控制項; 程序卡片一律顯示最新一筆, 不移入任何控制項.
 export function MonitorView() {
   const t = useT();
   const hosts = useStore(hostsStore, (h) => h);
@@ -100,7 +99,7 @@ export function MonitorView() {
   const hidden = useHidden(current?.id ?? "");
   const compact = useStore(settingsStore, (s) => s?.charts_hidden ?? false);
   const zoom = useMemo((): Zoom | null => {
-    if (!current || !maxed || !devices || !zoomShown(maxed, devices, hidden, compact, false)) {
+    if (!current || !maxed || !devices || !zoomShown(maxed, devices, hidden, compact)) {
       return null;
     }
     const source = (
