@@ -180,7 +180,7 @@ func TestOpenDRMAndSample(t *testing.T) {
 	symlink(t, filepath.Join(sys, "class", "drm", "card1"), filepath.Join(sys, "class", "drm", "card1-DP-1"))
 	card1 := filepath.Join(sys, "class", "drm", "card1")
 	writeFile(t, filepath.Join(card1, "gt", "gt0", "rps_RP0_freq_mhz"), "1650\n")
-	writeFile(t, filepath.Join(card1, "gt", "gt0", "rps_cur_freq_mhz"), "300\n")
+	writeFile(t, filepath.Join(card1, "gt", "gt0", "rps_act_freq_mhz"), "300\n")
 	_ = intel
 
 	writeFile(t, filepath.Join(amd, "product_name"), "Radeon RX 7900 XTX\n")

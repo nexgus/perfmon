@@ -17,6 +17,9 @@ import (
 // AMD 的各項讀取依 Linux 核心文件 Documentation/gpu/amdgpu/thermal.rst 與
 // driver-misc.rst 所列的 sysfs 介面實作, 推斷, 未實測. Intel 的 hwmon 與 xe
 // 驅動的讀取依核心文件實作, 推斷, 未實測; i915 的時脈讀取已於測試主機實測.
+//
+// 時脈取實際時脈 (act), 不取驅動程式要求的時脈 (cur). GPU 處於 RC6 休眠時
+// 時脈停止, 核心回報的實際時脈為 0, 此為真實讀數而非讀取失敗.
 type drmGPU struct {
 	vendor string
 	driver string
@@ -167,11 +170,11 @@ func (g *drmGPU) sample() protocol.GPUSample {
 			}
 		}
 	case "i915":
-		if v, ok := firstUint("", filepath.Join(g.card, "gt", "gt0", "rps_cur_freq_mhz"), filepath.Join(g.card, "gt_cur_freq_mhz")); ok {
+		if v, ok := firstUint("", filepath.Join(g.card, "gt", "gt0", "rps_act_freq_mhz"), filepath.Join(g.card, "gt_act_freq_mhz")); ok {
 			s.ClockGPU = intPtr(int(v))
 		}
 	case "xe":
-		if v, ok := readUint(filepath.Join(g.dev, "tile0", "gt0", "freq0", "cur_freq")); ok {
+		if v, ok := readUint(filepath.Join(g.dev, "tile0", "gt0", "freq0", "act_freq")); ok {
 			s.ClockGPU = intPtr(int(v))
 		}
 	}

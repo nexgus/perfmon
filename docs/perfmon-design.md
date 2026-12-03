@@ -190,7 +190,7 @@ GPU 的資料依廠牌取自下列來源:
 |---|---|---|
 | NVIDIA | NVML (`libnvidia-ml.so.1`) | 用 `dlopen` 動態載入, 找不到就略過. `nvmlInit` 只在啟動時呼叫一次. 可取得所有使用者的程序列表. |
 | AMD | `/sys/class/drm/card*/device/` (`gpu_busy_percent`, `mem_info_vram_used`, `mem_info_vram_total`), hwmon (溫度, 功耗, 時脈) | 純讀檔案, 不需初始化. 各程序用量來自 `/proc/*/fdinfo`, 非 root 只看得到自己的程序. |
-| Intel | sysfs (`/sys/class/drm/card*/gt/gt*/rps_cur_freq_mhz` 等), `/proc/*/fdinfo` 的 `drm-engine-*` 欄位 | i915 與 xe 驅動欄位不同. 累計值由本機相減算出使用率. 非 root 只看得到自己的程序. |
+| Intel | sysfs (`/sys/class/drm/card*/gt/gt*/rps_act_freq_mhz` 等), `/proc/*/fdinfo` 的 `drm-engine-*` 欄位 | i915 與 xe 驅動欄位不同. 時脈取實際時脈 (i915 的 `rps_act_freq_mhz`, xe 的 `freq0/act_freq`), 不取驅動程式要求的時脈. GPU 閒置而進入 RC6 休眠時時脈停止, 實際時脈為 0, 照實顯示為 0 MHz. 累計值由本機相減算出使用率. 非 root 只看得到自己的程序. 整張 GPU 的引擎使用率 (i915 PMU) 需要 CAP_PERFMON 權限或 `perf_event_paranoid` 不大於 0, 功耗 (RAPL) 只有 root 可讀, SSH 通常不允許以 root 登入, 故不採用. i915 只為獨立顯示卡提供 hwmon, 內建顯示晶片沒有溫度與功耗讀數. |
 
 參考實作為 nvtop 的 `src/extract_gpuinfo_*.c` (GPLv3, 只參考做法, 自行重寫).
 
