@@ -120,6 +120,7 @@
   "readout.temp": "TEMP",
   "readout.fan": "FAN",
   "readout.power": "POWER",
+  "readout.clock": "CLK",
   "readout.clockCpu": "CPU CLOCK",
   "readout.clockGpu": "GPU CLOCK",
   "readout.ram": "RAM",

@@ -6,10 +6,11 @@ import { Store, useStore } from "../state/store";
 import { memKey, sysKey } from "./model";
 
 // DEV_CARD_MIN 與 COMPACT_CARD_MIN 為裝置小卡與精簡小卡的最小寬度. 裝置小卡以 GPU 小卡最寬的
-// 一行讀數 (TEMP, FAN 與含上限的 POWER) 可完整顯示, 且繁體中文與十進位單位下 MEM 一行的橫條仍
-// 有約 60 像素為準; 精簡小卡以 GPU 的兩項主要數值可完整顯示為準. DEV_GAP 為小卡之間與列之間
+// 一行讀數 (TEMP, FAN, 含上限的 POWER 與 CLK) 於英文介面可完整顯示為準, 數值取 "100 °C", "100 %",
+// "1000 / 1000 W" 與 "3000 MHz" (英文標籤較中文寬); 此寬度下繁體中文與十進位單位的 MEM 一行亦有
+// 足夠的橫條長度; 精簡小卡以 GPU 的兩項主要數值可完整顯示為準. DEV_GAP 為小卡之間與列之間
 // 的間隙. 三者皆為 CSS 像素, 由程式設定於裝置區, CSS 不另行定義.
-export const DEV_CARD_MIN = 340;
+export const DEV_CARD_MIN = 490;
 export const COMPACT_CARD_MIN = 220;
 export const DEV_GAP = 10;
 

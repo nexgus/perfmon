@@ -117,6 +117,7 @@
   "readout.temp": "溫度",
   "readout.fan": "風扇",
   "readout.power": "功耗",
+  "readout.clock": "時脈",
   "readout.clockCpu": "CPU 時脈",
   "readout.clockGpu": "GPU 時脈",
   "readout.ram": "記憶體",

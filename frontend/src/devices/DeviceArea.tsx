@@ -107,9 +107,9 @@ function hasRightAxis(d: DeviceInfo, host: ReturnType<typeof useHostCurves>, gpu
 const DRAG_THRESHOLD = 4;
 
 // 曲線的數值列於讀數時, 讀數兼作圖例: 讀數的標籤前顯示曲線顏色的色塊, 圖例不列該曲線. 讀數無法
-// 表達的資訊才列於圖例: 沒有讀數的曲線 (CPU 時脈, GPU 時脈, 記憶體時脈與邏輯 CPU) 列出名稱與
-// 數值; 數值列於讀數的換算曲線 (CPU 與 GPU 的溫度, GPU 的風扇轉速與功耗, 系統的平均負載與程序與
-// 執行緒總數) 列出名稱, 數值不重複. 換算曲線另於圖例附刻度圖示.
+// 表達的資訊才列於圖例: 沒有讀數的曲線 (邏輯 CPU) 列出名稱與數值; 數值列於讀數的換算曲線 (CPU 與
+// GPU 的溫度與時脈, GPU 的風扇轉速與功耗, 系統的平均負載與程序與執行緒總數) 列出名稱, 數值不重複.
+// 換算曲線另於圖例附刻度圖示.
 const inReadouts: Record<DeviceInfo["kind"], ReadonlySet<string>> = {
   sys: new Set(["pressure_cpu", "pressure_io", "pressure_memory"]),
   cpu: new Set(["util"]),
@@ -132,21 +132,16 @@ function legendOf(kind: DeviceInfo["kind"], series: ChartSeries[]): ChartSeries[
 // legendValues 回傳一張小卡圖例中須列出數值的各曲線的數值文字, 以曲線的 key 為鍵, 取自該小卡
 // 讀數所示的時刻, 讀數與圖例因此永遠是同一時刻的數值. 取不到時為 null.
 function legendValues(d: DeviceInfo, r: Readings, t: Translator): Record<string, string | null> {
-  const pct = (v: number | null | undefined) => (v === null || v === undefined ? null : t("unit.percent", { value: v }));
-  const mhz = (v: number | null | undefined) => (v === null || v === undefined ? null : t("unit.mhz", { value: v }));
-  if (d.kind === "cpu") {
-    const c = r.cpu(d.id);
-    const out: Record<string, string | null> = { clock: mhz(c?.clock) };
-    d.cpu?.logical_cpus.forEach((id, k) => {
-      out[`logical:${id}`] = pct(c?.logical[k]);
-    });
-    return out;
-  }
-  if (d.kind === "sys" || d.kind === "mem") {
+  if (d.kind !== "cpu") {
     return {};
   }
-  const g = r.gpu(d.id);
-  return { clock_gpu: mhz(g?.clock_gpu) };
+  const pct = (v: number | null | undefined) => (v === null || v === undefined ? null : t("unit.percent", { value: v }));
+  const c = r.cpu(d.id);
+  const out: Record<string, string | null> = {};
+  d.cpu?.logical_cpus.forEach((id, k) => {
+    out[`logical:${id}`] = pct(c?.logical[k]);
+  });
+  return out;
 }
 
 interface DeviceCardProps {

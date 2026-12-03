@@ -134,7 +134,8 @@ function TextLine({
   );
 }
 
-// GpuReadouts 為 GPU 小卡的讀數. gpu 為 undefined 時 (尚無取樣) 全部顯示 N/A. 能畫成曲線的讀數,
+// GpuReadouts 為 GPU 小卡的讀數, 由上而下為使用率類, MEM, 以及 TEMP, FAN, POWER, CLK 並列的一行.
+// gpu 為 undefined 時 (尚無取樣) 全部顯示 N/A. 能畫成曲線的讀數,
 // 標籤前一律顯示該曲線固定顏色的色塊, 橫條亦為該顏色, 與是否勾選該曲線無關; 取不到記憶體總量時
 // MEM 不畫成曲線, 不顯示色塊.
 export const GpuReadouts = memo(function GpuReadouts({ device, gpu }: { device: Device; gpu: LiveGPU | undefined }) {
@@ -147,6 +148,7 @@ export const GpuReadouts = memo(function GpuReadouts({ device, gpu }: { device: 
   const temp = v(gpu?.temp);
   const fan = v(gpu?.fan);
   const power = v(gpu?.power_w);
+  const clock = v(gpu?.clock_gpu);
   const powerText =
     power === null
       ? null
@@ -158,6 +160,7 @@ export const GpuReadouts = memo(function GpuReadouts({ device, gpu }: { device: 
     [t("readout.temp"), temp === null ? null : t("unit.celsius", { value: temp }), "temp"],
     [t("readout.fan"), fan === null ? null : t("unit.percent", { value: fan }), "fan"],
     [t("readout.power"), powerText, "power"],
+    [t("readout.clock"), clock === null ? null : t("unit.mhz", { value: clock }), "clock_gpu"],
   ];
   const util = <Meter label={t("readout.util")} swatch={sw("util")} curve="util" pct={v(gpu?.util)} color={curveColor.util} />;
   const memLine = memText(used, total, units, t);
@@ -384,8 +387,8 @@ export interface CpuReadoutsProps {
   onToggle: (id: number) => void;
 }
 
-// CpuReadouts 為 CPU 小卡的讀數: UTIL, TEMP 與邏輯 CPU 小格; TEMP 只於該實體 CPU 有溫度來源時列出,
-// 寫法與 GPU 小卡的 TEMP 相同. 小格依全域編號排列, 有核心類型時
+// CpuReadouts 為 CPU 小卡的讀數: UTIL, TEMP 與 CLK 並列的一行, 以及邏輯 CPU 小格; TEMP 只於該實體 CPU
+// 有溫度來源時列出, 寫法與 GPU 小卡的 TEMP 相同, 沒有溫度來源時該行只有 CLK. 小格依全域編號排列, 有核心類型時
 // 分為效能核心與節能核心兩段, 每段之上為標籤列. 滑鼠停在小格上時顯示自行繪製的提示框, 內容
 // 隨每次取樣更新; 點選小格加入或移除該邏輯 CPU 的曲線.
 export const CpuReadouts = memo(function CpuReadouts({ cpu, reading, picks, max, onToggle }: CpuReadoutsProps) {
@@ -405,6 +408,7 @@ export const CpuReadouts = memo(function CpuReadouts({ cpu, reading, picks, max,
   const pickOf = (id: number) => picks.find((p) => p.id === id);
   const full = picks.length >= max;
   const temp = v(reading?.temp);
+  const clock = v(reading?.clock);
 
   const onMove = (e: MouseEvent<HTMLElement>) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-lcpu]");
@@ -432,14 +436,18 @@ export const CpuReadouts = memo(function CpuReadouts({ cpu, reading, picks, max,
   return (
     <>
       <Meter label={t("readout.util")} swatch={cpuCurveColor.util} curve="util" pct={v(reading?.util)} color={cpuCurveColor.util} />
-      {cpu.temp && (
-        <TextLine
-          label={t("readout.temp")}
-          text={temp === null ? null : t("unit.celsius", { value: temp })}
-          swatch={cpuCurveColor.temp}
-          curve="temp"
-        />
-      )}
+      <div className="readout-small">
+        {cpu.temp && (
+          <span className="readout-cell">
+            <Label text={t("readout.temp")} swatch={cpuCurveColor.temp} curve="temp" />
+            <Value text={temp === null ? null : t("unit.celsius", { value: temp })} />
+          </span>
+        )}
+        <span className="readout-cell">
+          <Label text={t("readout.clock")} swatch={cpuCurveColor.clock} curve="clock" />
+          <Value text={clock === null ? null : t("unit.mhz", { value: clock })} />
+        </span>
+      </div>
       <div className="lcpu-area" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
         {sections.map((s) => (
           <div key={s.label} className="lcpu-section">
