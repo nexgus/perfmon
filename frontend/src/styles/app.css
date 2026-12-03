@@ -726,7 +726,10 @@ button:disabled {
 }
 
 /* 上段: 讀數較其他小卡少時, 多出的高度位於讀數與圖例之間, 圖例因此緊貼繪圖區上方. 最小高度
-   為所有小卡共用的上段高度 (--top-h, 由程式設定); 拖曳中的小卡複本不在裝置區內, 沒有此值. */
+   為所有小卡共用的上段高度 (--top-h, 由程式設定); 拖曳中的小卡複本不在裝置區內, 沒有此值.
+   --readout-scale 為讀數與圖例的放大倍率, 只有放大的小卡由程式設定, 其餘為 1; 讀數與圖例的字級,
+   色塊, 間距, 讀數長條與邏輯 CPU 小格的尺寸皆乘上此倍率, 讀數與圖例因此等比例放大. 標題列不放大,
+   見 .dev-head. */
 .dev-top {
   min-width: 0;
   min-height: var(--top-h, 0px);
@@ -769,7 +772,8 @@ html.moving-card * {
   cursor: grabbing !important;
 }
 
-/* 標題列: 按住放大按鍵與隱藏鍵以外的位置並拖曳即移動小卡, 游標為手形. 放大時不可拖曳. */
+/* 標題列: 按住放大按鍵與隱藏鍵以外的位置並拖曳即移動小卡, 游標為手形. 放大時不可拖曳. 標題列
+   的讀數 (開機時間) 不隨讀數放大, 倍率因此於此還原為 1. */
 .dev-head {
   display: flex;
   align-items: center;
@@ -778,6 +782,7 @@ html.moving-card * {
   min-height: 24px;
   cursor: grab;
   user-select: none;
+  --readout-scale: 1;
 }
 
 .dev-head .dev-hide,
@@ -824,7 +829,7 @@ html.moving-card * {
 .dev-readouts {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: calc(5px * var(--readout-scale, 1));
   min-width: 0;
 }
 
@@ -837,6 +842,8 @@ html.moving-card * {
 /* 曲線圖的圖例位於上段的底端, 緊貼繪圖區上方, 與繪圖區左緣對齊, 過長時換行. */
 .dev-top > .chart-legend {
   justify-content: flex-start;
+  gap: calc(4px * var(--readout-scale, 1)) calc(14px * var(--readout-scale, 1));
+  font-size: calc(11px * var(--readout-scale, 1));
   margin-top: auto;
   margin-left: 0;
   padding-left: 28px;
@@ -1128,7 +1135,7 @@ html.moving-card * {
 .lcpu-area {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 5px 10px;
+  gap: calc(5px * var(--readout-scale, 1)) calc(10px * var(--readout-scale, 1));
   align-items: center;
 }
 
@@ -1148,15 +1155,15 @@ html.moving-card * {
 .lcpu-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: calc(2px * var(--readout-scale, 1));
 }
 
 .lcpu {
-  width: 11px;
-  height: 11px;
+  width: calc(11px * var(--readout-scale, 1));
+  height: calc(11px * var(--readout-scale, 1));
   padding: 0;
   border: 0;
-  border-radius: 2px;
+  border-radius: calc(2px * var(--readout-scale, 1));
   box-sizing: border-box;
   cursor: pointer;
 }
@@ -1189,7 +1196,7 @@ html.moving-card * {
 }
 
 .readout-label {
-  font-size: 10px;
+  font-size: calc(10px * var(--readout-scale, 1));
   letter-spacing: 0.06em;
   color: var(--text-3);
   font-weight: 500;
@@ -1197,7 +1204,7 @@ html.moving-card * {
 
 .readout-big {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--readout-scale, 1));
   font-weight: 600;
 }
 
@@ -1217,20 +1224,19 @@ html.moving-card * {
 /* 讀數標籤前的曲線色塊, 表示該讀數的曲線畫在曲線圖上. */
 .readout-swatch {
   display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 5px;
-  border-radius: 2px;
+  width: calc(8px * var(--readout-scale, 1));
+  height: calc(8px * var(--readout-scale, 1));
+  margin-right: calc(5px * var(--readout-scale, 1));
+  border-radius: calc(2px * var(--readout-scale, 1));
 }
 
 /* 系統, CPU 與 GPU 小卡的讀數為三欄的網格, 每項讀數為一格, 放在固定的欄, 同一欄的格因此左緣
-   對齊; 數值較長的格跨兩欄 (.wide). 各欄至少為該欄各格內容的寬度, 至多 180px (內容較寬時以內容
-   為準), 網格靠左; 放大或很寬的卡片因此不把讀數分散於整個寬度. */
+   對齊; 數值較長的格跨兩欄 (.wide). 各欄至少為該欄各格內容的寬度, 多出的寬度由三欄平分, 讀數因此
+   填滿小卡的寬度, 小卡右側不留空白. 每格的數值緊接於標籤之後, 欄變寬時標籤與數值的距離不變. */
 .readout-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(max-content, 180px));
-  justify-content: start;
-  gap: 5px 14px;
+  grid-template-columns: repeat(3, minmax(max-content, 1fr));
+  gap: calc(5px * var(--readout-scale, 1)) calc(14px * var(--readout-scale, 1));
 }
 
 /* 一格讀數: 色塊與標籤在前, 數值於其後 (數值保留的寬度見 .readout-fixed), 不換行. */
@@ -1238,7 +1244,7 @@ html.moving-card * {
   position: relative;
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: calc(8px * var(--readout-scale, 1));
   white-space: nowrap;
 }
 
@@ -1250,7 +1256,7 @@ html.moving-card * {
 .readout-pairs {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 5px 10px;
+  gap: calc(5px * var(--readout-scale, 1)) calc(10px * var(--readout-scale, 1));
   align-items: baseline;
   white-space: nowrap;
 }
@@ -1276,10 +1282,10 @@ html.moving-card * {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -3.5px;
-  height: 2px;
+  bottom: calc(-3.5px * var(--readout-scale, 1));
+  height: calc(2px * var(--readout-scale, 1));
   display: flex;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--readout-scale, 1));
   background: color-mix(in srgb, var(--text-3) 25%, transparent);
   overflow: hidden;
 }
@@ -1336,8 +1342,8 @@ html.moving-card * {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 2px 6px;
-  font-size: 11px;
+  gap: calc(2px * var(--readout-scale, 1)) calc(6px * var(--readout-scale, 1));
+  font-size: calc(11px * var(--readout-scale, 1));
   color: var(--text-2);
 }
 
@@ -1348,15 +1354,15 @@ html.moving-card * {
 .ram-part {
   display: inline-flex;
   align-items: baseline;
-  gap: 4px;
+  gap: calc(4px * var(--readout-scale, 1));
   white-space: nowrap;
 }
 
 .ram-swatch {
-  width: 7px;
-  height: 7px;
-  margin-right: 1px;
-  border-radius: 2px;
+  width: calc(7px * var(--readout-scale, 1));
+  height: calc(7px * var(--readout-scale, 1));
+  margin-right: calc(1px * var(--readout-scale, 1));
+  border-radius: calc(2px * var(--readout-scale, 1));
 }
 
 .ram-part-value {
@@ -1396,17 +1402,17 @@ html.moving-card * {
 .chart-legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: calc(5px * var(--readout-scale, 1));
 }
 
 .chart-legend-swatch {
-  width: 12px;
-  height: 2px;
+  width: calc(12px * var(--readout-scale, 1));
+  height: calc(2px * var(--readout-scale, 1));
 }
 
 /* 時段標記的圖例色塊與標記同高. */
 .chart-legend-mark {
-  height: 4px;
+  height: calc(4px * var(--readout-scale, 1));
 }
 
 /* 圖例的數值以等寬字型靠右顯示, 寬度由程式依可能的最長數值固定, 數值變化時圖例不移動. */
@@ -1426,16 +1432,21 @@ html.moving-card * {
 
 /* 刻度圖示: 實心表示右側刻度屬於該曲線, 空心為按鍵, 點選即把右側刻度改為該曲線. */
 .chart-legend-scale-icon {
-  width: 16px;
-  height: 16px;
+  width: calc(16px * var(--readout-scale, 1));
+  height: calc(16px * var(--readout-scale, 1));
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin: 0 -2px;
+  margin: 0 calc(-2px * var(--readout-scale, 1));
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: calc(4px * var(--readout-scale, 1));
   background: transparent;
+}
+
+.chart-legend-scale-icon > svg {
+  width: calc(12px * var(--readout-scale, 1));
+  height: calc(12px * var(--readout-scale, 1));
 }
 
 button.chart-legend-scale-icon:hover {
@@ -1448,18 +1459,18 @@ button.chart-legend-scale-icon:focus-visible {
 }
 
 .chart-legend-remove {
-  width: 16px;
-  height: 16px;
+  width: calc(16px * var(--readout-scale, 1));
+  height: calc(16px * var(--readout-scale, 1));
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin-left: -2px;
+  margin-left: calc(-2px * var(--readout-scale, 1));
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--readout-scale, 1));
   background: transparent;
   color: var(--text-2);
-  font-size: 10px;
+  font-size: calc(10px * var(--readout-scale, 1));
   line-height: 1;
 }
 

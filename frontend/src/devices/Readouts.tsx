@@ -601,7 +601,7 @@ export const CpuReadouts = memo(function CpuReadouts({ cpu, reading, picks, max,
                     type="button"
                     data-lcpu={id}
                     className={`lcpu${pct === null ? " na" : ""}${pick ? " on" : ""}`}
-                    style={{ background: cellColor(pct), ...(pick ? { boxShadow: `0 0 0 2px var(${pick.color})` } : {}) }}
+                    style={{ background: cellColor(pct), ...(pick ? { boxShadow: `0 0 0 calc(2px * var(--readout-scale, 1)) var(${pick.color})` } : {}) }}
                     aria-label={t("logical.tip", { id, value: pct === null ? t("value.na") : t("unit.percent", { value: pct }) })}
                     aria-pressed={!!pick}
                     onClick={() => onToggle(id)}
