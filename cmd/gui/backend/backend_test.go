@@ -10,10 +10,10 @@ import (
 	"reflect"
 	"testing"
 
-	"perfmon/internal/history"
-	"perfmon/internal/recording"
-	"perfmon/internal/settings"
-	"perfmon/internal/sshconn"
+	"rsm/internal/history"
+	"rsm/internal/recording"
+	"rsm/internal/settings"
+	"rsm/internal/sshconn"
 )
 
 func TestSSHConfigDefaults(t *testing.T) {

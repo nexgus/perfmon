@@ -26,6 +26,7 @@ PRODUCT_PATHS=(
     scripts/licgen
     scripts/syso
     scripts/product_commit.sh
+    scripts/macos-min.sh
 )
 
 # 判斷本檔是否被 source. bash 與 zsh 取法不同, zsh 的語法以 eval 包住, 否則 bash

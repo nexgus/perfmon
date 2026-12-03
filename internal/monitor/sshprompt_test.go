@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"perfmon/internal/sshconn"
+	"rsm/internal/sshconn"
 )
 
 // canceledErr 模擬 sshconn 於使用者取消時回傳的錯誤.

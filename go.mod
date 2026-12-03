@@ -1,4 +1,4 @@
-module perfmon
+module rsm
 
 go 1.26.0
 

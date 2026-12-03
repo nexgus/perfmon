@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"perfmon/internal/protocol"
+	"rsm/internal/protocol"
 )
 
 // nvidiaGPU 為一張以 NVML 取樣的 NVIDIA GPU.

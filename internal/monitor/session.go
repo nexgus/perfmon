@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"perfmon/internal/history"
-	"perfmon/internal/protocol"
-	"perfmon/internal/recording"
-	"perfmon/internal/sshconn"
+	"rsm/internal/history"
+	"rsm/internal/protocol"
+	"rsm/internal/recording"
+	"rsm/internal/sshconn"
 )
 
 // maxLineBytes 為讀取遠端訊息的單行上限, 超過者捨棄並記錄到日誌.

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"perfmon/internal/protocol"
+	"rsm/internal/protocol"
 )
 
 func write(t *testing.T, path, content string) {

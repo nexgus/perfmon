@@ -9,7 +9,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"perfmon/internal/protocol"
+	"rsm/internal/protocol"
 )
 
 // writeFile 於測試目錄建立檔案, 必要時建立上層目錄.

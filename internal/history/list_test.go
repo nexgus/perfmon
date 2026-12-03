@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"perfmon/internal/recording"
+	"rsm/internal/recording"
 )
 
 func mustExist(t *testing.T, p string, want bool) {

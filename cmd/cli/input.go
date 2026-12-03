@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"perfmon/internal/protocol"
+	"rsm/internal/protocol"
 )
 
 // shorthandHelp 為簡寫指令 /help 輸出到 stderr 的說明.

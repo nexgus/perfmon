@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"perfmon/internal/protocol"
-	"perfmon/internal/settings"
-	"perfmon/internal/sshconn"
+	"rsm/internal/protocol"
+	"rsm/internal/settings"
+	"rsm/internal/sshconn"
 )
 
 // testTiming 為測試用的縮短時間. 心跳與重試間隔為 60 ms.

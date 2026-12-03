@@ -3,9 +3,9 @@ package monitor
 import (
 	"math"
 
-	"perfmon/internal/history"
-	"perfmon/internal/protocol"
-	"perfmon/internal/recording"
+	"rsm/internal/history"
+	"rsm/internal/protocol"
+	"rsm/internal/recording"
 )
 
 // procKey 以 GPU 的 id 與 PID 識別一個程序.

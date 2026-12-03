@@ -1,5 +1,5 @@
 {
-  "app.name": "PerfMon",
+  "app.name": "Remote System Monitor",
 
   "sidebar.hosts": "Hosts",
   "sidebar.addHost": "Add Host",
@@ -223,7 +223,7 @@
   "hostKey.unknownText": "{host} is not among the recorded hosts. Check the fingerprint below, then choose whether to continue connecting.",
   "hostKey.changedTitle": "Host Key Mismatch",
   "hostKey.changedWarning": "The host key sent by {host} does not match the recorded key. The host may have been reinstalled, or another computer may be impersonating it.",
-  "hostKey.changedText": "Continue only if you know why the key is different. Updating replaces the keys that PerfMon has recorded for this host.",
+  "hostKey.changedText": "Continue only if you know why the key is different. Updating replaces the keys that Remote System Monitor has recorded for this host.",
   "hostKey.keyType": "Key type",
   "hostKey.fingerprint": "Fingerprint",
   "hostKey.newFingerprint": "New fingerprint",
@@ -236,8 +236,8 @@
   "keyResult.appendFailed": "Cannot copy the public key to {host}.",
   "upload.uploadTitle": "Upload Remote Program",
   "upload.updateTitle": "Update Remote Program",
-  "upload.uploadText": "PerfMon needs to upload its remote program to {host}. The upload starts when you click OK.",
-  "upload.updateText": "The remote program on {host} differs from the one included in this PerfMon and will be replaced. The update starts when you click OK.",
+  "upload.uploadText": "Remote System Monitor needs to upload its remote program to {host}. The upload starts when you click OK.",
+  "upload.updateText": "The remote program on {host} differs from the one included in this Remote System Monitor and will be replaced. The update starts when you click OK.",
   "upload.path": "Location",
   "upload.remoteVersion": "Current version",
   "upload.newVersion": "New version",
@@ -250,10 +250,10 @@
   "errorKind.connect": "Cannot connect to the host.",
   "errorKind.auth": "Authentication failed.",
   "errorKind.host-key": "Cannot verify the host key. The connection was stopped.",
-  "errorKind.platform": "This host is not supported. PerfMon supports Linux x86_64 hosts only.",
+  "errorKind.platform": "This host is not supported. Remote System Monitor supports Linux x86_64 hosts only.",
   "errorKind.upload": "Cannot upload the remote program to the host.",
   "errorKind.exec": "Cannot run the remote program on the host.",
-  "errorKind.protocol-too-new": "The remote program is newer than this app. Update PerfMon on this computer.",
+  "errorKind.protocol-too-new": "The remote program is newer than this app. Update Remote System Monitor on this computer.",
   "errorKind.config": "The connection settings are incomplete. Edit the host, then connect again.",
   "errorKind.first-message": "The remote program did not start with device information.",
   "errorKind.protocol-mismatch": "The remote program reported an unexpected protocol version.",
@@ -265,7 +265,7 @@
   "errorCode.busy": "Disconnect the host before editing or deleting it.",
   "errorCode.active": "The recording is being written and cannot be deleted.",
   "errorCode.failed": "The operation failed.",
-  "errorCode.closed": "PerfMon is quitting.",
+  "errorCode.closed": "Remote System Monitor is quitting.",
 
   "delete.title": "Delete {name}?",
   "delete.text": "The host is removed from the list. Its recordings are kept.",
@@ -372,7 +372,7 @@
   "language.zh-TW": "繁體中文",
 
   "action.quit": "Quit",
-  "quit.title": "Quit PerfMon?",
+  "quit.title": "Quit Remote System Monitor?",
   "quit.text": "All connections will be closed and monitoring will stop.",
 
   "about.tabAbout": "About",
@@ -393,14 +393,14 @@
   "licenses.component": "COMPONENT",
   "licenses.license": "LICENSE",
 
-  "menu.about": "About PerfMon",
+  "menu.about": "About Remote System Monitor",
   "menu.settingsMac": "Settings...",
   "menu.settings": "Settings",
   "menu.services": "Services",
-  "menu.hide": "Hide PerfMon",
+  "menu.hide": "Hide Remote System Monitor",
   "menu.hideOthers": "Hide Others",
   "menu.showAll": "Show All",
-  "menu.quitMac": "Quit PerfMon",
+  "menu.quitMac": "Quit Remote System Monitor",
   "menu.file": "File",
   "menu.exit": "Exit",
   "menu.edit": "Edit",
@@ -423,6 +423,6 @@
   "menu.licenses": "Third-Party Licenses",
   "tray.show": "Show Window",
   "tray.quit": "Quit",
-  "tray.tooltip": "PerfMon",
-  "tray.tooltipReconnecting": "PerfMon - a host is reconnecting"
+  "tray.tooltip": "Remote System Monitor",
+  "tray.tooltipReconnecting": "Remote System Monitor - a host is reconnecting"
 }

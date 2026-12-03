@@ -812,7 +812,7 @@ func TestDefaultDir(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	if filepath.Base(d) != "perfmon" || !filepath.IsAbs(d) {
+	if filepath.Base(d) != "Remote System Monitor" || !filepath.IsAbs(d) {
 		t.Errorf("DefaultDir = %s", d)
 	}
 	if got := HistoryDir("/x"); got != filepath.Join("/x", "history") {

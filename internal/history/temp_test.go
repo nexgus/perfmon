@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"testing"
 
-	"perfmon/internal/recording"
+	"rsm/internal/recording"
 )
 
 func TestCPUClock(t *testing.T) {

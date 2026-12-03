@@ -7,9 +7,9 @@ import (
 	"reflect"
 	"testing"
 
-	"perfmon/internal/history"
-	"perfmon/internal/protocol"
-	"perfmon/internal/recording"
+	"rsm/internal/history"
+	"rsm/internal/protocol"
+	"rsm/internal/recording"
 )
 
 // cpuDevices 回傳協定版本 2 的 devices 訊息, 含 GPU ids 與兩顆實體 CPU; cpus[i] 為第 i 顆

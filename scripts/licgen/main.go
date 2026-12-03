@@ -8,7 +8,9 @@
 // 清單分為三類, 產生過程不需網路:
 //   - Go 的相依套件: 以 go list -deps 列出實際編譯進 GUI (darwin/arm64 與
 //     windows/amd64) 與遠端程式 (linux/amd64) 的 module, 自本機 module cache
-//     讀取授權檔. go.mod 的 require 未標為 indirect 者為直接引用.
+//     讀取授權檔. go.mod 的 require 未標為 indirect 者為直接引用. Go 本身
+//     (標準函式庫與 runtime) 另列一筆直接引用, 授權取自 GOROOT. module 內實際
+//     編譯的子目錄自帶授權檔者, 各列一筆間接引用.
 //   - 前端的 npm 相依套件: npm 套件清單由 Vite 建置時寫出, 每行為
 //     "<名稱>\t<目錄>", 只含實際打包進前端產出者. frontend/package.json 的
 //     dependencies 所列者為直接引用. 套件本身未附授權檔者, 改讀
@@ -129,11 +131,15 @@ type goModule struct {
 	Replace *goModule
 }
 
-// collectGo 列出所有建置目標實際編譯進執行檔的 module 聯集並讀取其授權.
+// collectGo 列出所有建置目標實際編譯進執行檔的 module 聯集並讀取其授權, 另列 Go
+// 本身 (標準函式庫與 runtime) 一筆, 以及 module 內子目錄自帶授權檔者各一筆.
 func collectGo(root string) (group, error) {
 	modules := map[string]goModule{}
+	// pkgDirs 記錄各 module 實際編譯的 package 目錄, 供搜尋子目錄的授權檔.
+	pkgDirs := map[string]map[string]bool{}
+	usesStd := false
 	for _, t := range targets {
-		cmd := exec.Command("go", "list", "-e", "-deps", "-tags", buildTags, "-json=Module", t.pkg)
+		cmd := exec.Command("go", "list", "-e", "-deps", "-tags", buildTags, "-json=Dir,Standard,Module", t.pkg)
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "GOOS="+t.goos, "GOARCH="+t.arch, "CGO_ENABLED="+t.cgo)
 		cmd.Stderr = os.Stderr
@@ -143,11 +149,19 @@ func collectGo(root string) (group, error) {
 		}
 		dec := json.NewDecoder(bytes.NewReader(data))
 		for {
-			var p struct{ Module *goModule }
+			var p struct {
+				Dir      string
+				Standard bool
+				Module   *goModule
+			}
 			if err := dec.Decode(&p); errors.Is(err, io.EOF) {
 				break
 			} else if err != nil {
 				return group{}, fmt.Errorf("parse go list output: %w", err)
+			}
+			if p.Standard {
+				usesStd = true
+				continue
 			}
 			if p.Module == nil || p.Module.Main {
 				continue
@@ -158,6 +172,12 @@ func collectGo(root string) (group, error) {
 				m.Version = m.Replace.Version
 			}
 			modules[m.Path] = m
+			if pkgDirs[m.Path] == nil {
+				pkgDirs[m.Path] = map[string]bool{}
+			}
+			if p.Dir != "" {
+				pkgDirs[m.Path][p.Dir] = true
+			}
 		}
 	}
 
@@ -167,6 +187,13 @@ func collectGo(root string) (group, error) {
 	}
 
 	g := group{Direct: []entry{}, Indirect: []entry{}}
+	if usesStd {
+		e, err := goToolchainEntry(root)
+		if err != nil {
+			return group{}, err
+		}
+		g.Direct = append(g.Direct, e)
+	}
 	for _, m := range modules {
 		text, err := licenseText(m.Dir)
 		if err != nil {
@@ -184,10 +211,92 @@ func collectGo(root string) (group, error) {
 		} else {
 			g.Indirect = append(g.Indirect, e)
 		}
+
+		// 子目錄自帶的授權檔屬於 module 內收錄的他人程式碼, 一律列為間接引用.
+		nested, err := nestedLicenses(m.Dir, pkgDirs[m.Path])
+		if err != nil {
+			return group{}, fmt.Errorf("go module %s: %w", m.Path, err)
+		}
+		for _, n := range nested {
+			g.Indirect = append(g.Indirect, entry{
+				Name:    m.Path + "/" + n.rel,
+				Version: m.Version,
+				URL:     e.URL,
+				License: classify(n.text),
+				Text:    n.text,
+			})
+		}
 	}
 	sortEntries(g.Direct)
 	sortEntries(g.Indirect)
 	return g, nil
+}
+
+// goToolchainEntry 回傳 Go 本身的條目, 涵蓋編譯進每個執行檔的標準函式庫與
+// runtime, 授權取自 GOROOT 頂層的授權檔.
+//
+// GOROOT 內子目錄自帶的授權檔不另列: src/vendor 下的 golang.org/x 套件與 Go 本身
+// 同為 The Go Authors 的 BSD-3-Clause 授權; crypto/internal/boring 的 BoringSSL
+// 授權只在以 GOEXPERIMENT=boringcrypto 建置時適用, build.sh 未啟用該設定.
+func goToolchainEntry(root string) (entry, error) {
+	cmd := exec.Command("go", "env", "GOVERSION", "GOROOT")
+	cmd.Dir = root
+	cmd.Stderr = os.Stderr
+	data, err := cmd.Output()
+	if err != nil {
+		return entry{}, fmt.Errorf("go env: %w", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 2 {
+		return entry{}, fmt.Errorf("unexpected go env output: %q", data)
+	}
+	text, err := licenseText(lines[1])
+	if err != nil {
+		return entry{}, fmt.Errorf("go toolchain: %w", err)
+	}
+	return entry{
+		Name:    "Go",
+		Version: strings.TrimPrefix(lines[0], "go"),
+		URL:     "https://go.dev/",
+		License: classify(text),
+		Text:    text,
+	}, nil
+}
+
+// nestedLicense 為 module 內某個子目錄自帶的授權, rel 為該子目錄相對於 module
+// 根目錄的路徑, 以 / 分隔.
+type nestedLicense struct {
+	rel  string
+	text string
+}
+
+// nestedLicenses 自 pkgDirs 內每個 package 目錄逐層往上找到 module 根目錄為止,
+// 回傳途中 (不含根目錄) 附有授權檔的子目錄, 依路徑排序.
+func nestedLicenses(modDir string, pkgDirs map[string]bool) ([]nestedLicense, error) {
+	modDir = filepath.Clean(modDir)
+	seen := map[string]bool{}
+	var out []nestedLicense
+	for d := range pkgDirs {
+		for d = filepath.Clean(d); d != modDir && strings.HasPrefix(d, modDir+string(filepath.Separator)); d = filepath.Dir(d) {
+			if seen[d] {
+				break
+			}
+			seen[d] = true
+			text, err := licenseText(d)
+			if errors.Is(err, errNoLicense) {
+				continue
+			} else if err != nil {
+				return nil, err
+			}
+			rel, err := filepath.Rel(modDir, d)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, nestedLicense{rel: filepath.ToSlash(rel), text: text})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].rel < out[j].rel })
+	return out, nil
 }
 
 // goDirect 回傳 go.mod 的 require 中未標為 indirect 的 module 路徑集合.

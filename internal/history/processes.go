@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	"perfmon/internal/recording"
+	"rsm/internal/recording"
 )
 
 // ProcessList 為某次取樣的程序卡片內容. Time 為該次取樣的時刻 (Unix 微秒), Processes 為

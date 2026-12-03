@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"perfmon/internal/host"
-	"perfmon/internal/protocol"
+	"rsm/internal/host"
+	"rsm/internal/protocol"
 )
 
 // sampleTimeout 為單次取樣的逾時, 涵蓋 CPU 與 GPU 的讀取. NVML 偶爾會卡住
@@ -130,7 +130,7 @@ type sampleResult struct {
 // 輸出 steps 筆 sample 後結束.
 func runLoop(cfg loopConfig, col collector, stdout, stderr io.Writer, hostname, progVersion string) int {
 	logf := func(format string, args ...any) {
-		fmt.Fprintf(stderr, "perfmon: "+format+"\n", args...)
+		fmt.Fprintf(stderr, "rsysmon: "+format+"\n", args...)
 	}
 	clk := newClock()
 	out := output{w: stdout}

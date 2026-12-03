@@ -1295,7 +1295,7 @@ export const backend: Backend = {
   async about() {
     const windows = params.get("platform") === "windows";
     return {
-      name: "PerfMon",
+      name: "Remote System Monitor",
       version: "0.1.0+3f2a9c1",
       build_date: "2026-11-05T10:42:17+08:00",
       go_version: "go1.26.0",

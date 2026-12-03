@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"perfmon/internal/recording"
+	"rsm/internal/recording"
 )
 
 func TestPressurePercent(t *testing.T) {

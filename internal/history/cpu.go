@@ -5,7 +5,7 @@ import (
 	"math"
 	"slices"
 
-	"perfmon/internal/recording"
+	"rsm/internal/recording"
 )
 
 // LogicalUtil 以一個邏輯 CPU 前後兩筆的累計值回傳其使用率百分比, 為 busy 的差值除以 total 的
@@ -26,7 +26,7 @@ func CPUUtil(util []int32, logical []int) (v int, ok bool) {
 	return logicalMean(util, logical)
 }
 
-// CPUClock 回傳實體 CPU 的時脈, 為其各邏輯 CPU 時脈 (MHz) 的平均, 四捨五入為整數 (docs/perfmon-design.md
+// CPUClock 回傳實體 CPU 的時脈, 為其各邏輯 CPU 時脈 (MHz) 的平均, 四捨五入為整數 (docs/rsm-design.md
 // 6.2 的 "CPU 小卡"). mhz 為依 recording.Topology.Logical 排列的時脈 (負數表示沒有時脈), logical 的
 // 意義同 CPUUtil. 沒有時脈者不計入, 全部沒有時 ok 為假. 曲線, 讀數與最大值皆以此函數計算.
 func CPUClock(mhz []int32, logical []int) (v int, ok bool) {
@@ -77,7 +77,7 @@ func ProcCPUUtil(prevMS, curMS uint64, dtUS int64) (v int, ok bool) {
 }
 
 // PressurePercent 以某資源前後兩筆的累計停滯時間 (微秒) 回傳其壓力百分比, 為累計值的差值除以
-// 兩筆取樣相隔的微秒數 dtUS, 乘以 100 後四捨五入為整數, 超過 100 時取 100 (docs/perfmon-design.md
+// 兩筆取樣相隔的微秒數 dtUS, 乘以 100 後四捨五入為整數, 超過 100 時取 100 (docs/rsm-design.md
 // 6.2 的 "系統小卡"). 累計值變小, 或相隔不為正時沒有數值, ok 為假.
 func PressurePercent(prevUS, curUS uint64, dtUS float64) (v int, ok bool) {
 	if curUS < prevUS || !(dtUS > 0) {

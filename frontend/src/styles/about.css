@@ -154,6 +154,10 @@
   overflow-wrap: anywhere;
 }
 
+.license-table .path-seg {
+  white-space: nowrap;
+}
+
 .license-table td.license-kind {
   width: 150px;
   font-family: var(--font-sans);

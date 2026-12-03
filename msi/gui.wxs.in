@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  PerfMon 的 Windows 安裝包定義檔範本, 以 wixl 編譯.
+  Remote System Monitor 的 Windows 安裝包定義檔範本, 以 wixl 編譯.
 
   build.sh 以 sed 替換下列佔位符後產出 msi/gui.wxs (不入版控):
     @VERSION@      MSI Product Version, 為剝除 pre-release 尾碼的純數字 x.y.z.
-    @FULLVERSION@  完整版本字串, 用於指向 bin/ 內的執行檔.
+    @WINEXE@       bin/ 內 Windows 版 GUI 執行檔的檔名, 除錯版含 -debug.
 
   UpgradeCode 為固定 GUID, 寫定後不得變更, 變更即視為另一產品. ProductCode 設為
   *, 每次編譯自動產生新 GUID, 搭配 MajorUpgrade 於安裝新版時自動移除舊版;
   AllowSameVersionUpgrades 允許同版本覆蓋, 降級維持拒絕.
 
   安裝範圍為 perUser, 不需管理員權限, 安裝目錄為
-  %LOCALAPPDATA%\Programs\Augustus Chen\PerfMon\. 只建立開始功能表捷徑,
+  %LOCALAPPDATA%\Programs\Augustus Chen\Remote System Monitor\. 只建立開始功能表捷徑,
   不建立桌面捷徑; wixl 不支援 <UI> 元素, 無法在安裝過程讓使用者勾選.
 
   圖示檔路徑相對於 build.sh 執行 wixl 時的工作目錄 (專案根目錄). ARPPRODUCTICON
@@ -19,7 +19,7 @@
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*"
-           Name="PerfMon"
+           Name="Remote System Monitor"
            Language="1033"
            Version="@VERSION@"
            Manufacturer="Augustus Chen"
@@ -28,7 +28,7 @@
     <Package InstallerVersion="500"
              Compressed="yes"
              InstallScope="perUser"
-             Description="PerfMon"
+             Description="Remote System Monitor"
              Manufacturer="Augustus Chen" />
 
     <MajorUpgrade AllowSameVersionUpgrades="yes"
@@ -41,20 +41,20 @@
     -->
     <Property Id="REINSTALLMODE" Value="amus" />
 
-    <Icon Id="perfmon.ico" SourceFile="assets/icon/perfmon.ico" />
-    <Property Id="ARPPRODUCTICON" Value="perfmon.ico" />
+    <Icon Id="rsm.ico" SourceFile="assets/icon/rsm.ico" />
+    <Property Id="ARPPRODUCTICON" Value="rsm.ico" />
 
-    <Media Id="1" Cabinet="perfmon.cab" EmbedCab="yes" />
+    <Media Id="1" Cabinet="rsm.cab" EmbedCab="yes" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
         <Directory Id="ProgramsFolder" Name="Programs">
           <Directory Id="VendorFolder" Name="Augustus Chen">
-            <Directory Id="INSTALLDIR" Name="PerfMon">
-              <Component Id="PerfmonExe" Guid="*" Win64="yes">
-                <File Id="PerfmonExe"
-                      Source="bin/perfmon-@FULLVERSION@-windows-amd64.exe"
-                      Name="perfmon.exe"
+            <Directory Id="INSTALLDIR" Name="Remote System Monitor">
+              <Component Id="RsmExe" Guid="*" Win64="yes">
+                <File Id="RsmExe"
+                      Source="bin/@WINEXE@"
+                      Name="rsm.exe"
                       KeyPath="yes" />
               </Component>
             </Directory>
@@ -63,14 +63,14 @@
       </Directory>
 
       <Directory Id="ProgramMenuFolder">
-        <Component Id="PerfmonStartMenuShortcut" Guid="*" Win64="yes">
-          <Shortcut Id="PerfmonStartMenuShortcut"
-                    Name="PerfMon"
-                    Description="PerfMon"
-                    Target="[INSTALLDIR]perfmon.exe"
+        <Component Id="RsmStartMenuShortcut" Guid="*" Win64="yes">
+          <Shortcut Id="RsmStartMenuShortcut"
+                    Name="Remote System Monitor"
+                    Description="Remote System Monitor"
+                    Target="[INSTALLDIR]rsm.exe"
                     WorkingDirectory="INSTALLDIR" />
           <RegistryValue Root="HKCU"
-                         Key="Software\Augustus Chen\PerfMon"
+                         Key="Software\Augustus Chen\Remote System Monitor"
                          Name="start_menu_shortcut"
                          Type="integer"
                          Value="1"
@@ -80,9 +80,9 @@
 
     </Directory>
 
-    <Feature Id="Main" Title="PerfMon" Level="1">
-      <ComponentRef Id="PerfmonExe" />
-      <ComponentRef Id="PerfmonStartMenuShortcut" />
+    <Feature Id="Main" Title="Remote System Monitor" Level="1">
+      <ComponentRef Id="RsmExe" />
+      <ComponentRef Id="RsmStartMenuShortcut" />
     </Feature>
 
   </Product>

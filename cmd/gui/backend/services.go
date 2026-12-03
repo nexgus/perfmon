@@ -10,12 +10,12 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"perfmon/internal/appinfo"
-	"perfmon/internal/history"
-	"perfmon/internal/monitor"
-	"perfmon/internal/recording"
-	"perfmon/internal/settings"
-	"perfmon/internal/version"
+	"rsm/internal/appinfo"
+	"rsm/internal/history"
+	"rsm/internal/monitor"
+	"rsm/internal/recording"
+	"rsm/internal/settings"
+	"rsm/internal/version"
 )
 
 func sshDir() (string, error) {

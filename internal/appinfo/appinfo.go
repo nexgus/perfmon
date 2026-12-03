@@ -1,10 +1,10 @@
 // Package appinfo 提供前端查詢應用程式名稱與版本的 Wails service.
 package appinfo
 
-import "perfmon/internal/version"
+import "rsm/internal/version"
 
 // Name 為應用程式顯示名稱, 用於視窗標題與安裝包的產品名稱.
-const Name = "PerfMon"
+const Name = "Remote System Monitor"
 
 // Service 為綁定至前端的 service, 不含狀態.
 type Service struct{}

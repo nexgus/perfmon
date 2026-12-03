@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"perfmon/internal/recording"
+	"rsm/internal/recording"
 )
 
 func runsOf(rel ...int64) [][2]int64 {

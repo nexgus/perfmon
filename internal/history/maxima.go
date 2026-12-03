@@ -4,7 +4,7 @@ import (
 	"math"
 	"slices"
 
-	"perfmon/internal/recording"
+	"rsm/internal/recording"
 )
 
 // maximaFields 為整個記錄檔最大值所涵蓋的欄位.
@@ -268,7 +268,7 @@ func systemValue(h *recording.HostValues, m recording.HostMetric) (float64, bool
 	return float64(v), ok
 }
 
-// HostFileMax 為寫入中的記錄檔至目前為止實體 CPU 與系統的換算曲線 (docs/perfmon-design.md 6.2 的
+// HostFileMax 為寫入中的記錄檔至目前為止實體 CPU 與系統的換算曲線 (docs/rsm-design.md 6.2 的
 // "曲線圖") 的最大值, 不含出現處, 數值與 Maxima 相同. CPUs 依實體 CPU 的編號遞增; 記錄檔沒有 CPU
 // 的資料時為空陣列. System 於沒有主機整體的數值 (協定版本 1) 時為 null.
 type HostFileMax struct {

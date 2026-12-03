@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"perfmon/internal/recording"
+	"rsm/internal/recording"
 )
 
 func procs(gpu int, n int, tag string) []recording.GPUProcs {

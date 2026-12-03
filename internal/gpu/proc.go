@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"perfmon/internal/procfs"
+	"rsm/internal/procfs"
 )
 
 // procInfo 自 /proc 讀取程序的使用者與指令列, 並快取 UID 對應的使用者名稱.

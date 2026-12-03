@@ -17,11 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"perfmon/internal/history"
-	"perfmon/internal/protocol"
-	"perfmon/internal/recording"
-	"perfmon/internal/settings"
-	"perfmon/internal/sshconn"
+	"rsm/internal/history"
+	"rsm/internal/protocol"
+	"rsm/internal/recording"
+	"rsm/internal/settings"
+	"rsm/internal/sshconn"
 )
 
 func TestStateTransitions(t *testing.T) {

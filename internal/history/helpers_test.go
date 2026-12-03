@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"perfmon/internal/recording"
+	"rsm/internal/recording"
 )
 
 const (

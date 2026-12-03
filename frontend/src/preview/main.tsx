@@ -9,7 +9,7 @@
 //   具核心類型的實體 CPU 與三張 GPU), alice@gpu-lab-02 (協定版本 1, 重新連線中), bob@render-farm,
 //   carol@10.0.8.21 與 erin@build-01 (沒有 GPU, 沒有 swap)), exhaust=1 (一秒後 alice@gpu-lab-02 由
 //   重新連線中因重試用盡轉為未連線), scenario=design|empty, live=0 (不送新取樣),
-//   now=<Unix 秒> (固定目前時刻), dialog=add|edit|delete|password|passphrase|hostkey|hostkeychanged|keysetup|keyresult|errors|upload|update|queue
+//   now=<Unix 秒> (固定目前時刻), dialog=add|edit|delete|password|passphrase|hostkey|hostkeychanged|keysetup|keyresult|errors|upload|update|queue|filter
 //   (keyresult 另可傳 outcome=success|generate-failed|append-failed 與 generated=1),
 //   (queue 依序送出上傳通知, 錯誤與密碼輸入要求, 只顯示第一個; next=<n> 依序按下前 n 個視窗的主要按鍵),
 //   hover=<0 至 1> (於第 n 張曲線圖的該位置懸停, 歷史畫面中靠近 0 或 1 即位於邊緣區), hoverChart=<n>, pin=<0 至 1> (於第 n 張曲線圖
@@ -58,7 +58,7 @@ function uploadNotice(id: string, host: string, update: boolean) {
     id,
     host,
     name: host,
-    path: "~/.perfmon/perfmon",
+    path: "~/.rsysmon/rsysmon",
     update,
     remote_version: update ? "0.1.0" : "",
     new_version: update ? "0.2.0-beta.1" : "0.1.0",
@@ -168,7 +168,7 @@ function scenario(): void {
         host: "bob@render-farm",
         name: "bob@render-farm",
         kind: "platform",
-        message: "This host is Darwin arm64. PerfMon supports Linux x86_64 hosts only.",
+        message: "This host is Darwin arm64. Remote System Monitor supports Linux x86_64 hosts only.",
       });
       mock.emit("monitor:prompt", {
         id: "p3",
@@ -187,12 +187,16 @@ function scenario(): void {
     case "quit":
       mock.emit("app:quit-request", {});
       break;
+    case "filter":
+      click(".procs-filter");
+      later(() => setInput("#pf-user", "sweetener"), 50);
+      break;
     case "errors":
       mock.emit("monitor:error", {
         host: "bob@render-farm",
         name: "bob@render-farm",
         kind: "platform",
-        message: "This host is Darwin arm64. PerfMon supports Linux x86_64 hosts only.",
+        message: "This host is Darwin arm64. Remote System Monitor supports Linux x86_64 hosts only.",
       });
       later(() =>
         mock.emit("monitor:error", {

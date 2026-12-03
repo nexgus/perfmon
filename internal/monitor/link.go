@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"perfmon/internal/settings"
-	"perfmon/internal/sshconn"
+	"rsm/internal/settings"
+	"rsm/internal/sshconn"
 )
 
 // Target 為連線一台主機所需的設定.

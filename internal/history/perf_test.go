@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"perfmon/internal/recording"
+	"rsm/internal/recording"
 )
 
 const worstSamples = 432000

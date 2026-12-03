@@ -1,5 +1,5 @@
 #!/bin/bash
-# 建置 perfmon 的遠端程式與本機 GUI "PerfMon", 傳入 --all 時另行打包安裝包.
+# 建置 Remote System Monitor 的遠端程式 rsysmon 與本機 GUI rsm, 傳入 --all 時另行打包安裝包.
 # 全部於 macOS 上建置, 可用 bash 或 zsh 執行.
 #
 # 用法: bash build.sh [-a|--all] [-R|--release]
@@ -9,9 +9,9 @@
 #   -R, --release 以發行版建置 GUI 與安裝包, 不含除錯記錄.
 #
 # 未傳入 --release 時建置除錯版. 除錯版 GUI 以 Go 建置標籤 diag 與 devtools 建置,
-# 前端以 VITE_PERFMON_DIAG=1 建置, 執行時把原有日誌, 前端錯誤與使用者操作寫入
+# 前端以 VITE_RSM_DIAG=1 建置, 執行時把原有日誌, 前端錯誤與使用者操作寫入
 # 日誌檔 diag.log. 日誌檔位於啟動時間命名的子目錄下, 根目錄在 macOS 為
-# ~/Library/Logs/PerfMon-diag/, 在 Windows 為 %LocalAppData%\PerfMon\diag\.
+# ~/Library/Logs/Remote System Monitor-diag/, 在 Windows 為 %LocalAppData%\Remote System Monitor\diag\.
 # 除錯版的兩個 GUI 執行檔與三個安裝包, 檔名皆在完整版本字串之後加上 -debug.
 #
 # 建置順序為遠端程式, 前端與第三方授權清單, GUI 執行檔, 最後打包. GUI 以
@@ -19,15 +19,15 @@
 # frontend/src/third-party-licenses.json, 產生過程不需網路.
 #
 # 產出放 bin/, 檔名帶完整版本字串 x.y.z[-stage.N]+<commit>[-dirty]:
-#   perfmon-<完整版本>-linux-amd64.bin
-#   perfmon-<完整版本>-darwin-arm64
-#   perfmon-<完整版本>-windows-amd64.exe
-#   perfmon-<完整版本>-darwin-arm64.app    (--all)
-#   perfmon-<完整版本>-darwin-arm64.pkg    (--all)
-#   perfmon-<完整版本>-windows-amd64.msi   (--all)
+#   rsysmon-<完整版本>-linux-amd64.bin
+#   rsm-<完整版本>-darwin-arm64
+#   rsm-<完整版本>-windows-amd64.exe
+#   rsm-<完整版本>-darwin-arm64.app    (--all)
+#   rsm-<完整版本>-darwin-arm64.pkg    (--all)
+#   rsm-<完整版本>-windows-amd64.msi   (--all)
 #   上列 GUI 執行檔與安裝包為發行版的檔名; 除錯版例如
-#   perfmon-<完整版本>-debug-darwin-arm64.
-#   perfmon                               指向本次 darwin 執行檔的符號連結
+#   rsm-<完整版本>-debug-darwin-arm64.
+#   rsm                                   指向本次 darwin 執行檔的符號連結
 # 建置前先將 bin/ 內的舊產出依版本段歸檔至 bin/archive/<版本>/.
 
 # 取得本檔路徑並判斷是否被 source. bash 與 zsh 取法不同, zsh 的語法以 eval 包住,
@@ -99,12 +99,10 @@ if [ "$BUILD_RELEASE" = 1 ]; then
 fi
 
 OUT_DIR=bin
-APP_NAME="PerfMon"
-BUNDLE_ID=io.github.nexgus.perfmon
-# macOS 最低版本取 Go 1.27 連結器支援的最舊版本, 見
-# $(go env GOROOT)/src/cmd/link/internal/ld/macho.go 的 macOS 預設值. 升級 Go 後
-# 若出現 "built for newer macOS version than being linked" 警告, 須同步調整.
-MACOS_MIN=13.0
+APP_NAME="Remote System Monitor"
+BUNDLE_ID=io.github.nexgus.rsm
+# macOS 最低版本與 scripts/setup-go-env.sh 共用, 定義於 scripts/macos-min.sh.
+. scripts/macos-min.sh
 LICENSES_JSON=frontend/src/third-party-licenses.json
 
 # 讀取版本並檢查格式, 各數字不補零.
@@ -136,16 +134,16 @@ fi
 PUREVER="${VER%%-*}"
 # 建置時間為 ISO 8601 extended 格式, BSD date 的 %z 不含冒號, 以 sed 補上.
 BUILDDATE=$(date +%Y-%m-%dT%H:%M:%S%z | sed -E 's/([+-][0-9]{2})([0-9]{2})$/\1:\2/')
-VERLD="-X perfmon/internal/version.GitCommitHash=${COMMIT} -X perfmon/internal/version.BuildDate=${BUILDDATE}"
+VERLD="-X rsm/internal/version.GitCommitHash=${COMMIT} -X rsm/internal/version.BuildDate=${BUILDDATE}"
 
-CLI_OUT="perfmon-${FULLVER}-linux-amd64.bin"
-MAC_OUT="perfmon-${FULLVER}${DEBUG_SUFFIX}-darwin-arm64"
-WIN_OUT="perfmon-${FULLVER}${DEBUG_SUFFIX}-windows-amd64.exe"
-APP_OUT="perfmon-${FULLVER}${DEBUG_SUFFIX}-darwin-arm64.app"
-PKG_OUT="perfmon-${FULLVER}${DEBUG_SUFFIX}-darwin-arm64.pkg"
-MSI_OUT="perfmon-${FULLVER}${DEBUG_SUFFIX}-windows-amd64.msi"
+CLI_OUT="rsysmon-${FULLVER}-linux-amd64.bin"
+MAC_OUT="rsm-${FULLVER}${DEBUG_SUFFIX}-darwin-arm64"
+WIN_OUT="rsm-${FULLVER}${DEBUG_SUFFIX}-windows-amd64.exe"
+APP_OUT="rsm-${FULLVER}${DEBUG_SUFFIX}-darwin-arm64.app"
+PKG_OUT="rsm-${FULLVER}${DEBUG_SUFFIX}-darwin-arm64.pkg"
+MSI_OUT="rsm-${FULLVER}${DEBUG_SUFFIX}-windows-amd64.msi"
 
-WORK_DIR=$(mktemp -d -t perfmon-build)
+WORK_DIR=$(mktemp -d -t rsm-build)
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 # require_command 確認指定的命令存在, 否則中止.
@@ -177,8 +175,8 @@ function ensure_npm_deps {
 }
 
 # archive_old_outputs 將 bin/ 內的舊產出依檔名中的版本段搬至
-# bin/archive/<版本>/, 同名者覆蓋. 不符合 perfmon-* 樣式的項目原地保留, 版本段
-# 無法解析者歸入 bin/archive/unknown/.
+# bin/archive/<版本>/, 同名者覆蓋. 涵蓋 rsm-*, rsysmon-* 與更名前遺留的 perfmon-*,
+# 不符合這些樣式的項目原地保留, 版本段無法解析者歸入 bin/archive/unknown/.
 function archive_old_outputs {
     mkdir -p "$OUT_DIR/archive"
     local f base ver
@@ -186,10 +184,10 @@ function archive_old_outputs {
         base=$(basename "$f")
         case "$base" in
             archive) continue ;;
-            perfmon-*) ;;
+            rsm-*|rsysmon-*|perfmon-*) ;;
             *) continue ;;
         esac
-        ver=$(printf '%s\n' "$base" | sed -E -n 's/^perfmon-([0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?(\+([0-9a-f]{7}|unknown)(-dirty)?)?)-.*/\1/p')
+        ver=$(printf '%s\n' "$base" | sed -E -n 's/^(rsm|rsysmon|perfmon)-([0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?(\+([0-9a-f]{7}|unknown)(-dirty)?)?)-.*/\2/p')
         if [ -z "$ver" ]; then
             ver=unknown
         fi
@@ -202,19 +200,19 @@ function archive_old_outputs {
 
 # build_frontend 以 Vite 建置前端, 並將實際打包進產出的 npm 套件寫入 $1.
 function build_frontend {
-    (cd frontend && PERFMON_NPM_PACKAGES="$1" VITE_PERFMON_DIAG="$DIAG_FRONTEND" npm run build)
+    (cd frontend && RSM_NPM_PACKAGES="$1" VITE_RSM_DIAG="$DIAG_FRONTEND" npm run build)
 }
 
 # build_app 組出 .app bundle. 圖示有兩份, CFBundleIconName 指向 assets/icon/Assets.car
-# (含深色外觀), CFBundleIconFile 指向 assets/icon/perfmon.icns, 兩個鍵與 actool 產生的
+# (含深色外觀), CFBundleIconFile 指向 assets/icon/rsm.icns, 兩個鍵與 actool 產生的
 # Info.plist 片段相同.
 function build_app {
     local app="$OUT_DIR/$APP_OUT"
     rm -rf "$app"
     mkdir -p "$app/Contents/MacOS"
     mkdir -p "$app/Contents/Resources"
-    cp "$OUT_DIR/$MAC_OUT" "$app/Contents/MacOS/perfmon"
-    cp assets/icon/perfmon.icns "$app/Contents/Resources/perfmon.icns"
+    cp "$OUT_DIR/$MAC_OUT" "$app/Contents/MacOS/rsm"
+    cp assets/icon/rsm.icns "$app/Contents/Resources/rsm.icns"
     cp assets/icon/Assets.car "$app/Contents/Resources/Assets.car"
     cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -228,11 +226,11 @@ function build_app {
 	<key>CFBundleDisplayName</key>
 	<string>${APP_NAME}</string>
 	<key>CFBundleExecutable</key>
-	<string>perfmon</string>
+	<string>rsm</string>
 	<key>CFBundleIconFile</key>
-	<string>perfmon</string>
+	<string>rsm</string>
 	<key>CFBundleIconName</key>
-	<string>perfmon</string>
+	<string>rsm</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleVersion</key>
@@ -244,7 +242,7 @@ function build_app {
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>PerfMon 需要連線至與這台電腦位於同一個網路的主機，才能讀取該主機的 GPU 狀態。</string>
+	<string>Remote System Monitor 需要連線至與這台電腦位於同一個網路的主機，才能讀取該主機的 GPU 狀態。</string>
 </dict>
 </plist>
 PLIST
@@ -261,14 +259,22 @@ PLIST
 # identifier 副本.
 function build_pkg {
     local root="$WORK_DIR/pkgroot" plist="$WORK_DIR/component.plist"
-    local component="$WORK_DIR/perfmon-component.pkg" dist="$WORK_DIR/distribution.xml"
-    rm -rf "$root"
-    mkdir -p "$root"
+    local component="$WORK_DIR/rsm-component.pkg" dist="$WORK_DIR/distribution.xml"
+    local scripts="$WORK_DIR/pkgscripts"
+    rm -rf "$root" "$scripts"
+    mkdir -p "$root" "$scripts"
+    cat > "$scripts/postinstall" <<'POSTINSTALL'
+#!/bin/sh
+# 安裝完成後移除更名前的舊版應用程式, 只處理這一個路徑.
+rm -rf "/Applications/PerfMon.app"
+exit 0
+POSTINSTALL
+    chmod 755 "$scripts/postinstall"
     cp -R "$OUT_DIR/$APP_OUT" "$root/${APP_NAME}.app"
     pkgbuild --analyze --root "$root" "$plist" >/dev/null
     plutil -replace 0.BundleIsRelocatable -bool NO "$plist"
     pkgbuild --quiet --root "$root" --component-plist "$plist" \
-        --identifier "$BUNDLE_ID" --version "$PUREVER" \
+        --scripts "$scripts" --identifier "$BUNDLE_ID" --version "$PUREVER" \
         --install-location /Applications "$component"
     productbuild --quiet --synthesize --package "$component" "$dist"
     # 加上安裝程式視窗的標題, 並將可安裝的硬體限定為 arm64, 因執行檔只含 arm64.
@@ -281,7 +287,7 @@ function build_pkg {
 
 # build_msi 由 msi/gui.wxs.in 產出 msi/gui.wxs, 再以 wixl 編譯 .msi, 不簽章.
 function build_msi {
-    sed -e "s/@VERSION@/${PUREVER}/g" -e "s/@FULLVERSION@/${FULLVER}/g" \
+    sed -e "s/@VERSION@/${PUREVER}/g" -e "s/@WINEXE@/${WIN_OUT}/g" \
         msi/gui.wxs.in > msi/gui.wxs
     wixl -a x64 -o "$OUT_DIR/$MSI_OUT" msi/gui.wxs
 }
@@ -296,7 +302,7 @@ go mod download
 go -C scripts/licgen mod download
 go -C scripts/syso mod download
 
-echo "=== Building perfmon ${FULLVER} ==="
+echo "=== Building Remote System Monitor ${FULLVER} ==="
 mkdir -p "$OUT_DIR"
 echo "Archiving previous outputs..."
 archive_old_outputs
@@ -304,7 +310,7 @@ archive_old_outputs
 echo "Building remote program (linux/amd64)..."
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false \
     -ldflags "-s -w" -o "$OUT_DIR/$CLI_OUT" ./cmd/cli
-cp "$OUT_DIR/$CLI_OUT" internal/remotebin/perfmon.bin
+cp "$OUT_DIR/$CLI_OUT" internal/remotebin/rsysmon.bin
 
 echo "Generating frontend bindings..."
 go tool wails3 generate bindings -ts -clean=true -silent -d frontend/bindings ./cmd/gui
@@ -332,14 +338,14 @@ GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 \
     go build -trimpath -tags "$GUI_TAGS" \
     -ldflags "-s -w -extldflags '-mmacosx-version-min=${MACOS_MIN}' ${VERLD}" \
     -o "$OUT_DIR/$MAC_OUT" ./cmd/gui
-# 以相對路徑建立指向本次 macOS 執行檔的符號連結, 供直接以 bin/perfmon 執行最新的
+# 以相對路徑建立指向本次 macOS 執行檔的符號連結, 供直接以 bin/rsm 執行最新的
 # 建置; 既有的連結由新的連結取代.
-ln -sfn "$MAC_OUT" "$OUT_DIR/perfmon"
+ln -sfn "$MAC_OUT" "$OUT_DIR/rsm"
 
-# 由 assets/icon/perfmon.ico 產生只含圖示資源的 .syso, 檔名帶 windows_amd64 使 Go
+# 由 assets/icon/rsm.ico 產生只含圖示資源的 .syso, 檔名帶 windows_amd64 使 Go
 # 只在該平台連結. 所需的 module 皆已在本機, 以 GOPROXY=off 確保不連網.
 echo "Generating Windows icon resource..."
-GOPROXY=off go -C scripts/syso run . -ico "$ROOT_DIR/assets/icon/perfmon.ico" \
+GOPROXY=off go -C scripts/syso run . -ico "$ROOT_DIR/assets/icon/rsm.ico" \
     -out "$ROOT_DIR/cmd/gui/rsrc_windows_amd64.syso"
 
 echo "Building GUI (windows/amd64)..."
@@ -361,7 +367,7 @@ echo "Built artifacts (${OUT_DIR}/):"
 for f in "$CLI_OUT" "$MAC_OUT" "$WIN_OUT"; do
     echo "  $f"
 done
-echo "  perfmon -> $MAC_OUT"
+echo "  rsm -> $MAC_OUT"
 if [ "$BUILD_ALL" = 1 ]; then
     for f in "$APP_OUT" "$PKG_OUT" "$MSI_OUT"; do
         echo "  $f"

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"perfmon/internal/protocol"
+	"rsm/internal/protocol"
 )
 
 // readCPUs 依 /proc/stat 所列的邏輯 CPU 組出實體 CPU 列表. 邏輯 CPU 所屬的

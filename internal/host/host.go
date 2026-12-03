@@ -1,4 +1,4 @@
-// Package host 取得本機的 CPU, 記憶體與程序資料, 供遠端程式 perfmon 使用.
+// Package host 取得本機的 CPU, 記憶體與程序資料, 供遠端程式 rsysmon 使用.
 //
 // 資料取自 /proc 與 /sys, 讀取根目錄可注入以便測試. 本套件只讀檔案, 不含只能
 // 在 Linux 編譯的程式, 也不需要 root. 遠端程式保持無狀態, 累計值原樣回傳,
@@ -14,8 +14,8 @@ import (
 	"strings"
 	"sync"
 
-	"perfmon/internal/procfs"
-	"perfmon/internal/protocol"
+	"rsm/internal/procfs"
+	"rsm/internal/protocol"
 )
 
 // defaultClockTick 為讀不到 AT_CLKTCK 時採用的 USER_HZ.

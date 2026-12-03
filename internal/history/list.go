@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"perfmon/internal/recording"
+	"rsm/internal/recording"
 )
 
 const fileExt = ".perfrec"

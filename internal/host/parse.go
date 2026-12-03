@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"perfmon/internal/protocol"
+	"rsm/internal/protocol"
 )
 
 // atClkTck 為 auxv 中 AT_CLKTCK 的類型編號.

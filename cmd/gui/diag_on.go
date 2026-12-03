@@ -15,7 +15,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"perfmon/internal/version"
+	"rsm/internal/version"
 )
 
 // diagFile 為除錯日誌檔, 未能建立時為 nil; diagMu 保護其寫入與關閉.
@@ -30,14 +30,14 @@ func diagDir(now time.Time) string {
 	switch runtime.GOOS {
 	case "darwin":
 		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, "Library", "Logs", "PerfMon-diag", stamp)
+			return filepath.Join(home, "Library", "Logs", "Remote System Monitor-diag", stamp)
 		}
 	case "windows":
 		if base := os.Getenv("LocalAppData"); base != "" {
-			return filepath.Join(base, "PerfMon", "diag", stamp)
+			return filepath.Join(base, "Remote System Monitor", "diag", stamp)
 		}
 	}
-	return filepath.Join(os.TempDir(), "PerfMon-diag", stamp)
+	return filepath.Join(os.TempDir(), "Remote System Monitor-diag", stamp)
 }
 
 // diagTee 把輸出同時寫入 stderr 與日誌檔. 檔案先寫, stderr 的錯誤 (例如 Windows

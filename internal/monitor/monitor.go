@@ -15,10 +15,10 @@ import (
 	"sync"
 	"time"
 
-	"perfmon/internal/history"
-	"perfmon/internal/protocol"
-	"perfmon/internal/settings"
-	"perfmon/internal/sshconn"
+	"rsm/internal/history"
+	"rsm/internal/protocol"
+	"rsm/internal/settings"
+	"rsm/internal/sshconn"
 )
 
 // Timing 為連線管理所用的各項時間與次數. 正式環境使用 DefaultTiming, 測試可縮短.
@@ -296,7 +296,7 @@ func (m *Manager) Connect(id string) error {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		return newErr(CodeClosed, "PerfMon is quitting")
+		return newErr(CodeClosed, "Remote System Monitor is quitting")
 	}
 	s := m.sessionLocked(id)
 	s.start()

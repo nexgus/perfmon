@@ -1,8 +1,8 @@
-# perfmon
+# Remote System Monitor
 
-perfmon is a desktop GUI application for Windows and macOS that monitors the GPUs of remote Linux hosts over SSH. It shows utilization, memory, temperature, power draw, and per-process usage in real time, in a layout similar to `nvtop`.
+Remote System Monitor is a desktop GUI application for Windows and macOS that monitors the CPUs, memory, and GPUs of remote Linux hosts over SSH. It shows utilization, memory, temperature, power draw, and per-process usage in real time, in a layout similar to `nvtop`.
 
-![perfmon screens: add host, monitor, process filter, recordings, history, settings, and about](docs/images/screens.gif)
+![Remote System Monitor screens: add host, monitor, process filter, recordings, history, settings, and about](docs/images/screens.gif)
 
 ## Features
 
@@ -12,7 +12,7 @@ perfmon is a desktop GUI application for Windows and macOS that monitors the GPU
 - **Multiple vendors.** NVIDIA (NVML), AMD (sysfs), and Intel (sysfs / fdinfo).
 - **Multiple hosts.** One application window can monitor one or more hosts. Each monitored host has its own tab.
 - **Fine-grained sampling.** Every host is sampled every 200 ms. The monitor charts zoom smoothly from 1 minute to 24 hours with the toolbar buttons, Ctrl or ⌘ plus the scroll wheel, or a trackpad pinch.
-- **Process table.** The process table lists the processes on every GPU of a host. You can sort it by any column, filter it by GPU, user, or command, and pin rows to the top.
+- **Process table.** The process table lists all processes of a host. You can sort it by any column, filter it by GPU, user, or command, and pin rows to the top.
 - **Automatic recording.** Every connection is recorded to a file on the local machine. The recordings are listed per host, and you can open or delete them.
 - **History.** The history view opens a recording. You can drag on a chart to zoom in to a time range, and click a chart to pin a time and see the processes at that time. A summary card shows the maximum of each value over the whole recording, and a click on a maximum jumps to the time it occurred.
 - **Gaps are marked.** A chart does not join the line across a period without data. The period is shaded, and its tooltip gives the reason, such as a disconnection.
@@ -27,13 +27,13 @@ perfmon is a desktop GUI application for Windows and macOS that monitors the GPU
 
 Local machine:
 
-- Windows (amd64) or macOS (arm64).
+- Windows (amd64), or a Mac with Apple silicon running macOS 13 Ventura or later.
 
 Remote host:
 
 - Linux x86_64 with glibc. Distributions that use musl, such as Alpine Linux, are not supported.
 - SSH login with a regular user account.
-- A home directory that is writable and executable. The remote program is placed in `~/.perfmon/`.
+- A home directory that is writable and executable. The remote program is placed in `~/.rsysmon/`.
 
 ## Tested GPUs
 
@@ -43,4 +43,4 @@ Remote host:
 
 ## License
 
-perfmon is released under the MIT License. See [LICENSE.md](LICENSE.md).
+Remote System Monitor is released under the MIT License. See [LICENSE.md](LICENSE.md).

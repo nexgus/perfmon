@@ -3,9 +3,9 @@ package shell
 import (
 	"testing"
 
-	"perfmon/frontend/src/i18n"
-	"perfmon/internal/monitor"
-	"perfmon/internal/settings"
+	"rsm/frontend/src/i18n"
+	"rsm/internal/monitor"
+	"rsm/internal/settings"
 )
 
 func TestPlaceMainWindow(t *testing.T) {
@@ -101,7 +101,7 @@ func TestMenuKeysInBothLanguages(t *testing.T) {
 			}
 		}
 	}
-	if got := i18n.Text("zh-TW", "menu.about"); got != "關於 PerfMon" {
+	if got := i18n.Text("zh-TW", "menu.about"); got != "關於 Remote System Monitor" {
 		t.Errorf(`Text("zh-TW", "menu.about") = %q`, got)
 	}
 	if got := i18n.Text("xx", "tray.quit"); got != "Quit" {

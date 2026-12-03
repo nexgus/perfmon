@@ -16,12 +16,12 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"perfmon/internal/history"
-	"perfmon/internal/monitor"
-	"perfmon/internal/protocol"
-	"perfmon/internal/recording"
-	"perfmon/internal/settings"
-	"perfmon/internal/sshconn"
+	"rsm/internal/history"
+	"rsm/internal/monitor"
+	"rsm/internal/protocol"
+	"rsm/internal/recording"
+	"rsm/internal/settings"
+	"rsm/internal/sshconn"
 )
 
 func init() {

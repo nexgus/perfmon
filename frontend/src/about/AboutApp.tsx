@@ -130,6 +130,21 @@ function Paragraphs({ items }: { items: string[][] }) {
   );
 }
 
+// PathName 顯示以 / 分隔的元件名稱, 只在 / 之後斷行, 不在路徑段中間斷開.
+function PathName({ name }: { name: string }) {
+  const segs = name.split("/");
+  return (
+    <>
+      {segs.map((s, i) => (
+        <Fragment key={i}>
+          <span className="path-seg">{i < segs.length - 1 ? `${s}/` : s}</span>
+          {i < segs.length - 1 && <wbr />}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 function ComponentTable({ items, onLicense }: { items: Component[]; onLicense: (id: string) => void }) {
   const t = useT();
   const open = (e: MouseEvent, url: string) => {
@@ -150,7 +165,7 @@ function ComponentTable({ items, onLicense }: { items: Component[]; onLicense: (
             <tr key={c.name}>
               <td className="mono">
                 <a href={c.url} onClick={(e) => open(e, c.url)}>
-                  {c.name}
+                  <PathName name={c.name} />
                 </a>
               </td>
               <td className="license-kind">

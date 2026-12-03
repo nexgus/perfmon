@@ -3,8 +3,8 @@ package monitor
 import (
 	"testing"
 
-	"perfmon/internal/protocol"
-	"perfmon/internal/recording"
+	"rsm/internal/protocol"
+	"rsm/internal/recording"
 )
 
 func proc(pid int, engines map[string]uint64) protocol.Process {

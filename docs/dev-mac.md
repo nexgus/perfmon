@@ -70,6 +70,15 @@ eval "$(/opt/homebrew/bin/brew shellenv zsh)"
 
 `go version` 須顯示 1.26 以上, 此為 `go.mod` 的要求. `node --version` 須顯示 18 版或 20 以上, 此為前端建置工具 Vite 的要求.
 
+### 3.5 設定 Go 的 macOS 最低版本
+
+把本專案的 macOS 最低系統版本寫入 Go 的使用者設定. 未設定時, 執行 `go test` 會出現 "built for newer macOS version than being linked" 警告. 這項設定只影響這台電腦上的 Go 建置; 升級 Go 後若專案的最低版本改變, 須重新執行.
+
+```sh
+cd ~/perfmon
+bash scripts/setup-go-env.sh
+```
+
 ## 4. 設定 graphify (選用)
 
 graphify 把原始碼整理成知識圖譜 (knowledge graph), 讓 Claude Code 查詢程式結構時不必逐一讀取原始碼檔案.
@@ -130,7 +139,7 @@ cd ~/perfmon
 bash build.sh --all
 ```
 
-上列兩道指令預設建置除錯版. 除錯版 GUI 執行時把日誌, 前端錯誤與使用者操作寫入日誌檔 `diag.log` (macOS 位於 `~/Library/Logs/PerfMon-diag/`, Windows 位於 `%LocalAppData%\PerfMon\diag\`, 其下以啟動時間命名子目錄). 除錯版的 GUI 執行檔與安裝包, 檔名皆在版本之後加上 `-debug`.
+上列兩道指令預設建置除錯版. 除錯版 GUI 執行時把日誌, 前端錯誤與使用者操作寫入日誌檔 `diag.log` (macOS 位於 `~/Library/Logs/Remote System Monitor-diag/`, Windows 位於 `%LocalAppData%\Remote System Monitor\diag\`, 其下以啟動時間命名子目錄). 除錯版的 GUI 執行檔與安裝包, 檔名皆在版本之後加上 `-debug`.
 
 建置不含除錯記錄的發行版時, 傳入 `--release` (或 `-R`), 可與 `--all` 並用:
 
@@ -144,16 +153,27 @@ bash build.sh --all --release
 - 提示有套件存在安全性弱點 (`vulnerabilities`), 並建議執行 `npm audit fix --force`. 請勿執行該指令, 該指令會變更本專案鎖定的套件版本.
 - 以 `npm warn install-scripts` 開頭的數行警告.
 
-產出皆位於 `bin/` 目錄, 檔名中的 `<版本>` 由版本號碼與 commit 代碼組成, 例如 `0.1.0+5edbe3e`. 工作目錄有尚未 commit 的修改時, 版本後方會再加上 `-dirty`. 下表列出發行版的檔名, 除錯版的 GUI 執行檔與安裝包另在版本之後加上 `-debug`, 例如 `perfmon-<版本>-debug-darwin-arm64`.
+產出皆位於 `bin/` 目錄, 檔名中的 `<版本>` 由版本號碼與 commit 代碼組成, 例如 `0.1.0+5edbe3e`. 工作目錄有尚未 commit 的修改時, 版本後方會再加上 `-dirty`. 下表列出發行版的檔名, 除錯版的 GUI 執行檔與安裝包另在版本之後加上 `-debug`, 例如 `rsm-<版本>-debug-darwin-arm64`.
 
 | 檔案 | 用途 | 產生的指令 |
 |---|---|---|
-| `perfmon-<版本>-linux-amd64.bin` | 遠端程式. 這個程式已內嵌於 GUI, 不需另行處理. | 兩者皆產生 |
-| `perfmon-<版本>-darwin-arm64` | macOS 版 GUI. | 兩者皆產生 |
-| `perfmon-<版本>-windows-amd64.exe` | Windows 版 GUI. | 兩者皆產生 |
-| `perfmon` | 指向本次建置的 macOS 版 GUI 的符號連結 (symbolic link). | 兩者皆產生 |
-| `perfmon-<版本>-darwin-arm64.app` | macOS 的應用程式. | 僅 `bash build.sh --all` |
-| `perfmon-<版本>-darwin-arm64.pkg` | macOS 的安裝檔, 把應用程式安裝至 "應用程式" 資料夾. | 僅 `bash build.sh --all` |
-| `perfmon-<版本>-windows-amd64.msi` | Windows 的安裝檔. | 僅 `bash build.sh --all` |
+| `rsysmon-<版本>-linux-amd64.bin` | 遠端程式. 這個程式已內嵌於 GUI, 不需另行處理. | 兩者皆產生 |
+| `rsm-<版本>-darwin-arm64` | macOS 版 GUI. | 兩者皆產生 |
+| `rsm-<版本>-windows-amd64.exe` | Windows 版 GUI. | 兩者皆產生 |
+| `rsm` | 指向本次建置的 macOS 版 GUI 的符號連結 (symbolic link). | 兩者皆產生 |
+| `rsm-<版本>-darwin-arm64.app` | macOS 的應用程式. | 僅 `bash build.sh --all` |
+| `rsm-<版本>-darwin-arm64.pkg` | macOS 的安裝檔, 把應用程式安裝至 "應用程式" 資料夾. | 僅 `bash build.sh --all` |
+| `rsm-<版本>-windows-amd64.msi` | Windows 的安裝檔. | 僅 `bash build.sh --all` |
 
 再次建置時, 腳本會先把 `bin/` 內的舊產出依版本搬到 `bin/archive/<版本>/`, 再產生新的產出.
+
+## 6. 測試
+
+執行 Go 測試:
+
+```sh
+cd ~/perfmon
+go test ./...
+```
+
+執行前須已完成第 3.5 節的設定.
