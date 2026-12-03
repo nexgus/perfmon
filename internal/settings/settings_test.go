@@ -1144,3 +1144,56 @@ func TestScaleCurvesOmitUnsetMembers(t *testing.T) {
 		t.Errorf("scale_curves = %v", top.ScaleCurves)
 	}
 }
+
+func TestReadoutBars(t *testing.T) {
+	if !mustOpen(t, t.TempDir()).Snapshot().ReadoutBars {
+		t.Errorf("readout bars should default to true")
+	}
+
+	dir := t.TempDir()
+	writeFile(t, dir, `{"version": 1, "language": "zh-TW"}`)
+	if !mustOpen(t, dir).Snapshot().ReadoutBars {
+		t.Errorf("missing key should read as true")
+	}
+
+	dir = t.TempDir()
+	writeFile(t, dir, `{"version": 1, "readout_bars": false}`)
+	s := mustOpen(t, dir)
+	if s.Snapshot().ReadoutBars {
+		t.Fatalf("readout bars not read")
+	}
+	if err := s.SetChartsHidden(true); err != nil {
+		t.Fatal(err)
+	}
+	if mustOpen(t, dir).Snapshot().ReadoutBars {
+		t.Errorf("readout bars lost after save")
+	}
+
+	dir = t.TempDir()
+	s = mustOpen(t, dir)
+	if err := s.SetReadoutBars(true); err != nil {
+		t.Fatal(err)
+	}
+	if !mustOpen(t, dir).Snapshot().ReadoutBars {
+		t.Errorf("readout bars not persisted by setter")
+	}
+	if err := s.SetReadoutBars(false); err != nil {
+		t.Fatal(err)
+	}
+	if mustOpen(t, dir).Snapshot().ReadoutBars {
+		t.Errorf("readout bars not cleared by setter")
+	}
+	dir = t.TempDir()
+	s = mustOpen(t, dir)
+	if err := s.SetReadoutBars(true); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(s.Path())
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatal(err)
+	}
+	if string(top["readout_bars"]) != "true" {
+		t.Errorf("readout_bars = %s", top["readout_bars"])
+	}
+}

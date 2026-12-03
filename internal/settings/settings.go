@@ -493,6 +493,9 @@ type Data struct {
 	// ChartsHidden 為是否隱藏曲線圖, 即裝置區是否為精簡狀態, 所有主機與歷史畫面共用.
 	ChartsHidden bool `json:"charts_hidden"`
 
+	// ReadoutBars 為真時, 裝置小卡有固定上限的讀數下方顯示細長條 (見規格 6.2 的 "裝置區"), 預設為真; 設定檔沒有此成員時亦為真.
+	ReadoutBars bool `json:"readout_bars"`
+
 	// SidebarCollapsed 為側欄是否收合為窄條.
 	SidebarCollapsed bool `json:"sidebar_collapsed"`
 
@@ -534,6 +537,7 @@ func Default() Data {
 		Language:         LanguageEnglish,
 		SizeUnits:        SizeUnitsBinary,
 		MonitorSpanMS:    DefaultSpanMS,
+		ReadoutBars:      true,
 		Curves:           DefaultCurves(),
 		SystemCurves:     DefaultSystemCurves(),
 		CPUCurves:        DefaultCPUCurves(),

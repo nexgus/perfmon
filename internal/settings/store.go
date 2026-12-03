@@ -480,6 +480,11 @@ func (s *Store) SetChartsHidden(hidden bool) error {
 	return s.update(func(d *Data) error { d.ChartsHidden = hidden; return nil })
 }
 
+// SetReadoutBars 設定裝置小卡有固定上限的讀數下方是否顯示細長條, 所有主機與歷史畫面共用.
+func (s *Store) SetReadoutBars(on bool) error {
+	return s.update(func(d *Data) error { d.ReadoutBars = on; return nil })
+}
+
 // HiddenDevices 回傳指定主機隱藏的裝置.
 func (s *Store) HiddenDevices(hostID string) HiddenDevices {
 	s.mu.RLock()

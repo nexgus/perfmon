@@ -10,12 +10,14 @@ import {
   setCurves,
   setLanguage,
   setCardsPerRow,
+  setReadoutBars,
   setMemoryCurves,
   setSizeUnits,
   setSystemCurves,
   settingsStore,
   useCardsPerRow,
   useHostCurves,
+  useReadoutBars,
   useSizeUnits,
 } from "../state/app";
 import { useStore } from "../state/store";
@@ -72,18 +74,21 @@ function toggled<T>(list: T[], c: T, on: boolean): T[] {
   return on ? [...list.filter((x) => x !== c), c] : list.filter((x) => x !== c);
 }
 
-// SettingsPage 為設定頁面, 含外觀, 語言, 容量單位, 每列張數與曲線五項, 選擇後立即生效並記住. 曲線
-// 一項依裝置小卡的預設順序分為系統, CPU, 主記憶體與 GPU 四組.
+// SettingsPage 為設定頁面, 含外觀, 語言, 容量單位, 每列張數, 讀數長條與曲線六項, 選擇後立即生效並
+// 記住. 各項依作用範圍由大到小排列; 讀數長條與曲線皆只作用於裝置小卡的一部分, 讀數位於曲線圖之上,
+// 讀數長條因此排在曲線之前. 曲線一項依裝置小卡的預設順序分為系統, CPU, 主記憶體與 GPU 四組.
 export function SettingsPage() {
   const t = useT();
   const appearance = useStore(settingsStore, (s) => s?.appearance) ?? "system";
   const language = useStore(settingsStore, (s) => s?.language) ?? "en";
   const sizeUnits = useSizeUnits();
   const cardsPerRow = useCardsPerRow();
+  const readoutBars = useReadoutBars();
   const labelID = useId();
   const langID = useId();
   const unitsID = useId();
   const cardsID = useId();
+  const barsID = useId();
   const curvesID = useId();
   const curves = useStore(settingsStore, (s) => s?.curves) ?? defaultCurves;
   const hostCurves = useHostCurves();
@@ -163,6 +168,21 @@ export function SettingsPage() {
                 </option>
               ))}
             </select>
+          </div>
+          <div className="settings-row">
+            <div className="settings-text">
+              <div id={barsID} className="settings-title">
+                {t("settings.readoutBars")}
+              </div>
+              <div className="settings-hint">{t("settings.readoutBarsHint")}</div>
+            </div>
+            <div role="group" aria-labelledby={barsID} className="segmented">
+              {[false, true].map((on) => (
+                <button key={String(on)} type="button" aria-pressed={readoutBars === on} onClick={() => void setReadoutBars(on)}>
+                  {t(on ? "readoutBars.show" : "readoutBars.hide")}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="settings-row top curves-row">
             <div className="settings-text">

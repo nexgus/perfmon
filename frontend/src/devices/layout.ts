@@ -1,27 +1,30 @@
 // 裝置小卡的排列. 顯示中的小卡依一個順序排成網格, 小卡皆等寬, 由左而右, 由上而下排列; 每列
-// 的張數依設定頁面的每列張數與裝置區的寬度決定 (見 columns). 使用者只能改變順序與裝置區的高度,
-// 兩者依主機保留於記憶體, 監看畫面與歷史畫面共用, 程式結束時捨棄, 不寫入設定檔.
+// 的張數依設定頁面的每列張數與裝置區的寬度決定 (見 columns). 使用者只能改變順序, 順序依主機
+// 保留於記憶體, 監看畫面與歷史畫面共用, 程式結束時捨棄, 不寫入設定檔.
 import type { DeviceKey } from "../state/app";
 import { Store, useStore } from "../state/store";
 import { memKey, sysKey } from "./model";
 
-// DEV_CARD_MIN 與 COMPACT_CARD_MIN 為裝置小卡與精簡小卡的最小寬度. 裝置小卡以 GPU 小卡最寬的
-// 一行讀數 (TEMP, FAN, 含上限的 POWER 與 CLK) 於英文介面可完整顯示為準, 數值取 "100 °C", "100 %",
-// "1000 / 1000 W" 與 "3000 MHz" (英文標籤較中文寬); 此寬度下繁體中文與十進位單位的 MEM 一行亦有
-// 足夠的橫條長度; 精簡小卡以 GPU 的兩項主要數值可完整顯示為準. DEV_GAP 為小卡之間與列之間
-// 的間隙. 三者皆為 CSS 像素, 由程式設定於裝置區, CSS 不另行定義.
-export const DEV_CARD_MIN = 490;
+// DEV_CARD_MIN 與 COMPACT_CARD_MIN 為裝置小卡與精簡小卡的最小寬度. 裝置小卡以各小卡的讀數於
+// 英文與繁體中文介面皆不超出, 也不換行為準, 數值取各項最長者: 百分比與風扇 "100%", 溫度 "100°C",
+// 時脈 "5000 MHz", 功耗 "1000/1000 W", GPU 記憶體 "192/192 GiB 100%", 平均負載
+// "128.0/128.0/128.0", 程序與執行緒 "99999", RAM "1024/2048 GiB 100%", 開機時間 "999d 23:59".
+// 最寬的是繁體中文的系統小卡: 三欄網格的各欄依序由第一列的 "CPU 壓力 100%", "I/O 壓力 100%" 與
+// 第二列的 "程序與執行緒 99999" 撐開, 加上欄距共約 339, 再加上左右內距與外框共約 369, 取 370;
+// 其次為繁體中文支援 GPM 的 GPU 小卡, 約 366.
+// 此寬度使視窗寬 1440, 側欄展開時每列放得下三張. 精簡小卡以 GPU 的兩項主要數值可完整顯示為準.
+// DEV_GAP 為小卡之間與列之間的間隙. 三者皆為 CSS 像素, 由程式設定於裝置區, CSS 不另行定義.
+export const DEV_CARD_MIN = 370;
 export const COMPACT_CARD_MIN = 220;
 export const DEV_GAP = 10;
 
 // HostLayout 為一台主機的排列. order 為小卡的順序, 含被隱藏與目前不存在的裝置, null 表示預設
-// 順序; height 為使用者調整後的裝置區高度 (CSS 像素), null 表示預設高度.
+// 順序.
 export interface HostLayout {
   order: DeviceKey[] | null;
-  height: number | null;
 }
 
-const defaultLayout: HostLayout = { order: null, height: null };
+const defaultLayout: HostLayout = { order: null };
 
 const layoutStore = new Store<Record<string, HostLayout>>({});
 
@@ -34,7 +37,7 @@ export function setHostLayout(hostID: string, layout: HostLayout): void {
   layoutStore.update((m) => ({ ...m, [hostID]: layout }));
 }
 
-// resetHostLayout 恢復預設順序與裝置區的預設高度.
+// resetHostLayout 恢復預設順序.
 export function resetHostLayout(hostID: string): void {
   layoutStore.update((m) => {
     if (!(hostID in m)) {

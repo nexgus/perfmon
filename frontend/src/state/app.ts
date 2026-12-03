@@ -515,6 +515,16 @@ export function setChartsHidden(hidden: boolean): Promise<void> {
   return saveSetting("charts_hidden", hidden, () => backend.setChartsHidden(hidden));
 }
 
+// setReadoutBars 切換裝置小卡有固定上限的讀數下方是否顯示細長條; 所有主機與歷史畫面共用.
+export function setReadoutBars(on: boolean): Promise<void> {
+  return saveSetting("readout_bars", on, () => backend.setReadoutBars(on));
+}
+
+// useReadoutBars 回傳裝置小卡的讀數是否顯示細長條; 設定尚未載入或後端未附此成員時為 true, 與預設值相同.
+export function useReadoutBars(): boolean {
+  return useStore(settingsStore, (s) => s?.readout_bars) !== false;
+}
+
 // setSidebarCollapsed 切換側欄是否收合為窄條.
 export function setSidebarCollapsed(collapsed: boolean): Promise<void> {
   return saveSetting("sidebar_collapsed", collapsed, () => backend.setSidebarCollapsed(collapsed));

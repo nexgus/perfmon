@@ -256,6 +256,8 @@ const settings: SettingsData = {
   // charts=0 為精簡狀態. hide 為主要主機隱藏的裝置, 以逗號分隔, 例如 sys,cpu:1,mem,gpu:2. logical
   // 為主要主機已加入曲線圖的邏輯 CPU, 依加入的先後以逗號分隔, 例如 3,40,17.
   charts_hidden: params.get("charts") === "0",
+  // bars=0 為讀數不顯示細長條, 預設顯示.
+  readout_bars: params.get("bars") !== "0",
   sidebar_collapsed: params.get("sidebar") === "0",
   hidden_devices: params.get("hide") ? { "sweetener@10.90.20.55": hiddenParam(params.get("hide")!) } : {},
   logical_cpu_curves: params.get("logical") ? { "sweetener@10.90.20.55": params.get("logical")!.split(",").map(Number) } : {},
@@ -1251,6 +1253,9 @@ export const backend: Backend = {
   async setScaleCurve() {},
   async setChartsHidden(hidden) {
     settings.charts_hidden = hidden;
+  },
+  async setReadoutBars(on) {
+    settings.readout_bars = on;
   },
   async setSidebarCollapsed(collapsed) {
     settings.sidebar_collapsed = collapsed;

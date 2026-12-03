@@ -36,9 +36,11 @@ const unitKeys: Record<SizeUnits, Record<SizeStep, MessageKey>> = {
   decimal: { kilo: "unit.kb", mega: "unit.mb", giga: "unit.gb" },
 };
 
-// memGiga 回傳以 GiB (二進位) 或 GB (十進位) 表示的數值字串, 取一位小數.
+// memGiga 回傳以 GiB (二進位) 或 GB (十進位) 表示的數值字串, 取三位有效數字: 小於 100 取一位
+// 小數, 例如 95.6 與 9.5; 達 100 取整數, 例如 504. 以取一位小數後的值判斷, 99.96 因此寫成 100.
 export function memGiga(bytes: number, units: SizeUnits): string {
-  return (bytes / base(units) ** 3).toFixed(1);
+  const v = bytes / base(units) ** 3;
+  return Number(v.toFixed(1)) >= 100 ? String(Math.round(v)) : v.toFixed(1);
 }
 
 // memGigaKey 回傳 GiB 或 GB 的單位文字鍵, 其文字含 {value} 參數.

@@ -116,7 +116,7 @@ export function withHidden(h: HiddenDevices, d: DeviceInfo, hide: boolean): Hidd
   return { ...h, gpus: set(h.gpus) };
 }
 
-// rangeText 把遞增的編號寫成 "a - b" 的連續段, 各段以逗號分隔, 例如 "0 - 31, 64 - 95".
+// rangeText 把遞增的編號寫成 "a-b" 的連續段, 各段以逗號分隔, 不留空白, 例如 "0-31,64-95".
 export function rangeText(ids: number[]): string {
   const sorted = [...ids].sort((a, b) => a - b);
   const parts: string[] = [];
@@ -126,10 +126,10 @@ export function rangeText(ids: number[]): string {
     while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) {
       j++;
     }
-    parts.push(i === j ? String(sorted[i]) : `${sorted[i]} - ${sorted[j]}`);
+    parts.push(i === j ? String(sorted[i]) : `${sorted[i]}-${sorted[j]}`);
     i = j + 1;
   }
-  return parts.join(", ");
+  return parts.join(",");
 }
 
 // Readings 為裝置區各裝置目前所示的讀數; undefined 表示該裝置沒有讀數, 顯示 N/A.

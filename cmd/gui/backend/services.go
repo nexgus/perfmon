@@ -223,6 +223,11 @@ func (s *SettingsService) SetChartsHidden(hidden bool) error {
 	return toErr(s.b.store.SetChartsHidden(hidden))
 }
 
+// SetReadoutBars 變更裝置小卡有固定上限的讀數下方是否顯示細長條, 所有主機與歷史畫面共用.
+func (s *SettingsService) SetReadoutBars(on bool) error {
+	return toErr(s.b.store.SetReadoutBars(on))
+}
+
 // SetHiddenDevices 記住主機 (以 HostStatus.id 指定) 隱藏的裝置, 取代原有的內容. cpus 為
 // 實體 CPU 的編號, gpus 為 devices 訊息的 id; 含負數時回傳 invalid.
 func (s *SettingsService) SetHiddenDevices(hostID string, hidden settings.HiddenDevices) error {

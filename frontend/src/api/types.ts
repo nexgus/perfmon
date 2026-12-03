@@ -615,6 +615,8 @@ export interface SettingsData {
   scale_curves: Partial<Record<ScaleKind, string>> | null;
   // charts_hidden 為裝置區是否為精簡狀態, 所有主機與歷史畫面共用.
   charts_hidden: boolean;
+  // readout_bars 為裝置小卡有固定上限的讀數下方是否顯示細長條; 後端未附此成員時視為 true.
+  readout_bars: boolean;
   // sidebar_collapsed 為側欄是否收合為窄條.
   sidebar_collapsed: boolean;
   // hidden_devices 與 logical_cpu_curves 以主機識別字串為鍵, 為隱藏的裝置與已加入曲線圖的
@@ -754,6 +756,7 @@ export interface Backend {
   // setScaleCurve 指定一種小卡右側刻度所屬的曲線.
   setScaleCurve(kind: ScaleKind, curve: string): Promise<void>;
   setChartsHidden(hidden: boolean): Promise<void>;
+  setReadoutBars(on: boolean): Promise<void>;
   setSidebarCollapsed(collapsed: boolean): Promise<void>;
   // setHiddenDevices 與 setLogicalCPUCurves 以整份內容取代該主機的記錄.
   setHiddenDevices(hostID: string, hidden: HiddenDevices): Promise<void>;

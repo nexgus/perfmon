@@ -130,6 +130,7 @@ export const backend: Backend = {
   setMemoryCurves: (curves) => settings.SetMemoryCurves(curves),
   setScaleCurve: (kind, curve) => settings.SetScaleCurve(kind, curve),
   setChartsHidden: (hidden) => settings.SetChartsHidden(hidden),
+  setReadoutBars: (on) => settings.SetReadoutBars(on),
   setSidebarCollapsed: (collapsed) => settings.SetSidebarCollapsed(collapsed),
   setHiddenDevices: (hostID, hidden) => settings.SetHiddenDevices(hostID, hidden),
   setLogicalCPUCurves: (hostID, ids) => settings.SetLogicalCPUCurves(hostID, ids),
