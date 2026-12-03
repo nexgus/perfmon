@@ -58,10 +58,11 @@ function isTitleLine(line: string): boolean {
   return line.length < 60 && /\blicen[cs]e\b/i.test(line) && !/licensed|permission|copyright/i.test(line);
 }
 
-// splitLicense 把授權檔全文拆為著作權聲明與授權本文. 著作權聲明為全文開頭 (標題之後)
-// 連續的著作權行, 以及授權檔所附的 NOTICE; 其餘為授權本文, 標題保留於本文. 本文中的
-// 範本文字 (例如 Apache License 附錄的 "Copyright [yyyy]") 不視為聲明. terms 為本文
-// 去除標題後的部分, 供比較兩份授權是否相同.
+// splitLicense 把授權檔全文拆為著作權聲明與授權本文. 著作權聲明為全文開頭連續的
+// 著作權行, 以及授權檔所附的 NOTICE; 開頭的標題不論位於著作權行之前或之後皆保留於
+// 本文, 其餘為授權本文. 本文中的範本文字 (例如 Apache License 附錄的
+// "Copyright [yyyy]") 不視為聲明. terms 為本文去除標題後的部分, 供比較兩份授權是否
+// 相同.
 export function splitLicense(text: string): { notice: string; body: string; terms: string } {
   let main = text;
   let extra = "";
@@ -79,7 +80,7 @@ export function splitLicense(text: string): { notice: string; body: string; term
     if (line === "") {
       continue;
     }
-    if (notice.length === 0 && isTitleLine(line)) {
+    if (isTitleLine(line)) {
       title.push(lines[i]);
       continue;
     }
@@ -174,6 +175,11 @@ export function buildLicenseView(d: LicenseData): LicenseView {
 
 const listMarker = /^(\*|-|•|\(?[a-z0-9]{1,3}[.)])\s/i;
 const ruleLine = /^[-=_*]{3,}$/;
+
+// isRuleLine 判斷 paragraphs 排出的一行是否為分隔線, 例如一行減號.
+export function isRuleLine(line: string): boolean {
+  return ruleLine.test(line);
+}
 const headingLine = /^[A-Z][A-Z0-9 &/-]{0,39}$/;
 
 // paragraphs 把授權本文重新排版為段落以便閱讀: 以空行分段, 段內的換行改為空白, 但

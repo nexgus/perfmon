@@ -8,9 +8,10 @@
 // 清單分為三類, 產生過程不需網路:
 //   - Go 的相依套件: 以 go list -deps 列出實際編譯進 GUI (darwin/arm64 與
 //     windows/amd64) 與遠端程式 (linux/amd64) 的 module, 自本機 module cache
-//     讀取授權檔. go.mod 的 require 未標為 indirect 者為直接引用. Go 本身
-//     (標準函式庫與 runtime) 另列一筆直接引用, 授權取自 GOROOT. module 內實際
-//     編譯的子目錄自帶授權檔者, 各列一筆間接引用.
+//     讀取授權檔. go.mod 的 require 未標為 indirect 者為直接引用. Go 的標準
+//     函式庫與 runtime 另列一筆直接引用, 授權取自 GOROOT. module 內實際編譯的
+//     子目錄自帶授權檔, 或 module 的授權檔以 "Files:" 段落標明其授權者, 各列一筆
+//     間接引用; module 本身只收錄授權檔中第一個 "Files:" 之前的部分.
 //   - 前端的 npm 相依套件: npm 套件清單由 Vite 建置時寫出, 每行為
 //     "<名稱>\t<目錄>", 只含實際打包進前端產出者. frontend/package.json 的
 //     dependencies 所列者為直接引用. 套件本身未附授權檔者, 改讀
@@ -34,6 +35,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -199,12 +201,20 @@ func collectGo(root string) (group, error) {
 		if err != nil {
 			return group{}, fmt.Errorf("go module %s: %w", m.Path, err)
 		}
+		mainText, sections, err := splitSections(text)
+		if err != nil {
+			return group{}, fmt.Errorf("go module %s: %w", m.Path, err)
+		}
+		license, err := classify(mainText)
+		if err != nil {
+			return group{}, fmt.Errorf("go module %s: %w", m.Path, err)
+		}
 		e := entry{
 			Name:    m.Path,
 			Version: m.Version,
 			URL:     "https://pkg.go.dev/" + m.Path,
-			License: classify(text),
-			Text:    text,
+			License: license,
+			Text:    mainText,
 		}
 		if direct[m.Path] {
 			g.Direct = append(g.Direct, e)
@@ -212,17 +222,35 @@ func collectGo(root string) (group, error) {
 			g.Indirect = append(g.Indirect, e)
 		}
 
-		// 子目錄自帶的授權檔屬於 module 內收錄的他人程式碼, 一律列為間接引用.
+		// 子目錄自帶的授權檔, 以及授權檔中以 "Files:" 標明的段落, 皆屬於 module 內
+		// 收錄的他人程式碼, 一律列為間接引用.
 		nested, err := nestedLicenses(m.Dir, pkgDirs[m.Path])
 		if err != nil {
 			return group{}, fmt.Errorf("go module %s: %w", m.Path, err)
 		}
+		listed := map[string]bool{}
 		for _, n := range nested {
+			listed[n.rel] = true
+		}
+		used, err := usedSections(m.Dir, pkgDirs[m.Path], sections)
+		if err != nil {
+			return group{}, fmt.Errorf("go module %s: %w", m.Path, err)
+		}
+		for _, u := range used {
+			if !listed[u.rel] {
+				nested = append(nested, u)
+			}
+		}
+		for _, n := range nested {
+			license, err := classify(n.text)
+			if err != nil {
+				return group{}, fmt.Errorf("go module %s/%s: %w", m.Path, n.rel, err)
+			}
 			g.Indirect = append(g.Indirect, entry{
 				Name:    m.Path + "/" + n.rel,
 				Version: m.Version,
 				URL:     e.URL,
-				License: classify(n.text),
+				License: license,
 				Text:    n.text,
 			})
 		}
@@ -254,13 +282,112 @@ func goToolchainEntry(root string) (entry, error) {
 	if err != nil {
 		return entry{}, fmt.Errorf("go toolchain: %w", err)
 	}
+	license, err := classify(text)
+	if err != nil {
+		return entry{}, fmt.Errorf("go toolchain: %w", err)
+	}
 	return entry{
-		Name:    "Go",
+		Name:    "Go standard library and runtime",
 		Version: strings.TrimPrefix(lines[0], "go"),
 		URL:     "https://go.dev/",
-		License: classify(text),
+		License: license,
 		Text:    text,
 	}, nil
+}
+
+// section 為授權檔中以 "Files:" 標明適用目錄的段落. dirs 為各 "Files:" 行所列的
+// 目錄, 相對於 module 根目錄, 以 / 分隔.
+type section struct {
+	dirs []string
+	text string
+}
+
+var (
+	filesLineRe = regexp.MustCompile(`^Files:\s*(\S+)\s*$`)
+	ruleLineRe  = regexp.MustCompile(`^-{3,}\s*$`)
+)
+
+// splitSections 把授權檔拆為適用於 module 本身的部分與各 "Files:" 段落. 授權檔
+// 以 "Files: <目錄>/*" 一行或連續數行標明其後段落的適用目錄, 段落之間以一行減號
+// 分隔; 第一個 "Files:" 之前的部分適用於 module 本身. "Files:" 行與分隔線不屬於
+// 授權條文, 不納入各部分. 附加於授權檔之後的 NOTICE 歸於 module 本身. 授權檔
+// 沒有 "Files:" 行時原樣回傳. "Files:" 所列的不是 "<目錄>/*" 形式時回傳錯誤.
+func splitSections(text string) (string, []section, error) {
+	main, notice, hasNotice := strings.Cut(text, noticeMarker)
+	lines := strings.Split(main, "\n")
+	var starts []int
+	for i := 0; i < len(lines); i++ {
+		if filesLineRe.MatchString(lines[i]) && (i == 0 || !filesLineRe.MatchString(lines[i-1])) {
+			starts = append(starts, i)
+		}
+	}
+	if len(starts) == 0 {
+		return text, nil, nil
+	}
+	// cut 回傳段落標頭 (分隔線與 "Files:" 行) 之前的內容的結束位置.
+	cut := func(start int) int {
+		i := start
+		for i > 0 && strings.TrimSpace(lines[i-1]) == "" {
+			i--
+		}
+		if i > 0 && ruleLineRe.MatchString(lines[i-1]) {
+			i--
+		}
+		return i
+	}
+	join := func(ls []string) string {
+		return strings.Trim(strings.Join(ls, "\n"), "\n")
+	}
+	head := join(lines[:cut(starts[0])])
+	if hasNotice {
+		head += noticeMarker + notice
+	}
+	var sections []section
+	for k, s := range starts {
+		var dirs []string
+		i := s
+		for ; i < len(lines) && filesLineRe.MatchString(lines[i]); i++ {
+			pattern := filesLineRe.FindStringSubmatch(lines[i])[1]
+			dir, ok := strings.CutSuffix(pattern, "/*")
+			if !ok || dir == "" || strings.ContainsAny(dir, "*?[") {
+				return "", nil, fmt.Errorf("unsupported pattern %q in license file", lines[i])
+			}
+			dirs = append(dirs, dir)
+		}
+		end := len(lines)
+		if k+1 < len(starts) {
+			end = cut(starts[k+1])
+		}
+		sections = append(sections, section{dirs: dirs, text: join(lines[i:end])})
+	}
+	return head, sections, nil
+}
+
+// usedSections 回傳 sections 中適用於實際編譯的 package 目錄者, 每個適用的目錄
+// 一筆, 依路徑排序.
+func usedSections(modDir string, pkgDirs map[string]bool, sections []section) ([]nestedLicense, error) {
+	modDir = filepath.Clean(modDir)
+	var rels []string
+	for d := range pkgDirs {
+		rel, err := filepath.Rel(modDir, filepath.Clean(d))
+		if err != nil {
+			return nil, err
+		}
+		rels = append(rels, filepath.ToSlash(rel))
+	}
+	var out []nestedLicense
+	for _, s := range sections {
+		for _, dir := range s.dirs {
+			for _, rel := range rels {
+				if rel == dir || strings.HasPrefix(rel, dir+"/") {
+					out = append(out, nestedLicense{rel: dir, text: s.text})
+					break
+				}
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].rel < out[j].rel })
+	return out, nil
 }
 
 // nestedLicense 為 module 內某個子目錄自帶的授權, rel 為該子目錄相對於 module
@@ -395,7 +522,9 @@ func collectNpm(root, listPath string) (group, error) {
 		}
 		license := spdxOf(p.License)
 		if license == "" {
-			license = classify(text)
+			if license, err = classify(text); err != nil {
+				return group{}, fmt.Errorf("npm package %s: %w", name, err)
+			}
 		}
 		e := entry{
 			Name:    name,
@@ -507,27 +636,32 @@ func licenseText(dir string) (string, error) {
 			return "", err
 		}
 		if s := strings.TrimRight(string(nb), "\n"); strings.TrimSpace(s) != "" {
-			text += "\n\n--- NOTICE ---\n\n" + s
+			text += noticeMarker + s
 		}
 	}
 	return text, nil
 }
 
-// classify 以 licensecheck 判定授權種類, 取涵蓋字元數最多的單一授權, 無法判定
-// 時回傳空字串.
-func classify(text string) string {
+// noticeMarker 分隔授權檔與其後附加的 NOTICE 檔.
+const noticeMarker = "\n\n--- NOTICE ---\n\n"
+
+// classify 以 licensecheck 判定授權種類, 無法判定時回傳空字串. 條文含有多種
+// 授權時無從判斷各授權的適用範圍, 回傳錯誤, 須人工處理.
+func classify(text string) (string, error) {
 	cov := licensecheck.Scan([]byte(text))
-	span := map[string]int{}
+	var ids []string
 	for _, m := range cov.Match {
-		span[m.ID] += m.End - m.Start
-	}
-	best, bestSpan := "", -1
-	for id, s := range span {
-		if s > bestSpan || (s == bestSpan && id < best) {
-			best, bestSpan = id, s
+		if !slices.Contains(ids, m.ID) {
+			ids = append(ids, m.ID)
 		}
 	}
-	return best
+	switch len(ids) {
+	case 0:
+		return "", nil
+	case 1:
+		return ids[0], nil
+	}
+	return "", fmt.Errorf("license file contains several licenses (%s) without \"Files:\" sections", strings.Join(ids, ", "))
 }
 
 // sortEntries 依名稱 (不分大小寫, 相同時再依原字串) 排序.

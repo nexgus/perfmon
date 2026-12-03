@@ -8,7 +8,7 @@ import { Tab, TabList } from "../components/Tabs";
 import { formatDateTime } from "../format";
 import { useT, type Translator } from "../i18n";
 import appIcon from "./app-icon.png";
-import { licenseView, paragraphs, type Component } from "./licenses";
+import { isRuleLine, licenseView, paragraphs, type Component } from "./licenses";
 import projectLicense from "../../../LICENSE.md?raw";
 
 // webViewVersion 由 user agent 取出 WebView 的版本: Windows 的 WebView2 為 Edg/<版本>,
@@ -113,17 +113,25 @@ function ProjectLicense() {
   );
 }
 
+// Paragraphs 顯示 paragraphs 排好的段落. 分隔線自成一行且不折行, 超出寬度的部分截去,
+// 以免窄視窗下折成兩段.
 function Paragraphs({ items }: { items: string[][] }) {
   return (
     <>
       {items.map((lines, i) => (
         <p key={i} className="license-body">
-          {lines.map((line, k) => (
-            <Fragment key={k}>
-              {k > 0 && <br />}
-              {line}
-            </Fragment>
-          ))}
+          {lines.map((line, k) =>
+            isRuleLine(line) ? (
+              <span key={k} className="license-rule">
+                {line}
+              </span>
+            ) : (
+              <Fragment key={k}>
+                {k > 0 && !isRuleLine(lines[k - 1]) && <br />}
+                {line}
+              </Fragment>
+            ),
+          )}
         </p>
       ))}
     </>
@@ -163,7 +171,7 @@ function ComponentTable({ items, onLicense }: { items: Component[]; onLicense: (
         <tbody>
           {items.map((c) => (
             <tr key={c.name}>
-              <td className="mono">
+              <td>
                 <a href={c.url} onClick={(e) => open(e, c.url)}>
                   <PathName name={c.name} />
                 </a>

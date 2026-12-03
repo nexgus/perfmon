@@ -189,9 +189,17 @@
   white-space: pre-wrap;
 }
 
+.license-rule {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* 授權條文常以一行減號等 ASCII 符號排版, 以等寬字型顯示才能對齊. */
 .license-body {
   margin: 0;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
   line-height: 1.55;
   color: var(--text-2);
   overflow-wrap: anywhere;
