@@ -9,7 +9,7 @@ import {
   selectHost,
   setSidebarCollapsed,
   settingsStore,
-  showPage,
+  openSettings,
   showRecordings,
   uiStore,
 } from "../state/app";
@@ -93,6 +93,7 @@ export function Sidebar({ onAdd, onEdit, onDelete }: SidebarProps) {
   const t = useT();
   const hosts = useStore(hostsStore, (h) => h);
   const page = useStore(uiStore, (u) => u.page);
+  const settingsOpen = useStore(uiStore, (u) => u.settingsOpen);
   const selected = useStore(uiStore, (u) => u.selected);
   const collapsed = useStore(settingsStore, (s) => s?.sidebar_collapsed ?? false);
   const [version, setVersion] = useState("");
@@ -102,7 +103,7 @@ export function Sidebar({ onAdd, onEdit, onDelete }: SidebarProps) {
       () => setVersion(""),
     );
   }, []);
-  const recordingsSelected = page === "recordings" || page === "history";
+  const recordingsSelected = !settingsOpen && (page === "recordings" || page === "history");
   if (collapsed) {
     return (
       <nav className="sidebar collapsed" aria-label={t("sidebar.hosts")}>
@@ -129,10 +130,10 @@ export function Sidebar({ onAdd, onEdit, onDelete }: SidebarProps) {
         <button
           type="button"
           className="icon-btn side-icon-btn"
-          aria-pressed={page === "settings"}
+          aria-pressed={settingsOpen}
           aria-label={t("sidebar.settings")}
           title={t("sidebar.settings")}
-          onClick={() => showPage("settings")}
+          onClick={openSettings}
         >
           <SettingsIcon />
         </button>
@@ -158,7 +159,7 @@ export function Sidebar({ onAdd, onEdit, onDelete }: SidebarProps) {
           <HostItem
             key={h.id}
             host={h}
-            selected={page === "monitor" && selected === h.id}
+            selected={!settingsOpen && page === "monitor" && selected === h.id}
             onEdit={onEdit}
             onDelete={onDelete}
           />
@@ -182,8 +183,8 @@ export function Sidebar({ onAdd, onEdit, onDelete }: SidebarProps) {
         </button>
         <button
           type="button"
-          className={`side-nav-item${page === "settings" ? " selected" : ""}`}
-          onClick={() => showPage("settings")}
+          className={`side-nav-item${settingsOpen ? " selected" : ""}`}
+          onClick={openSettings}
         >
           <SettingsIcon />
           {t("sidebar.settings")}

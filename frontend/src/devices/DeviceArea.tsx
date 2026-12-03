@@ -9,7 +9,7 @@ import { scaleOwner } from "../chart/scale";
 import { EyeIcon, EyeOffIcon, GripIcon } from "../components/Icons";
 import { MaximizeButton } from "../components/MaximizeButton";
 import { useT, type Translator } from "../i18n";
-import { defaultCurves, setHiddenDevices, setScaleCurve, settingsStore, useCardsPerRow, useHostCurves, useScaleCurves, type DeviceKey } from "../state/app";
+import { defaultCurves, setHiddenDevices, setScaleCurve, settingsStore, uiStore, useCardsPerRow, useHostCurves, useScaleCurves, type DeviceKey } from "../state/app";
 import type { CardZoom } from "../state/maximize";
 import { useStore, type Store } from "../state/store";
 import {
@@ -328,7 +328,7 @@ function DeviceList({ hostID, list, onClose, anchor }: { hostID: string; list: D
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !uiStore.get().settingsOpen) {
         e.preventDefault();
         onClose();
       }

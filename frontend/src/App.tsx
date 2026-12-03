@@ -17,9 +17,10 @@ import { uiStore } from "./state/app";
 import { useStore } from "./state/store";
 
 // App 為主視窗: 左側為固定側欄, 右側為主區域, 主區域依側欄的選擇顯示監看畫面,
-// 記錄檔清單, 歷史畫面或設定頁面.
+// 記錄檔清單或歷史畫面, 設定頁面開啟時覆蓋於其上.
 export default function App() {
   const page = useStore(uiStore, (u) => u.page);
+  const settingsOpen = useStore(uiStore, (u) => u.settingsOpen);
   const [form, setForm] = useState<{ host: HostStatus | null } | null>(null);
   const [deleting, setDeleting] = useState<HostStatus | null>(null);
   const onAdd = useCallback(() => setForm({ host: null }), []);
@@ -29,10 +30,14 @@ export default function App() {
   return (
     <div className="app">
       <Sidebar onAdd={onAdd} onEdit={onEdit} onDelete={onDelete} />
-      {page === "monitor" && <MonitorView />}
-      {page === "recordings" && <RecordingsPage />}
-      {page === "history" && <HistoryView />}
-      {page === "settings" && <SettingsPage />}
+      <div className="main-stack">
+        <div className="main-base" {...(settingsOpen ? ({ inert: "" } as object) : {})}>
+          {page === "monitor" && <MonitorView />}
+          {page === "recordings" && <RecordingsPage />}
+          {page === "history" && <HistoryView />}
+        </div>
+        {settingsOpen && <SettingsPage />}
+      </div>
       {form && <HostForm host={form.host} onClose={() => setForm(null)} />}
       {deleting && <DeleteHostDialog host={deleting} onClose={() => setDeleting(null)} />}
       <PromptDialog />

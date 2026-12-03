@@ -16,6 +16,7 @@ import {
   setHistorySpan,
   settingsStore,
   showPage,
+  uiStore,
   type MaxSelection,
 } from "../state/app";
 import { useMaximized, zoomShown, type Zoom } from "../state/maximize";
@@ -82,7 +83,7 @@ export function HistoryView() {
   const maxSel = useStore(historyStore, (h) => h.maxSel);
   const loaded = useInfo(path);
 
-  // 有固定時刻且畫面上沒有對話框時, Esc 清除固定時刻. 以擷取階段監聽, 使對話框自己的
+  // 有固定時刻且畫面上沒有對話框與設定頁面時, Esc 清除固定時刻. 以擷取階段監聽, 使對話框自己的
   // Esc 處理先關閉對話框之前即可判斷. 曲線圖選取時段時的 Esc 只取消選取: 選取中, 或
   // 曲線圖已先處理並 preventDefault 時不清除.
   const selectingRef = useRef(false);
@@ -91,7 +92,7 @@ export function HistoryView() {
       return;
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !selectingRef.current && !document.querySelector('[role="dialog"]')) {
+      if (e.key === "Escape" && !e.defaultPrevented && !uiStore.get().settingsOpen && !selectingRef.current && !document.querySelector('[role="dialog"]')) {
         setHistoryPinned(null);
       }
     };

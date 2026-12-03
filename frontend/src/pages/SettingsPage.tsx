@@ -2,8 +2,10 @@ import { useId, type ReactNode } from "react";
 import type { Appearance, Curve, Language, SizeUnits } from "../api/types";
 import { allCurves, curveColor } from "../chart/gpuSeries";
 import { allCPUCurves, allMemoryCurves, allSystemCurves, cpuCurveColor, memoryCurveColor, systemCurveColor } from "../chart/hostSeries";
+import { CloseIcon } from "../components/Icons";
 import { useT } from "../i18n";
 import {
+  closeSettings,
   defaultCurves,
   setAppearance,
   setCPUCurves,
@@ -93,9 +95,12 @@ export function SettingsPage() {
   const curves = useStore(settingsStore, (s) => s?.curves) ?? defaultCurves;
   const hostCurves = useHostCurves();
   return (
-    <main className="main">
+    <main className="main settings-overlay">
       <div className="toolbar">
         <span className="toolbar-title">{t("page.settings")}</span>
+        <button type="button" className="icon-btn side-icon-btn toolbar-close" aria-label={t("settings.close")} title={t("settings.close")} onClick={closeSettings}>
+          <CloseIcon size={14} />
+        </button>
       </div>
       <div className="content">
         <div className="settings-card">

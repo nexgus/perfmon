@@ -35,10 +35,13 @@ import { setLanguage as applyLanguage } from "../i18n";
 import { setAppearance as applyAppearance } from "../theme";
 import { Store, useStore } from "./store";
 
-export type Page = "monitor" | "recordings" | "history" | "settings";
+export type Page = "monitor" | "recordings" | "history";
 
 export interface UIState {
+  // page 為主區域底層的畫面; 設定頁面開啟時仍保留於底下, 狀態不變.
   page: Page;
+  // settingsOpen 為設定頁面是否開啟並覆蓋整個主區域, 只存在於程式執行期間, 不存入設定檔.
+  settingsOpen: boolean;
   // selected 為監看畫面顯示中的主機, 亦為側欄標示為選取的主機; 只會是有分頁的主機,
   // 沒有任何分頁時為 null.
   selected: string | null;
@@ -111,7 +114,7 @@ export const hostsStore = new Store<HostStatus[]>([]);
 export const liveStore = new Store<Record<string, Live>>({});
 export const settingsStore = new Store<SettingsData | null>(null);
 export const choicesStore = new Store<Choices | null>(null);
-export const uiStore = new Store<UIState>({ page: "monitor", selected: null });
+export const uiStore = new Store<UIState>({ page: "monitor", settingsOpen: false, selected: null });
 const closedHistory: HistoryState = { path: null, left: null, all: true, spanMS: 300_000, pinned: null, maxSel: null };
 export const historyStore = new Store<HistoryState>(closedHistory);
 
@@ -148,7 +151,7 @@ export const uploadsStore = new Store<UploadNotice[]>([]);
 // quitStore 為等待使用者確認的結束要求; 再次要求結束時以新的要求取代.
 export const quitStore = new Store<QuitRequest | null>(null);
 
-// 主區域離開歷史畫面即關閉開啟中的記錄檔, 一併清除其顯示位置與固定時刻.
+// 主區域底層的畫面離開歷史畫面即關閉開啟中的記錄檔, 一併清除其顯示位置與固定時刻.
 uiStore.subscribe(() => {
   if (uiStore.get().page !== "history" && historyStore.get().path !== null) {
     historyStore.set(closedHistory);
@@ -335,7 +338,7 @@ export async function init(): Promise<() => void> {
     backend.on("monitor:upload", (n) => uploadsStore.update((list) => [...list, n])),
     backend.on("monitor:upload-closed", (c) => uploadsStore.update((list) => list.filter((n) => n.id !== c.id))),
     backend.on("app:quit-request", (q) => quitStore.set(q)),
-    backend.on("app:show-page", (p) => showPage(p.page)),
+    backend.on("app:show-page", () => openSettings()),
   ];
   const [settings, choices, hosts, lives] = await Promise.all([
     backend.getSettings(),
@@ -767,7 +770,7 @@ export async function connect(id: string): Promise<void> {
     updateTabs("kept", (ids) => ids.delete(id));
     updateTabs("opening", (ids) => ids.add(id));
   });
-  uiStore.update((u) => ({ ...u, page: "monitor", selected: id }));
+  uiStore.update((u) => ({ ...u, page: "monitor", settingsOpen: false, selected: id }));
   try {
     await backend.connect(id);
   } catch (err) {
@@ -801,17 +804,28 @@ export function closeTab(id: string): void {
 
 // 以下為畫面的切換.
 
+// showPage 於主區域顯示 page 並關閉設定頁面.
 export function showPage(page: Page): void {
-  uiStore.update((u) => ({ ...u, page }));
+  uiStore.update((u) => ({ ...u, page, settingsOpen: false }));
 }
 
-// selectHost 於主區域顯示監看畫面並切換至該主機的分頁; 該主機沒有分頁時不做任何改變.
+// openSettings 開啟設定頁面, 覆蓋於主區域底層的畫面之上; 已開啟時不做任何改變.
+export function openSettings(): void {
+  uiStore.update((u) => (u.settingsOpen ? u : { ...u, settingsOpen: true }));
+}
+
+// closeSettings 關閉設定頁面, 底層的畫面以原狀態重新顯示.
+export function closeSettings(): void {
+  uiStore.update((u) => (u.settingsOpen ? { ...u, settingsOpen: false } : u));
+}
+
+// selectHost 於主區域顯示監看畫面 (同時關閉設定頁面) 並切換至該主機的分頁; 該主機沒有分頁時不做任何改變.
 export function selectHost(id: string): void {
   const h = hostsStore.get().find((x) => x.id === id);
   if (!h || !hasTab(h, monitorTabsStore.get())) {
     return;
   }
-  uiStore.update((u) => ({ ...u, page: "monitor", selected: id }));
+  uiStore.update((u) => ({ ...u, page: "monitor", settingsOpen: false, selected: id }));
 }
 
 // showRecordings 為側欄 "記錄檔" 的行為: 顯示記錄檔清單的第一層 (主機清單).

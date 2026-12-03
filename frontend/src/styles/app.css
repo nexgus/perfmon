@@ -283,6 +283,31 @@ button:disabled {
   flex: none;
 }
 
+/* 主區域: 底層的畫面與覆蓋其上的設定頁面. 底層的畫面照常排版, 設定頁面以不透明背景絕對定位蓋住. */
+.main-stack {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+}
+
+.main-base {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+}
+
+.settings-overlay {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  z-index: 5;
+}
+
+.toolbar-close {
+  margin-left: auto;
+}
+
 .toolbar-title {
   font-size: 14px;
   font-weight: 600;
@@ -2650,14 +2675,14 @@ button.chart-legend-scale-icon:focus-visible {
 }
 
 /* 設定頁面. */
-/* 寬視窗時不再拉長, 使選項與標題的距離固定. */
 .settings-card {
   container: settings / inline-size;
-  max-width: 980px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
+  /* 視窗較矮時卡片維持內容高度, 由內容區上下捲動, 不被壓縮而裁去下方的設定項. */
+  flex-shrink: 0;
 }
 
 /* 標題與說明位於固定寬度的左欄, 選項緊接於其右並靠左對齊, 視線不必橫越整個畫面. */
