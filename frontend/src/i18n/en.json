@@ -83,6 +83,7 @@
 
   "curve.util": "Utilization",
   "curve.sm_util": "SM utilization",
+  "curve.sm_occupancy": "SM occupancy",
   "curve.tensor_util": "Tensor utilization",
   "curve.mem": "Memory",
   "curve.temp": "Temperature",
@@ -100,7 +101,6 @@
   "legend.sm_occupancy": "SM occ",
   "legend.clock_gpu": "GPU clock",
   "legend.clock_cpu": "CPU clock",
-  "legend.fullScale": "full scale {value}",
   "legend.scaleTip": "Show this curve's scale on the right",
   "legend.logical": "Logical CPU {id}",
   "legend.removeLogical": "Remove Logical CPU {id}",

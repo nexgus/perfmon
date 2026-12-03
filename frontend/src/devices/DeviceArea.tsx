@@ -2,16 +2,16 @@
 // 一張只有主要數值的精簡小卡; 兩者皆可拖曳以改變順序, 裝置小卡另可調整裝置區的高度 (見
 // devices/layout.ts). 監看畫面與歷史畫面共用.
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { Devices, ScaleKind } from "../api/types";
+import type { Curve, Devices, ScaleKind } from "../api/types";
 import { Chart, ChartLegend, type ChartData, type ChartEdge, type ChartLegendExtra, type ChartMarks, type ChartSeries } from "../chart/Chart";
 import type { SharedHover } from "../chart/hoverStore";
 import { scaleOwner } from "../chart/scale";
 import { EyeIcon, EyeOffIcon, GripIcon } from "../components/Icons";
 import { MaximizeButton } from "../components/MaximizeButton";
 import { useT, type Translator } from "../i18n";
-import { setHiddenDevices, setScaleCurve, useCardsPerRow, useScaleCurves, type DeviceKey } from "../state/app";
+import { defaultCurves, setHiddenDevices, setScaleCurve, settingsStore, useCardsPerRow, useHostCurves, useScaleCurves, type DeviceKey } from "../state/app";
 import type { CardZoom } from "../state/maximize";
-import type { Store } from "../state/store";
+import { useStore, type Store } from "../state/store";
 import {
   COMPACT_CARD_MIN,
   DEV_CARD_MIN,
@@ -86,32 +86,39 @@ const noScale = () => {};
 // scaleKinds 為各種裝置小卡記住右側刻度所屬曲線的種類; 記憶體小卡沒有換算曲線.
 const scaleKinds: Record<DeviceInfo["kind"], ScaleKind | null> = { sys: "system", cpu: "cpu", mem: null, gpu: "gpu" };
 
+// hasRightAxis 回傳一張小卡的曲線圖是否保留右側刻度欄: 該小卡於設定頁面勾選的曲線中, 至少有一條是
+// 該裝置能畫的換算曲線 (CPU 的溫度只在該 CPU 有溫度來源時算入). 判定只依勾選與裝置的靜態屬性,
+// 不依顯示範圍內是否有資料, 也不依右側刻度目前屬於哪條曲線, 捲動或切換刻度時寬度因此不跳動.
+// 記憶體小卡沒有換算曲線, 不保留.
+function hasRightAxis(d: DeviceInfo, host: ReturnType<typeof useHostCurves>, gpu: Curve[]): boolean {
+  switch (d.kind) {
+    case "sys":
+      return host.system.some((c) => c === "load" || c === "tasks");
+    case "cpu":
+      return host.cpu.some((c) => c === "clock" || (c === "temp" && !!d.cpu?.temp));
+    case "gpu":
+      return gpu.some((c) => c === "temp" || c === "fan" || c === "power" || c === "clock_gpu");
+    default:
+      return false;
+  }
+}
+
 // 按下小卡後移動超過此距離 (像素) 才開始移動小卡, 未超過就放開不改變排列.
 const DRAG_THRESHOLD = 4;
 
 // 曲線的數值列於讀數時, 讀數兼作圖例: 讀數的標籤前顯示曲線顏色的色塊, 圖例不列該曲線. 讀數無法
 // 表達的資訊才列於圖例: 沒有讀數的曲線 (CPU 時脈, GPU 時脈, 記憶體時脈與邏輯 CPU) 列出名稱與
 // 數值; 數值列於讀數的換算曲線 (CPU 與 GPU 的溫度, GPU 的風扇轉速與功耗, 系統的平均負載與程序與
-// 執行緒總數) 列出名稱與滿刻度說明, 數值不重複. 換算曲線另於圖例附刻度圖示.
+// 執行緒總數) 列出名稱, 數值不重複. 換算曲線另於圖例附刻度圖示.
 const inReadouts: Record<DeviceInfo["kind"], ReadonlySet<string>> = {
   sys: new Set(["pressure_cpu", "pressure_io", "pressure_memory"]),
   cpu: new Set(["util"]),
   mem: new Set(["ram", "swap"]),
-  gpu: new Set(["util", "sm_util", "tensor_util", "mem"]),
+  gpu: new Set(["util", "sm_util", "sm_occupancy", "tensor_util", "mem"]),
 };
 
-// 曲線未改變時沿用同一個集合與陣列, 讀數與曲線圖因此不因裝置區重繪而重繪.
-const drawnCache = new WeakMap<ChartSeries[], ReadonlySet<string>>();
+// 曲線未改變時沿用同一個陣列, 圖例因此不因裝置區重繪而重繪.
 const legendCache = new WeakMap<ChartSeries[], ChartSeries[]>();
-
-function drawnOf(series: ChartSeries[]): ReadonlySet<string> {
-  let s = drawnCache.get(series);
-  if (!s) {
-    s = new Set(series.map((x) => x.key));
-    drawnCache.set(series, s);
-  }
-  return s;
-}
 
 function legendOf(kind: DeviceInfo["kind"], series: ChartSeries[]): ChartSeries[] {
   let s = legendCache.get(series);
@@ -155,6 +162,8 @@ interface DeviceCardProps {
   // scaleKey 為右側刻度所屬曲線的 key, 沒有換算曲線時為 null; onScale 把右側刻度改為指定的曲線.
   scaleKey: string | null;
   onScale: (key: string) => void;
+  // rightAxis 為真時曲線圖保留右側刻度欄, 見 Chart 的同名參數.
+  rightAxis: boolean;
   marks: DeviceMarks | null;
   // placeholder 為真時此小卡正被拖曳, 其所在的格子即放開後的位置, 只顯示虛線框.
   placeholder: boolean;
@@ -171,8 +180,14 @@ interface DeviceCardProps {
 // 按住標題列放大按鍵與隱藏鍵以外的位置並拖曳即移動小卡. 圖例位於上段的底端, 沒有須列於圖例的
 // 項目時不顯示. 拖曳中被拖曳的小卡仍位於放開後的格子, 只以虛線框取代其外觀. 放大時標題列沒有
 // 拖曳把手, 不可拖曳, 也沒有隱藏鍵; 最左端為來源標示, 最右端為還原按鍵, 其左側為時間控制項.
+// 滑鼠移到上段中以 data-curve 標示的圖例項或讀數名稱時, 本小卡的曲線圖凸顯該曲線 (由名稱找曲線).
 const DeviceCard = memo(function DeviceCard(p: DeviceCardProps) {
   const t = useT();
+  const [named, setNamed] = useState<string | null>(null);
+  const onNameOver = (e: React.MouseEvent<HTMLElement>) => {
+    const key = (e.target as HTMLElement).closest<HTMLElement>("[data-curve]")?.dataset.curve ?? null;
+    setNamed(key);
+  };
   const c = p.chart;
   const own = p.marks?.device === p.device.key ? p.marks : null;
   const hide = t("device.hide", { label: p.label });
@@ -182,7 +197,7 @@ const DeviceCard = memo(function DeviceCard(p: DeviceCardProps) {
   useEffect(() => () => onWidth(0), [onWidth]);
   return (
     <section className={p.placeholder ? "card dev-card dev-placeholder" : "card dev-card"} data-key={p.device.key}>
-      <div className="dev-top">
+      <div className="dev-top" onMouseOver={onNameOver} onMouseLeave={() => setNamed(null)}>
         <div className={zoom ? "dev-head zoomed" : "dev-head"} onPointerDown={zoom ? undefined : (e) => p.onGrab(p.device.key, e)}>
           {zoom ? (
             zoom.source
@@ -232,7 +247,9 @@ const DeviceCard = memo(function DeviceCard(p: DeviceCardProps) {
           edge={c.edge}
           onZoom={c.onZoom}
           marks={own?.marks}
+          rightAxis={p.rightAxis}
           scaleKey={p.scaleKey}
+          highlight={named}
         />
       </div>
     </section>
@@ -581,6 +598,8 @@ export function DeviceArea(p: DeviceAreaProps) {
   const t = useT();
   const hidden = useHidden(p.hostID);
   const scaleCurves = useScaleCurves();
+  const hostCurves = useHostCurves();
+  const gpuCurves = useStore(settingsStore, (s) => s?.curves) ?? defaultCurves;
   const layout = useHostLayout(p.hostID);
   const setting = useCardsPerRow();
   const list = deviceList(p.devices);
@@ -838,10 +857,9 @@ export function DeviceArea(p: DeviceAreaProps) {
   const card = (d: DeviceInfo) => {
     const series = p.series.get(d.key) ?? noSeries;
     const kind = scaleKinds[d.kind];
-    const drawn = drawnOf(series);
     let readouts: ReactNode;
     if (d.kind === "sys") {
-      readouts = <SysReadouts system={r.system} load={r.load} drawn={drawn} />;
+      readouts = <SysReadouts system={r.system} load={r.load} />;
     } else if (d.kind === "cpu" && d.cpu) {
       const cpu = d.cpu;
       const logical = p.logical.get(d.id) ?? noLogical;
@@ -852,13 +870,12 @@ export function DeviceArea(p: DeviceAreaProps) {
           picks={logical.picks}
           max={logical.max}
           onToggle={(id) => toggleLogicalCurve(p.hostID, cpu, id, logical.max)}
-          drawn={drawn}
         />
       );
     } else if (d.kind === "mem") {
-      readouts = <MemReadouts memory={r.memory} drawn={drawn} />;
+      readouts = <MemReadouts memory={r.memory} />;
     } else if (d.gpu) {
-      readouts = <GpuReadouts device={d.gpu} gpu={r.gpu(d.id)} drawn={drawn} />;
+      readouts = <GpuReadouts device={d.gpu} gpu={r.gpu(d.id)} />;
     }
     return (
       <DeviceCard
@@ -873,6 +890,7 @@ export function DeviceArea(p: DeviceAreaProps) {
         legend={legendOf(d.kind, series)}
         scaleKey={kind ? scaleOwner(series, scaleCurves[kind]) : null}
         onScale={kind ? (key: string) => void setScaleCurve(kind, key) : noScale}
+        rightAxis={hasRightAxis(d, hostCurves, gpuCurves)}
         marks={p.marks}
         placeholder={d.key === moving}
         hostID={p.hostID}

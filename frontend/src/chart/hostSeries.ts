@@ -3,7 +3,7 @@ import type { CPU, CPUCurve, MemoryCurve, QueryResult, SeriesData, SystemCurve }
 import { logicalPicks, type LogicalShown } from "../devices/model";
 import type { Translator } from "../i18n";
 import type { ChartSeries } from "./Chart";
-import { hasValue, numText, scaledSeries } from "./scale";
+import { hasValue, numText, scaledSeries, unitOnly } from "./scale";
 
 // allSystemCurves, allCPUCurves 與 allMemoryCurves 為各小卡可畫的曲線, 亦為設定頁面清單, 圖例與
 // 曲線的繪製順序.
@@ -49,7 +49,7 @@ function percentSeries(res: QueryResult, key: string, color: string, label: stri
 }
 
 // sysSeries 回傳系統小卡的曲線, 依 allSystemCurves 的順序只含 curves 所列者. 三項壓力為百分比曲線;
-// 平均負載與程序與執行緒總數為換算曲線, 數值列於讀數, 圖例只列名稱與滿刻度說明. peak 為兩項換算
+// 平均負載與程序與執行緒總數為換算曲線, 數值列於讀數, 圖例只列名稱. peak 為兩項換算
 // 曲線的整檔最大值: undefined 表示查詢中, 此時不畫換算曲線; null 表示取不到, 以顯示範圍內的最大值
 // 代替.
 export function sysSeries(res: QueryResult, curves: SystemCurve[], peak: SystemPeak | null | undefined, t: Translator): ChartSeries[] {
@@ -76,7 +76,7 @@ export function sysSeries(res: QueryResult, curves: SystemCurve[], peak: SystemP
         }
         const label = t(c === "load" ? "legend.load" : "legend.tasks");
         const d = c === "load" ? s?.load1 : s?.tasks;
-        const x = scaledSeries({ key: c, color, label }, res, d, peak?.[c] ?? null, numText, t);
+        const x = scaledSeries({ key: c, color, label }, res, d, peak?.[c] ?? null, numText, "");
         if (x) {
           out.push(x);
         }
@@ -128,9 +128,10 @@ export function cpuCard(
     if (peak === undefined || (k === "temp" && !cpu.temp)) {
       continue;
     }
-    const unit = k === "temp" ? (v: number) => t("unit.celsius", { value: numText(v) }) : (v: number) => t("unit.mhz", { value: numText(v) });
+    const unitKey = k === "temp" ? "unit.celsius" : "unit.mhz";
+    const unit = (v: number) => t(unitKey, { value: numText(v) });
     const label = t(k === "temp" ? "legend.temp" : "legend.clock_cpu");
-    const x = scaledSeries({ key: k, color, label }, res, k === "temp" ? c?.temp : c?.clock, peak?.[k] ?? null, unit, t);
+    const x = scaledSeries({ key: k, color, label }, res, k === "temp" ? c?.temp : c?.clock, peak?.[k] ?? null, unit, unitOnly(t, unitKey));
     if (x) {
       out.push(x);
     }

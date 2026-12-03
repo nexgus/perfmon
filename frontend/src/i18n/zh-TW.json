@@ -80,6 +80,7 @@
 
   "curve.util": "使用率",
   "curve.sm_util": "SM 使用率",
+  "curve.sm_occupancy": "SM 佔用率",
   "curve.tensor_util": "張量使用率",
   "curve.mem": "記憶體",
   "curve.temp": "溫度",
@@ -97,7 +98,6 @@
   "legend.sm_occupancy": "SM 佔用率",
   "legend.clock_gpu": "GPU 時脈",
   "legend.clock_cpu": "CPU 時脈",
-  "legend.fullScale": "滿刻度 {value}",
   "legend.scaleTip": "在右側顯示此曲線的刻度",
   "legend.logical": "邏輯 CPU {id}",
   "legend.removeLogical": "移除邏輯 CPU {id}",

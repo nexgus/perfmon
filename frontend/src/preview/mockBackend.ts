@@ -284,7 +284,7 @@ const settings: SettingsData = {
 };
 
 const choices: Choices = {
-  curves: ["util", "sm_util", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu"],
+  curves: ["util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu"],
   min_span_ms: 60_000,
   max_monitor_span_ms: 86_400_000,
   system_curves: ["pressure_cpu", "pressure_io", "pressure_memory", "load", "tasks"],

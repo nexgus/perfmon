@@ -2,15 +2,16 @@
 import type { Curve, Device, Field, Gap, QueryResult, SeriesValues } from "../api/types";
 import type { Translator } from "../i18n";
 import type { ChartData, ChartGap, ChartSeries } from "./Chart";
-import { hasValue, numText, scaled, scaledSeries } from "./scale";
+import { hasValue, numText, scaled, scaledSeries, unitOnly } from "./scale";
 
 // allCurves 為曲線選單的順序, 亦為圖例與曲線的繪製順序.
-export const allCurves: Curve[] = ["util", "sm_util", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu"];
+export const allCurves: Curve[] = ["util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu"];
 
 // curveColor 為各曲線固定的顏色 (CSS 變數名稱), 與是否被選取無關.
 export const curveColor: Record<Curve, string> = {
   util: "--curve-1",
   sm_util: "--curve-3",
+  sm_occupancy: "--curve-6",
   tensor_util: "--curve-4",
   mem: "--curve-2",
   temp: "--curve-9",
@@ -22,6 +23,7 @@ export const curveColor: Record<Curve, string> = {
 export const curveField: Record<Curve, Field> = {
   util: "util",
   sm_util: "sm_util",
+  sm_occupancy: "sm_occupancy",
   tensor_util: "tensor_util",
   mem: "mem_used",
   temp: "temp",
@@ -62,7 +64,7 @@ export function toChartData(res: QueryResult, t: Translator, extraGaps: ChartGap
 // FileMaxValues 為單張 GPU 各欄位於整個記錄檔的最大值 (原始取樣值).
 export type FileMaxValues = Partial<Record<Field, number>>;
 
-// gpuSeries 回傳一張 GPU 的曲線. 使用率與記憶體佔比以 0 至 100 為縱軸; SM 使用率與張量使用率
+// gpuSeries 回傳一張 GPU 的曲線. 使用率與記憶體佔比以 0 至 100 為縱軸; SM 使用率, SM 佔用率與張量使用率
 // 同為百分比, 直接對應 0 至 100, 但顯示範圍內沒有值時不畫. 溫度, 風扇轉速, 功耗與 GPU 時脈為
 // 換算曲線, 滿刻度見 chart/scale.ts 的 scaledSeries; 硬體回報的上限不作為滿刻度.
 //
@@ -87,7 +89,7 @@ export function gpuSeries(
     const d = g?.fields[curveField[c]] ?? null;
     const avg = d?.avg ?? res.times.map(() => null);
     const base = { key: c, color: curveColor[c], label: t(`legend.${c}`) };
-    if (c === "util" || c === "sm_util" || c === "tensor_util") {
+    if (c === "util" || c === "sm_util" || c === "sm_occupancy" || c === "tensor_util") {
       if (c !== "util" && !hasValue(d)) {
         continue;
       }
@@ -113,7 +115,7 @@ export function gpuSeries(
       continue;
     }
     const unitKey = c === "temp" ? "unit.celsius" : c === "fan" ? "unit.percent" : c === "power" ? "unit.watt" : "unit.mhz";
-    const s = scaledSeries(base, res, d, fileMax?.[curveField[c]] ?? null, (v) => t(unitKey, { value: numText(v) }), t);
+    const s = scaledSeries(base, res, d, fileMax?.[curveField[c]] ?? null, (v) => t(unitKey, { value: numText(v) }), unitOnly(t, unitKey));
     if (s) {
       out.push(s);
     }

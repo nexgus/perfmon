@@ -6,7 +6,7 @@ export type HostState = "disconnected" | "connecting" | "connected" | "reconnect
 export type Appearance = "system" | "light" | "dark";
 export type Language = "en" | "zh-TW";
 export type SizeUnits = "binary" | "decimal";
-export type Curve = "util" | "sm_util" | "tensor_util" | "mem" | "temp" | "fan" | "power" | "clock_gpu";
+export type Curve = "util" | "sm_util" | "sm_occupancy" | "tensor_util" | "mem" | "temp" | "fan" | "power" | "clock_gpu";
 // SystemCurve, CPUCurve 與 MemoryCurve 依序為系統小卡, CPU 小卡與記憶體小卡曲線圖可畫的曲線.
 // ScaleKind 為有換算曲線的小卡種類, 右側刻度所屬的曲線依此種類各記住一條.
 export type SystemCurve = "pressure_cpu" | "pressure_io" | "pressure_memory" | "load" | "tasks";

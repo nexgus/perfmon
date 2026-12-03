@@ -1324,6 +1324,11 @@ html.moving-card * {
   row-gap: 3px;
 }
 
+/* 沒有換算曲線的小卡不保留右側刻度欄, 繪圖區延伸至右緣. */
+.chart.no-right {
+  grid-template-columns: 22px minmax(0, 1fr);
+}
+
 /* 圖例由呼叫端放置, 過長時換行. */
 .chart-legend {
   display: flex;
@@ -1389,11 +1394,6 @@ button.chart-legend-scale-icon:focus-visible {
   outline-offset: 1px;
 }
 
-.chart-legend-scale {
-  color: var(--text-3);
-  white-space: pre;
-}
-
 .chart-legend-remove {
   width: 16px;
   height: 16px;
@@ -1431,14 +1431,25 @@ button.chart-legend-scale-icon:focus-visible {
   color: var(--text-3);
 }
 
-/* 右側刻度的寬度容納最長的刻度文字, 例如 "12000 MHz" (9 個字元); 文字的顏色為所屬曲線的顏色,
-   由程式設定. */
+/* 右側刻度只寫數字, 寬度至少容納 5 位數, 例如 "12000"; 更長的數字使欄位隨之加寬. 文字的顏色為
+   所屬曲線的顏色, 由程式設定. */
 .chart-yaxis-right {
-  min-width: 9ch;
+  min-width: 5ch;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   align-items: flex-start;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+/* 右側刻度的單位位於刻度欄下方, 與時間軸同一列, 與刻度數字靠左對齊. */
+.chart-yaxis-unit {
+  grid-row: 2;
+  grid-column: 3;
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1;
@@ -1609,10 +1620,12 @@ button.chart-legend-scale-icon:focus-visible {
   white-space: nowrap;
 }
 
-/* 游標下方的時刻標籤, 位於時間軸上, 以外框與刻度文字區別; 位置與寬度由程式決定, 限制於
-   繪圖區內. */
-.chart-xaxis > .chart-time {
+/* 游標下方的時刻標籤, 位於時間軸上, 以外框與刻度文字區別; 位置與最大寬度由程式決定, 限制於
+   繪圖區內. 時刻之後依序為滑鼠所指的曲線與 "+N", 只有名稱可收縮, 以省略號截斷. */
+.chart-xaxis .chart-time {
   top: -3px;
+  display: flex;
+  align-items: center;
   box-sizing: border-box;
   height: 15px;
   padding: 0 4px;
@@ -1621,8 +1634,60 @@ button.chart-legend-scale-icon:focus-visible {
   background: var(--surface);
   color: var(--text);
   line-height: 13px;
-  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
   transform: none;
+}
+
+.chart-time-clock {
+  flex: none;
+}
+
+/* 時刻標籤中滑鼠所指的曲線, 依序為曲線顏色的色塊與名稱, 字型與圖例相同. */
+.chart-time-curve {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-left: 6px;
+  font-family: var(--font-sans);
+}
+
+.chart-time-swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 2px;
+}
+
+.chart-time-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 列不下的曲線數, 字型與名稱相同, 不加色塊. */
+.chart-time-more {
+  flex: none;
+  margin-left: 6px;
+  font-family: var(--font-sans);
+}
+
+/* 量測時刻標籤寬度用的隱藏複本, 包在不佔空間的容器內, 不影響版面與捲動範圍. */
+.chart-xaxis > .chart-time-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.chart-time-measure > .chart-time {
+  position: absolute;
+  left: 0;
+  width: max-content;
 }
 
 /* 程序卡片. 展開時取得內容區中裝置區下方剩餘的高度, 卡片底緣貼齊內容區底部; 裝置區為預設高度時

@@ -2,7 +2,7 @@
 // 畫於曲線圖; 滿刻度依該項數值於整個記錄檔的最大值往上取整齊的數值 (規格 6.2 的 "曲線圖").
 // GPU, 實體 CPU 與系統的換算曲線共用本檔案的規則.
 import type { QueryResult, SeriesData, SeriesValues } from "../api/types";
-import type { Translator } from "../i18n";
+import type { MessageKey, Translator } from "../i18n";
 import type { ChartSeries } from "./Chart";
 
 // niceMantissas 為滿刻度的有效數字乘以 10 後的整數, 依序為 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8;
@@ -30,6 +30,11 @@ export function niceFull(max: number): number {
 // numText 回傳刻度數值的文字, 不帶浮點誤差, 例如 0.75 與 2500.
 export function numText(v: number): string {
   return String(Number(v.toPrecision(6)));
+}
+
+// unitOnly 回傳單位字串 key 去掉數值後的單位文字, 例如 "unit.mhz" 為 "MHz", 用於右側刻度下方的單位.
+export function unitOnly(t: Translator, key: MessageKey): string {
+  return t(key, { value: "" }).trim();
 }
 
 export function maxOf(...arrays: (SeriesValues | undefined)[]): number | null {
@@ -61,15 +66,16 @@ export function scaled(a: SeriesValues | undefined, full: number): SeriesValues 
 // scaledSeries 回傳一條換算曲線; 顯示範圍內沒有任何數值時回傳 null, 不畫. peak 為該項數值於整個
 // 記錄檔的最大值, null 表示取不到 (歷史畫面的計算失敗, 或監看畫面沒有寫入中的記錄檔), 此時以
 // 顯示範圍內的最大值代替; 顯示範圍內的數值大於 peak 時 (監看畫面最新的最大值尚未送達) 以前者
-// 為準, 使曲線不超出繪圖區. unit 回傳數值附單位的文字, 寫法與圖例數值相同, 用於右側刻度與滿刻度
-// 說明. base 為曲線的識別, 顏色與名稱.
+// 為準, 使曲線不超出繪圖區. unit 回傳數值附單位的文字, 寫法與圖例數值相同, 用於圖例數值的寬度;
+// unitLabel 為單位本身的文字, 例如 "MHz", 沒有單位時為空字串. 右側刻度只寫數字, 單位另列於
+// 刻度欄的下方. base 為曲線的識別, 顏色與名稱.
 export function scaledSeries(
   base: { key: string; color: string; label: string },
   res: QueryResult,
   d: SeriesData | null | undefined,
   peak: number | null,
   unit: (v: number) => string,
-  t: Translator,
+  unitLabel: string,
 ): ChartSeries | null {
   if (!d || !hasValue(d)) {
     return null;
@@ -79,8 +85,8 @@ export function scaledSeries(
   const full = niceFull(Math.max(peak ?? inView, inView));
   return {
     ...base,
-    scaleLabel: t("legend.fullScale", { value: unit(full) }),
-    scale: [unit(0), unit(full / 2), unit(full)],
+    scale: [numText(0), numText(full / 2), numText(full)],
+    scaleUnit: unitLabel,
     avg: scaled(avg, full) as SeriesValues,
     min: scaled(d.min, full),
     max: scaled(d.max, full),

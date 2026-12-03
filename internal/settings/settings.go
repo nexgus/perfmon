@@ -72,6 +72,7 @@ type Curve string
 const (
 	CurveUtil       Curve = "util"
 	CurveSMUtil     Curve = "sm_util"
+	CurveSMOcc      Curve = "sm_occupancy"
 	CurveTensorUtil Curve = "tensor_util"
 	CurveMem        Curve = "mem"
 	CurveTemp       Curve = "temp"
@@ -84,7 +85,7 @@ const (
 
 // AllCurves 回傳所有可選的曲線.
 func AllCurves() []Curve {
-	return []Curve{CurveUtil, CurveSMUtil, CurveTensorUtil, CurveMem,
+	return []Curve{CurveUtil, CurveSMUtil, CurveSMOcc, CurveTensorUtil, CurveMem,
 		CurveTemp, CurveFan, CurvePower, CurveClockGPU}
 }
 

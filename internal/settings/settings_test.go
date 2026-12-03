@@ -45,10 +45,10 @@ func TestDefaults(t *testing.T) {
 	if !reflect.DeepEqual(d.Curves, []Curve{CurveUtil, CurveMem}) {
 		t.Errorf("curves = %v", d.Curves)
 	}
-	if len(AllCurves()) != 8 {
+	if len(AllCurves()) != 9 {
 		t.Errorf("option counts wrong")
 	}
-	want := []Curve{"util", "sm_util", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu"}
+	want := []Curve{"util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu"}
 	if !reflect.DeepEqual(AllCurves(), want) {
 		t.Errorf("AllCurves = %v, want %v", AllCurves(), want)
 	}
@@ -317,8 +317,8 @@ func TestSetterRanges(t *testing.T) {
 	if err := s.SetCurves([]Curve{"bogus"}); err == nil {
 		t.Error("unknown curve accepted")
 	}
-	if err := s.SetCurves([]Curve{"sm_occupancy"}); err == nil {
-		t.Error("sm_occupancy accepted")
+	if err := s.SetCurves([]Curve{CurveSMOcc}); err != nil {
+		t.Errorf("sm_occupancy rejected: %v", err)
 	}
 	if err := s.SetCurves([]Curve{"clock_mem"}); err == nil {
 		t.Error("clock_mem accepted")
@@ -545,7 +545,7 @@ func TestLoadDropsRemovedCurves(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, `{"curves":["temp","util","sm_occupancy","power","sm_util","mem","fan","clock_mem","tensor_util","clock_gpu","util"]}`)
 	s := mustOpen(t, dir)
-	want := []Curve{CurveTemp, CurveUtil, CurvePower, CurveSMUtil, CurveMem, CurveFan, CurveTensorUtil, CurveClockGPU}
+	want := []Curve{CurveTemp, CurveUtil, CurveSMOcc, CurvePower, CurveSMUtil, CurveMem, CurveFan, CurveTensorUtil, CurveClockGPU}
 	if got := s.Snapshot().Curves; !reflect.DeepEqual(got, want) {
 		t.Errorf("curves = %v, want %v", got, want)
 	}

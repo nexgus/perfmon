@@ -14,11 +14,12 @@ export interface ChartSeries {
   key: string;
   // color 為曲線顏色的 CSS 變數名稱, 例如 "--curve-1".
   color: string;
-  // label 為圖例的名稱; scaleLabel 為圖例中滿刻度的說明, 可省略.
+  // label 為圖例的名稱.
   label: string;
-  scaleLabel?: string;
-  // scale 只於換算曲線提供, 依序為 0, 滿刻度的一半與滿刻度的文字 (附單位), 用於右側刻度.
+  // scale 只於換算曲線提供, 依序為 0, 滿刻度的一半與滿刻度的數字文字, 用於右側刻度; scaleUnit 為
+  // 其單位, 顯示於右側刻度欄的下方, 沒有單位時為空字串.
   scale?: [string, string, string];
+  scaleUnit?: string;
   // avg 為已換算至 0 至 100 的平均值, min 與 max 為降採樣時的最小與最大值, 長度皆
   // 與 ChartData.times 相同; 留空的位置為 null.
   avg: (number | null)[];
@@ -94,8 +95,14 @@ export interface ChartProps {
   onZoom?: (factor: number, at: number) => void;
   // marks 為時段標記, 省略時不畫.
   marks?: ChartMarks | null;
+  // rightAxis 為真時保留右側刻度欄, 否則不保留, 繪圖區延伸至右緣. 由呼叫端依該小卡勾選的曲線
+  // 決定, 見 devices/DeviceArea.tsx.
+  rightAxis: boolean;
   // scaleKey 為右側刻度所屬曲線的 key, 該曲線須有 scale; null 或省略時右側刻度留白, 寬度仍保留.
   scaleKey?: string | null;
+  // highlight 為由名稱找曲線所凸顯的曲線 key, 即滑鼠所在的圖例項或讀數名稱; 該曲線未畫出, null 或
+  // 省略時不凸顯. 滑鼠在本張圖的繪圖區時改依滑鼠所指的曲線凸顯.
+  highlight?: string | null;
 }
 
 // ChartEdge 為曲線圖的橫向捲動介面. canLeft 與 canRight 表示該側還有資料可捲動.
@@ -132,8 +139,6 @@ export interface ChartEdge {
 // 間距, 單位皆為像素.
 const TICK_CHAR = 6;
 const TICK_GAP = 16;
-// 游標下方時刻標籤的左右內距與外框寬度之和 (像素).
-const CURSOR_LABEL_PAD = 10;
 // CURSOR_SNAP_PX 為游標吸附取樣點的最大距離 (像素). 讀數取滑鼠所指時刻的數值時使用同一個
 // 距離, 使讀數有值與曲線圖畫出游標的條件一致.
 export const CURSOR_SNAP_PX = 8;
@@ -186,19 +191,35 @@ function cssVar(el: Element, name: string): string {
 }
 
 // Hover 為一張曲線圖的游標. 有取樣點時 t 為游標所吸附的取樣點的時刻, x 為其位置; 位於
-// 無資料時段時 t 為 null, gap 為該時段, 只畫說明框, 不畫游標與時刻標籤.
+// 無資料時段時 t 為 null, gap 為該時段, 只畫說明框, 不畫游標與時刻標籤. i 為所吸附的取樣點的
+// 序號, 位於無資料時段時為 -1; y 為滑鼠相對於繪圖區頂端的縱座標, 只於滑鼠在本張圖上時提供,
+// 其餘為 null.
 interface Hover {
   x: number;
   t: number | null;
   gap: ChartGap | null;
+  i: number;
+  y: number | null;
 }
 
 // 重疊的曲線輪流上色時, 每個色段沿橫軸的長度 (CSS 像素); 不隨縮放或顯示範圍改變.
 const OVERLAP_STRIPE = 10;
 // 曲線線寬 (CSS 像素), 亦為判定兩條曲線於畫面上重疊的垂直距離門檻.
 const LINE_WIDTH = 1.5;
-// 重疊判定以位元遮罩記錄同組成員, 曲線數超過此值時不進行輪流上色.
+// 重疊判定以位元遮罩記錄同組成員, 曲線數超過此值時不進行輪流上色, 也不凸顯.
 const MAX_OVERLAP_SERIES = 16;
+// 凸顯的曲線的線寬, 以及其餘曲線改為淡色時的不透明度 (淡色帶另乘以此值).
+const HIGHLIGHT_WIDTH = 2.5;
+const FADED_ALPHA = 0.3;
+// 滑鼠與曲線的垂直距離 (像素) 超過此值時, 由曲線找名稱不凸顯該曲線.
+const HIGHLIGHT_PX = 8;
+// 繪圖區上下各保留的距離 (像素), 使位於 0 與 100 的曲線不被 canvas 的邊緣裁切.
+const PLOT_PAD = 1.5;
+
+// yScale 回傳把 0 至 100 的值換算為繪圖區縱座標的函數, 繪製與滑鼠的距離判定共用.
+function yScale(height: number): (v: number) => number {
+  return (v) => PLOT_PAD + (1 - v / 100) * (height - 2 * PLOT_PAD);
+}
 
 function isBreak(breaks: Set<number>, i: number): boolean {
   return breaks.has(i);
@@ -312,6 +333,7 @@ function drawStripes(
   }
 }
 
+// draw 繪製整張曲線圖. overlap 為 overlapMasks 的結果; hl 為凸顯的曲線 (series 序號的位元遮罩), 0 為不凸顯.
 function draw(
   canvas: HTMLCanvasElement,
   width: number,
@@ -321,6 +343,8 @@ function draw(
   data: ChartData | null,
   series: ChartSeries[],
   marks: ChartMarks | null | undefined,
+  overlap: Uint16Array | null,
+  hl: number,
 ): void {
   const dpr = window.devicePixelRatio || 1;
   const w = Math.max(1, Math.round(width * dpr));
@@ -336,9 +360,8 @@ function draw(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
   const span = Math.max(1, to - from);
-  const pad = 1.5;
   const xOf = (t: number) => ((t - from) / span) * width;
-  const yOf = (v: number) => pad + (1 - v / 100) * (height - 2 * pad);
+  const yOf = yScale(height);
 
   ctx.strokeStyle = cssVar(canvas, "--grid");
   ctx.lineWidth = 1;
@@ -396,82 +419,99 @@ function draw(
   };
 
   const colors = series.map((s) => cssVar(canvas, s.color));
-  const overlap = overlapMasks(series, n, breaks, yOf);
   // 色段相位錨定於絕對時刻: 顯示範圍左緣的絕對像素位移拆成整數個色段與餘數, 以免大數相加損失精度.
   const shift = (from / span) * width;
   const shiftIdx = Math.floor(shift / OVERLAP_STRIPE);
   const shiftFrac = shift - shiftIdx * OVERLAP_STRIPE;
 
-  for (const s of series) {
-    const color = cssVar(canvas, s.color);
-    if (data.binned && s.min && s.max) {
-      const lo = s.min;
-      const hi = s.max;
-      ctx.globalAlpha = bandOpacity;
+  // 凸顯時先以淡色畫其餘曲線, 再以粗線把凸顯的曲線畫在其上. 輪流上色只在同一輪的曲線之間進行,
+  // 多條凸顯的曲線重疊時因此仍各自看得到.
+  const passes =
+    hl === 0
+      ? [{ mask: -1, alpha: 1, lineWidth: LINE_WIDTH }]
+      : [
+          { mask: ~hl, alpha: FADED_ALPHA, lineWidth: LINE_WIDTH },
+          { mask: hl, alpha: 1, lineWidth: HIGHLIGHT_WIDTH },
+        ];
+  for (const pass of passes) {
+    series.forEach((s, sk) => {
+      if (pass.mask !== -1 && !(pass.mask & (1 << sk))) {
+        return;
+      }
+      const color = colors[sk];
+      if (data.binned && s.min && s.max) {
+        const lo = s.min;
+        const hi = s.max;
+        ctx.globalAlpha = bandOpacity * pass.alpha;
+        ctx.fillStyle = color;
+        for (const [a, b] of segments(s.avg)) {
+          ctx.beginPath();
+          for (let i = a; i <= b; i++) {
+            const v = hi[i] ?? s.avg[i] ?? 0;
+            if (i === a) {
+              ctx.moveTo(xs[i] - (a === b ? 0.75 : 0), yOf(v));
+            } else {
+              ctx.lineTo(xs[i], yOf(v));
+            }
+          }
+          if (a === b) {
+            ctx.lineTo(xs[a] + 0.75, yOf(hi[a] ?? s.avg[a] ?? 0));
+            ctx.lineTo(xs[a] + 0.75, yOf(lo[a] ?? s.avg[a] ?? 0));
+          }
+          for (let i = b; i >= a; i--) {
+            const v = lo[i] ?? s.avg[i] ?? 0;
+            ctx.lineTo(xs[i] - (a === b && i === a ? 0.75 : 0), yOf(v));
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = pass.alpha;
+      ctx.strokeStyle = color;
       ctx.fillStyle = color;
+      ctx.lineWidth = pass.lineWidth;
+      ctx.lineJoin = "round";
+      const base = sk * n;
       for (const [a, b] of segments(s.avg)) {
-        ctx.beginPath();
-        for (let i = a; i <= b; i++) {
-          const v = hi[i] ?? s.avg[i] ?? 0;
-          if (i === a) {
-            ctx.moveTo(xs[i] - (a === b ? 0.75 : 0), yOf(v));
-          } else {
-            ctx.lineTo(xs[i], yOf(v));
-          }
-        }
         if (a === b) {
-          ctx.lineTo(xs[a] + 0.75, yOf(hi[a] ?? s.avg[a] ?? 0));
-          ctx.lineTo(xs[a] + 0.75, yOf(lo[a] ?? s.avg[a] ?? 0));
-        }
-        for (let i = b; i >= a; i--) {
-          const v = lo[i] ?? s.avg[i] ?? 0;
-          ctx.lineTo(xs[i] - (a === b && i === a ? 0.75 : 0), yOf(v));
-        }
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-    }
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = LINE_WIDTH;
-    ctx.lineJoin = "round";
-    const sk = series.indexOf(s);
-    const base = sk * n;
-    for (const [a, b] of segments(s.avg)) {
-      if (a === b) {
-        ctx.beginPath();
-        ctx.arc(xs[a], yOf(s.avg[a] as number), 1.25, 0, Math.PI * 2);
-        ctx.fill();
-        continue;
-      }
-      let open = false;
-      for (let i = a; i < b; i++) {
-        const mask = overlap ? overlap[base + i] : 0;
-        if (mask === 0) {
-          if (!open) {
-            ctx.beginPath();
-            ctx.moveTo(xs[i], yOf(s.avg[i] as number));
-            open = true;
-          }
-          ctx.lineTo(xs[i + 1], yOf(s.avg[i + 1] as number));
+          ctx.beginPath();
+          ctx.arc(xs[a], yOf(s.avg[a] as number), (1.25 * pass.lineWidth) / LINE_WIDTH, 0, Math.PI * 2);
+          ctx.fill();
           continue;
+        }
+        let open = false;
+        for (let i = a; i < b; i++) {
+          // 只保留同一輪的成員; 剩下不到兩條時照常畫出.
+          let mask = overlap ? overlap[base + i] & pass.mask : 0;
+          if ((mask & (mask - 1)) === 0) {
+            mask = 0;
+          }
+          if (mask === 0) {
+            if (!open) {
+              ctx.beginPath();
+              ctx.moveTo(xs[i], yOf(s.avg[i] as number));
+              open = true;
+            }
+            ctx.lineTo(xs[i + 1], yOf(s.avg[i + 1] as number));
+            continue;
+          }
+          if (open) {
+            ctx.stroke();
+            open = false;
+          }
+          if ((mask & -mask) !== 1 << sk) {
+            continue;
+          }
+          drawStripes(ctx, mask, colors, xs[i], yOf(s.avg[i] as number), xs[i + 1], yOf(s.avg[i + 1] as number), shiftIdx, shiftFrac);
+          ctx.strokeStyle = color;
         }
         if (open) {
           ctx.stroke();
-          open = false;
         }
-        if ((mask & -mask) !== 1 << sk) {
-          continue;
-        }
-        drawStripes(ctx, mask, colors, xs[i], yOf(s.avg[i] as number), xs[i + 1], yOf(s.avg[i + 1] as number), shiftIdx, shiftFrac);
-        ctx.strokeStyle = color;
       }
-      if (open) {
-        ctx.stroke();
-      }
-    }
+    });
   }
+  ctx.globalAlpha = 1;
 
   // 時段標記畫在曲線之上; 寬度不足最小寬度時以該段的中點為中心加寬, 不超出繪圖區.
   if (marks && marks.runs.length > 0) {
@@ -521,6 +561,48 @@ function nearestIndex(d: ChartData, series: ChartSeries[], t: number, maxDist: n
   return bestDist <= maxDist ? best : -1;
 }
 
+// nearestCurves 回傳由曲線找名稱所凸顯的曲線, 以 series 序號的位元遮罩表示, 沒有時為 0. 先取第 i 點上
+// 與滑鼠 (縱座標 y) 垂直距離最小的曲線, 距離以平均值的位置計算, 超過 HIGHLIGHT_PX 即為 0; 再加入
+// 第 i 點左右兩個線段上與它重疊的曲線, 重疊依 overlapMasks 判定, 與輪流上色一致.
+function nearestCurves(
+  series: ChartSeries[],
+  overlap: Uint16Array | null,
+  n: number,
+  i: number,
+  y: number,
+  yOf: (v: number) => number,
+): number {
+  if (series.length > MAX_OVERLAP_SERIES) {
+    return 0;
+  }
+  let best = -1;
+  let bestDist = Infinity;
+  series.forEach((s, k) => {
+    const v = s.avg[i];
+    if (v === null || v === undefined) {
+      return;
+    }
+    const dist = Math.abs(yOf(v) - y);
+    if (dist < bestDist) {
+      best = k;
+      bestDist = dist;
+    }
+  });
+  if (best < 0 || bestDist > HIGHLIGHT_PX) {
+    return 0;
+  }
+  let mask = 1 << best;
+  if (overlap) {
+    if (i < n - 1) {
+      mask |= overlap[best * n + i];
+    }
+    if (i > 0) {
+      mask |= overlap[best * n + i - 1];
+    }
+  }
+  return mask;
+}
+
 interface TimeTick {
   // t 為刻度的時刻 (Unix 微秒), x 為其於繪圖區的水平位置 (像素).
   t: number;
@@ -565,11 +647,12 @@ function timeTicks(from: number, to: number, width: number): TimeTick[] {
   return out;
 }
 
-// ChartLegend 為曲線圖的圖例, 每項依序為曲線顏色, 刻度圖示 (只有換算曲線), 名稱與數值, 其後為
-// 滿刻度說明, 可移除的曲線於數值右側另有 ✕ 按鍵. values 為各曲線 (以 key 為鍵) 的數值文字, null
+// ChartLegend 為曲線圖的圖例, 每項依序為曲線顏色, 刻度圖示 (只有換算曲線), 名稱與數值, 可移除的
+// 曲線於數值右側另有 ✕ 按鍵. values 為各曲線 (以 key 為鍵) 的數值文字, null
 // 為沒有數值, 此時以淡色顯示 naText; values 中沒有該鍵時不顯示數值, 例如數值已列於讀數的曲線.
 // 數值的寬度依 widest 固定. 刻度圖示於右側刻度所屬的曲線 (scaleKey) 為實心, 其餘為空心; 空心圖示
 // 為按鍵, 點選即以 onScale 回報該曲線, 滑鼠停留時提示 scaleTip. 圖例由呼叫端放置於繪圖區上方.
+// 曲線的各項以 data-curve 標示曲線的 key, 供呼叫端判定滑鼠所在的項目以凸顯該曲線; extra 不是曲線, 不標示.
 export const ChartLegend = memo(function ChartLegend({
   series,
   values,
@@ -592,7 +675,7 @@ export const ChartLegend = memo(function ChartLegend({
       {series.map((s) => {
         const v = values[s.key] ?? null;
         return (
-          <span key={s.key} className="chart-legend-item">
+          <span key={s.key} className="chart-legend-item" data-curve={s.key}>
             <span className="chart-legend-swatch" style={{ background: `var(${s.color})` }} />
             {s.scale &&
               (s.key === scaleKey ? (
@@ -620,7 +703,6 @@ export const ChartLegend = memo(function ChartLegend({
                 {v ?? naText}
               </span>
             )}
-            {s.scaleLabel && <span className="chart-legend-scale">({s.scaleLabel})</span>}
             {s.onRemove && (
               <button
                 type="button"
@@ -646,7 +728,25 @@ export const ChartLegend = memo(function ChartLegend({
 });
 
 // 曲線圖的高度由外層的版面決定, 繪圖區的寬與高皆隨外框改變而重繪.
-function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hoverStore, cursorDate, pinned, onPin, edge, onZoom, marks, scaleKey }: ChartProps) {
+function ChartImpl({
+  from,
+  to,
+  data,
+  series,
+  ariaLabel,
+  gapTitle,
+  onWidth,
+  hoverStore,
+  cursorDate,
+  pinned,
+  onPin,
+  edge,
+  onZoom,
+  marks,
+  rightAxis,
+  scaleKey,
+  highlight,
+}: ChartProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -654,6 +754,8 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
   const [theme, setTheme] = useState(0);
   const [hover, setHover] = useState<Hover | null>(null);
   const pointer = useRef<number | null>(null);
+  // pointerY 為滑鼠相對於繪圖區頂端的縱座標, 滑鼠不在本張圖上時為 null.
+  const pointerY = useRef<number | null>(null);
   const edgeRef = useRef(edge);
   edgeRef.current = edge;
   const zoomRef = useRef(onZoom);
@@ -677,6 +779,11 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
   const selRange = useRef<[number, number] | null>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const [labelWidth, setLabelWidth] = useState(0);
+  const timeRef = useRef<HTMLSpanElement>(null);
+  const [cursorW, setCursorW] = useState(0);
+  // measureRef 為量測時刻標籤各部分寬度用的隱藏複本; fit 為時刻標籤列出的名稱數.
+  const measureRef = useRef<HTMLSpanElement>(null);
+  const [fit, setFit] = useState(0);
   const flinging = edge?.flinging ?? false;
   const hasEdge = edge !== undefined;
   const id = useId();
@@ -948,12 +1055,20 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
 
   useEffect(() => onThemeChange(() => setTheme((n) => n + 1)), []);
 
-  useEffect(() => {
-    const c = canvasRef.current;
-    if (c && width > 0 && height > 0) {
-      draw(c, width, height, from, to, data, series, marks);
+  // 重疊判定供繪製與由曲線找名稱共用, 兩者因此一致.
+  const overlap = useMemo(
+    () => (data && height > 0 ? overlapMasks(series, data.times.length, new Set(data.breaks), yScale(height)) : null),
+    [data, series, height],
+  );
+
+  // 由名稱找曲線時, 該曲線在本張圖且有畫出 (顯示範圍內有值) 才凸顯.
+  const nameMask = useMemo(() => {
+    if (!highlight || series.length > MAX_OVERLAP_SERIES) {
+      return 0;
     }
-  }, [width, height, from, to, data, series, marks, theme]);
+    const k = series.findIndex((s) => s.key === highlight);
+    return k >= 0 && series[k].avg.some((v) => v !== null && v !== undefined) ? 1 << k : 0;
+  }, [highlight, series]);
 
   // own 為真表示滑鼠在本張曲線圖上: 該處為無資料時段時顯示說明框. 其餘曲線圖只在該時刻有
   // 取樣點時畫游標與時刻標籤.
@@ -967,12 +1082,12 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
       if (data) {
         const gap = data.gaps.find((g) => t >= g.start && t <= g.end);
         if (gap) {
-          return own ? { x, t: null, gap } : null;
+          return own ? { x, t: null, gap, i: -1, y: pointerY.current } : null;
         }
         const i = nearestIndex(data, series, t, (span / width) * CURSOR_SNAP_PX);
         if (i >= 0) {
           const pt = pointTime(data, i);
-          return { x: ((pt - from) / span) * width, t: pt, gap: null };
+          return { x: ((pt - from) / span) * width, t: pt, gap: null, i, y: own ? pointerY.current : null };
         }
       }
       return null;
@@ -1034,6 +1149,7 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
     const rect = e.currentTarget.getBoundingClientRect();
     const x = Math.min(Math.max(0, e.clientX - rect.left), rect.width);
     pointer.current = x;
+    pointerY.current = e.clientY - rect.top - e.currentTarget.clientTop;
     if (edge) {
       setShift(e.shiftKey);
     }
@@ -1140,6 +1256,7 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
   const onLeave = () => {
     resetZone();
     pointer.current = null;
+    pointerY.current = null;
     setHover(null);
     publish(null);
   };
@@ -1176,11 +1293,60 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
   const tipLeft = gap && shown && shown.x <= width * 0.62 ? shown.x + 8 : undefined;
   const tipRight = gap && shown && shown.x > width * 0.62 ? width - shown.x + 8 : undefined;
 
+  // 滑鼠在本張圖上時凸顯滑鼠所指的曲線, 否則凸顯滑鼠所在的圖例項或讀數名稱所對應的曲線. 平移, 慣性
+  // 捲動與選取期間不凸顯, 與游標相同.
+  const pointed = useMemo(
+    () =>
+      !busy && hover && hover.i >= 0 && hover.y !== null && data && height > 0
+        ? nearestCurves(series, overlap, data.times.length, hover.i, hover.y, yScale(height))
+        : 0,
+    [busy, hover, data, series, overlap, height],
+  );
+  const hl = busy ? 0 : hover ? pointed : nameMask;
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (c && width > 0 && height > 0) {
+      draw(c, width, height, from, to, data, series, marks, overlap, hl);
+    }
+  }, [width, height, from, to, data, series, marks, theme, overlap, hl]);
+
   // 游標下方的時刻標籤位於時間軸上, 以游標為中心, 限制於繪圖區內; 與其重疊的刻度文字不顯示.
-  // 寬度依等寬字型的字元數計算, 與刻度文字的重疊判斷使用同一個寬度.
+  // 滑鼠所指的曲線依所畫曲線的順序列於時刻之後, 列到放得下為止, 其餘以 "+N" 表示條數; 至少列出一個
+  // 名稱, 連第一個名稱加 "+N" 都放不下時該名稱以省略號截斷. 寬度取實際繪出的寬度, 最寬為繪圖區的
+  // 寬度; 與刻度文字的重疊判斷使用同一個寬度.
   const cursorT = !busy && shown && shown.t !== null ? shown.t : null;
   const cursorText = cursorT === null ? null : cursorDate ? `${formatDay(cursorT)} ${formatClock(cursorT)}` : formatClock(cursorT);
-  const cursorW = cursorText === null ? 0 : cursorText.length * TICK_CHAR + CURSOR_LABEL_PAD;
+  const named = cursorT === null || pointed === 0 ? [] : series.filter((_, k) => pointed & (1 << k));
+  // 名稱有兩個以上時, 以隱藏複本量出每個名稱的右緣與 "+N" 的寬度, 取放得下的最多名稱數. "+N" 以可能的
+  // 最大 N 量測, 位數只會較少.
+  useLayoutEffect(() => {
+    const el = measureRef.current;
+    if (!el) {
+      return;
+    }
+    const kids = [...el.children] as HTMLElement[];
+    const names = kids.slice(1, -1);
+    const box = el.getBoundingClientRect();
+    const plus = kids[kids.length - 1].getBoundingClientRect();
+    const right = (k: number) => names[k - 1].getBoundingClientRect().right;
+    const padR = box.right - plus.right;
+    const plusW = plus.right - right(names.length);
+    const ends = (k: number) => right(k) - box.left + padR;
+    let k = names.length;
+    if (ends(k) > width) {
+      k = names.length - 1;
+      while (k > 1 && ends(k) + plusW > width) {
+        k--;
+      }
+    }
+    setFit((old) => (old === k ? old : k));
+  }, [cursorText, pointed, series, width]);
+  const listed = named.length < 2 ? named : named.slice(0, Math.max(1, Math.min(fit, named.length)));
+  const rest = named.length - listed.length;
+  useLayoutEffect(() => {
+    const w = timeRef.current?.offsetWidth ?? 0;
+    setCursorW((old) => (old === w ? old : w));
+  }, [cursorText, pointed, series, width, fit]);
   const cursorLeft = shown && cursorText !== null ? Math.min(Math.max(0, shown.x - cursorW / 2), Math.max(0, width - cursorW)) : 0;
   const ticks = timeTicks(from, to, width).filter((tick) => {
     const half = (tick.label.length * TICK_CHAR) / 2;
@@ -1190,11 +1356,12 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
     return cursorText === null || tick.x + half + 2 < cursorLeft || tick.x - half - 2 > cursorLeft + cursorW;
   });
 
-  // 右側刻度標示所屬換算曲線的 0, 滿刻度的一半與滿刻度, 以該曲線的顏色顯示.
+  // 右側刻度標示所屬換算曲線的 0, 滿刻度的一半與滿刻度, 單位列於刻度欄下方與時間軸同一列, 皆以
+  // 該曲線的顏色顯示.
   const scaleSeries = scaleKey ? series.find((s) => s.key === scaleKey && s.scale) : undefined;
 
   return (
-    <div className="chart">
+    <div className={rightAxis ? "chart" : "chart no-right"}>
       <div className="chart-yaxis">
         <span>100</span>
         <span>50</span>
@@ -1240,15 +1407,17 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
           </div>
         )}
       </div>
-      <div className="chart-yaxis-right" style={scaleSeries ? { color: `var(${scaleSeries.color})` } : undefined}>
-        {scaleSeries?.scale && (
-          <>
-            <span>{scaleSeries.scale[2]}</span>
-            <span>{scaleSeries.scale[1]}</span>
-            <span>{scaleSeries.scale[0]}</span>
-          </>
-        )}
-      </div>
+      {rightAxis && (
+        <div className="chart-yaxis-right" style={scaleSeries ? { color: `var(${scaleSeries.color})` } : undefined}>
+          {scaleSeries?.scale && (
+            <>
+              <span>{scaleSeries.scale[2]}</span>
+              <span>{scaleSeries.scale[1]}</span>
+              <span>{scaleSeries.scale[0]}</span>
+            </>
+          )}
+        </div>
+      )}
       <div className="chart-xaxis">
         {ticks.map((tick) => (
           <span key={tick.t} style={{ left: tick.x }}>
@@ -1256,11 +1425,37 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
           </span>
         ))}
         {cursorText !== null && (
-          <span className="chart-time" style={{ left: cursorLeft, width: cursorW }}>
-            {cursorText}
+          <span className="chart-time" ref={timeRef} style={{ left: cursorLeft, maxWidth: width }}>
+            <span className="chart-time-clock">{cursorText}</span>
+            {listed.map((s) => (
+              <span key={s.key} className="chart-time-curve">
+                <span className="chart-time-swatch" style={{ background: `var(${s.color})` }} />
+                <span className="chart-time-name">{s.label}</span>
+              </span>
+            ))}
+            {rest > 0 && <span className="chart-time-more">+{rest}</span>}
           </span>
         )}
+        {cursorText !== null && named.length >= 2 && (
+          <div className="chart-time-measure" aria-hidden="true">
+            <span className="chart-time" ref={measureRef}>
+              <span className="chart-time-clock">{cursorText}</span>
+              {named.map((s) => (
+                <span key={s.key} className="chart-time-curve">
+                  <span className="chart-time-swatch" />
+                  <span className="chart-time-name">{s.label}</span>
+                </span>
+              ))}
+              <span className="chart-time-more">+{named.length - 1}</span>
+            </span>
+          </div>
+        )}
       </div>
+      {rightAxis && (
+        <div className="chart-yaxis-unit" style={scaleSeries ? { color: `var(${scaleSeries.color})` } : undefined}>
+          {scaleSeries?.scaleUnit}
+        </div>
+      )}
     </div>
   );
 }
