@@ -17,7 +17,7 @@ import type {
 import type { ChartEdge, ChartGap, ChartSeries } from "../chart/Chart";
 import { createHoverStore } from "../chart/hoverStore";
 import { gpuSeries, toChartData, type FileMaxValues } from "../chart/gpuSeries";
-import { cpuSeries, memSeries, sysSeries } from "../chart/hostSeries";
+import { cpuCard, memSeries, sysSeries, type CPUPeak, type SystemPeak } from "../chart/hostSeries";
 import { DeviceArea, type DeviceChartProps, type DeviceMarks } from "../devices/DeviceArea";
 import {
   deviceList,
@@ -26,6 +26,7 @@ import {
   removeLogicalCurve,
   useHidden,
   useLogicalCurves,
+  type LogicalShown,
   type Readings,
 } from "../devices/model";
 import { useChartWidth } from "../devices/useChartWidth";
@@ -37,6 +38,7 @@ import {
   clearHistoryMaxSel,
   setMaximaCollapsed,
   setProcessesCollapsed,
+  useHostCurves,
   type DeviceKey,
   type MaxSelection,
 } from "../state/app";
@@ -67,6 +69,23 @@ function fileMaxOf(maxima: RecordingMaxima | null | undefined, gpu: number): Fil
     out[f] = m.value;
   }
   return out;
+}
+
+// cpuPeakOf 與 sysPeakOf 取出實體 CPU 與系統的換算曲線的整檔最大值, 供 cpuCard 與 sysSeries 決定
+// 滿刻度; undefined 與 null 的意義同 fileMaxOf.
+function cpuPeakOf(maxima: RecordingMaxima | null | undefined, cpu: number): CPUPeak | null | undefined {
+  if (!maxima) {
+    return maxima;
+  }
+  const c = maxima.cpus.find((x) => x.id === cpu);
+  return { temp: c?.temp?.value ?? null, clock: c?.clock?.value ?? null };
+}
+
+function sysPeakOf(maxima: RecordingMaxima | null | undefined): SystemPeak | null | undefined {
+  if (!maxima) {
+    return maxima;
+  }
+  return { load: maxima.system?.load?.value ?? null, tasks: maxima.system?.tasks?.value ?? null };
 }
 
 function queryRecording(path: string, from: number, to: number, width: number, fields: Field[], logical: number[]): Promise<QueryResult | null> {
@@ -114,7 +133,7 @@ export interface HistoryBlockProps {
 // 滑鼠在曲線圖上所指的時刻; 滑鼠不在曲線圖上時, 有固定時刻則顯示固定時刻, 否則顯示顯示
 // 範圍右緣的時刻. 固定時刻的讀數為當筆取樣的實際數值, 不取曲線查詢的平均值. 其餘時刻的
 // 所有讀數 (含精簡狀態), 取曲線查詢於所指像素的平均值: 曲線查詢另附讀數用的序列, 涵蓋 GPU 的
-// 各項, 各實體 CPU 的 UTIL, 邏輯 CPU 小格, 記憶體, swap, 平均負載與系統小卡的讀數, 使同一張小卡上的數值
+// 各項, 各實體 CPU 的 UTIL, 溫度與時脈, 邏輯 CPU 小格, 記憶體, swap, 平均負載與系統小卡的讀數, 使同一張小卡上的數值
 // 出自同一個像素.
 export const HistoryBlock = memo(function HistoryBlock({
   info,
@@ -149,7 +168,7 @@ export const HistoryBlock = memo(function HistoryBlock({
   const shown = useMemo(() => list.filter((d) => !isHidden(hidden, d)), [list, hidden]);
   const logical = useLogicalCurves(info.host, cpus);
   const logicalIDs = logicalQuery(
-    logical.picks,
+    logical.ids,
     shown.filter((d) => d.kind === "cpu").map((d) => d.id),
   );
   const logicalKey = logicalIDs.join(",");
@@ -194,24 +213,36 @@ export const HistoryBlock = memo(function HistoryBlock({
     return out;
   }, [info.start, info.end, from, to, t]);
 
+  const hostCurves = useHostCurves();
   const data = useMemo(() => (curveResult ? toChartData(curveResult, t, outside) : null), [curveResult, t, outside]);
-  const series = useMemo(() => {
+  const { series, shownLogical } = useMemo(() => {
     const m = new Map<DeviceKey, ChartSeries[]>();
-    if (curveResult) {
-      for (const d of list) {
-        if (d.kind === "sys") {
-          m.set(d.key, sysSeries(curveResult, t));
-        } else if (d.kind === "cpu") {
-          m.set(d.key, cpuSeries(curveResult, d.id, logical.picks.get(d.id) ?? [], t, (id) => removeLogicalCurve(info.host, id)));
-        } else if (d.kind === "mem") {
-          m.set(d.key, memSeries(curveResult, t));
-        } else {
-          m.set(d.key, gpuSeries(curveResult, d.id, d.gpu, curves, t, fileMaxOf(maxima, d.id)));
+    const lg = new Map<number, LogicalShown>();
+    for (const d of list) {
+      if (d.kind === "cpu" && d.cpu) {
+        const ids = logical.ids.get(d.id) ?? [];
+        const c = cpuCard(curveResult, info.host, d.cpu, hostCurves.cpu, cpuPeakOf(maxima, d.id), ids, logical.base, t, (id) =>
+          removeLogicalCurve(info.host, id),
+        );
+        lg.set(d.id, c.logical);
+        if (curveResult) {
+          m.set(d.key, c.series);
         }
+        continue;
+      }
+      if (!curveResult) {
+        continue;
+      }
+      if (d.kind === "sys") {
+        m.set(d.key, sysSeries(curveResult, hostCurves.system, sysPeakOf(maxima), t));
+      } else if (d.kind === "mem") {
+        m.set(d.key, memSeries(curveResult, hostCurves.memory, t));
+      } else {
+        m.set(d.key, gpuSeries(curveResult, d.id, d.gpu, curves, t, fileMaxOf(maxima, d.id)));
       }
     }
-    return m;
-  }, [curveResult, list, logical.picks, curves, t, maxima, info.host]);
+    return { series: m, shownLogical: lg };
+  }, [curveResult, list, logical.ids, logical.base, hostCurves, curves, t, maxima, info.host]);
 
   // 選取最大值時, 該裝置的曲線圖頂端標出該欄位的所有出現處, 圖例最後加一項說明.
   const selDevice = maxSel ? shown.find((d) => d.key === maxSel.device) : undefined;
@@ -307,7 +338,7 @@ export const HistoryBlock = memo(function HistoryBlock({
           chart={chart}
           series={series}
           marks={marks}
-          logical={logical}
+          logical={shownLogical}
           onWidth={widthFor}
           zoom={zoom?.card === "device" ? zoom : null}
         />

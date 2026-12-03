@@ -371,3 +371,104 @@ func TestNewClockTickFromAuxv(t *testing.T) {
 		t.Errorf("clkTck = %d", c.clkTck)
 	}
 }
+
+// writeCoretemp 於 sys/devices 下建立一個 hwmon 裝置, 並如實際的 sysfs 以符號連結自
+// sys/class/hwmon/<link> 指向它. labels 以 temp<k> 的 k 為鍵, 值為標籤與千分之一攝氏度.
+func writeCoretemp(t *testing.T, sys, link, name string, labels map[int][2]string) {
+	t.Helper()
+	dir := filepath.Join(sys, "devices", "platform", link+"-dev", "hwmon", link)
+	write(t, filepath.Join(dir, "name"), name+"\n")
+	for k, l := range labels {
+		write(t, filepath.Join(dir, "temp"+strconv.Itoa(k)+"_label"), l[0]+"\n")
+		if l[1] != "" {
+			write(t, filepath.Join(dir, "temp"+strconv.Itoa(k)+"_input"), l[1]+"\n")
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(sys, "class", "hwmon"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, filepath.Join(sys, "class", "hwmon", link)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCPUTempsTwoPackages(t *testing.T) {
+	proc, sys := fakeRoots(t)
+	write(t, filepath.Join(proc, "stat"), "cpu 1\ncpu0 1\ncpu1 1\ncpu2 1\ncpu3 1\ncpu4 1\n")
+	for id, pkg := range map[int]string{0: "0", 1: "0", 2: "1", 3: "1", 4: "2"} {
+		write(t, filepath.Join(sys, "devices/system/cpu/cpu"+strconv.Itoa(id)+"/topology/physical_package_id"), pkg+"\n")
+	}
+	// 每顆實體 CPU 各有一個 coretemp 裝置; 核心溫度與其他名稱的裝置不採用. 編號 2 的標籤沒有
+	// 對應的 input 檔案, 視為沒有溫度來源.
+	writeCoretemp(t, sys, "hwmon0", "acpitz", map[int][2]string{1: {"Package id 0", "99000"}})
+	writeCoretemp(t, sys, "hwmon1", "coretemp", map[int][2]string{1: {"Package id 0", "45500"}, 2: {"Core 0", "40000"}})
+	writeCoretemp(t, sys, "hwmon2", "coretemp", map[int][2]string{1: {"Package id 1", "-1400"}, 3: {"Package id 7", "50000"}})
+	writeCoretemp(t, sys, "hwmon3", "coretemp", map[int][2]string{1: {"Package id 2", ""}})
+
+	c := New(proc, sys)
+	cpus := c.CPUs()
+	if len(cpus) != 3 || !cpus[0].Temp || !cpus[1].Temp || cpus[2].Temp {
+		t.Fatalf("CPUs = %+v", cpus)
+	}
+	s := c.Sample(Want{CPUTemps: true})
+	want := []protocol.CPUTemp{{ID: 0, Temp: 46}, {ID: 1, Temp: -1}}
+	if !reflect.DeepEqual(s.CPUTemps, want) {
+		t.Errorf("temps %+v, want %+v", s.CPUTemps, want)
+	}
+	if s := c.Sample(Want{LogicalCPUs: true}); s.CPUTemps != nil {
+		t.Errorf("unrequested temps read: %+v", s.CPUTemps)
+	}
+	// 溫度檔案讀不到時省略該實體 CPU, 不影響其他成員.
+	if err := os.Remove(filepath.Join(sys, "devices/platform/hwmon1-dev/hwmon/hwmon1/temp1_input")); err != nil {
+		t.Fatal(err)
+	}
+	s = c.Sample(Want{CPUTemps: true, LogicalCPUs: true})
+	if !reflect.DeepEqual(s.CPUTemps, []protocol.CPUTemp{{ID: 1, Temp: -1}}) || len(s.LogicalCPUs) != 5 {
+		t.Errorf("after removal %+v", s)
+	}
+	write(t, filepath.Join(sys, "devices/platform/hwmon2-dev/hwmon/hwmon2/temp1_input"), "garbage\n")
+	if s := c.Sample(Want{CPUTemps: true}); s.CPUTemps != nil {
+		t.Errorf("all unreadable gave %+v", s.CPUTemps)
+	}
+	b, _ := json.Marshal(cpus[2])
+	if strings.Contains(string(b), "temp") {
+		t.Errorf("json %s", b)
+	}
+}
+
+func TestCPUTempsNoHwmon(t *testing.T) {
+	proc, sys := fakeRoots(t)
+	write(t, filepath.Join(proc, "stat"), "cpu 1\ncpu0 1\n")
+	c := New(proc, sys)
+	if s := c.Sample(Want{CPUTemps: true}); s.CPUTemps != nil {
+		t.Errorf("temps %+v", s.CPUTemps)
+	}
+	if c.CPUs()[0].Temp {
+		t.Error("temp source without hwmon")
+	}
+}
+
+func TestLogicalCPUClock(t *testing.T) {
+	proc, sys := fakeRoots(t)
+	write(t, filepath.Join(proc, "stat"), "cpu 1\ncpu0 1\ncpu1 1\ncpu2 1\ncpu3 1\n")
+	freq := func(id int) string {
+		return filepath.Join(sys, "devices/system/cpu/cpu"+strconv.Itoa(id)+"/cpufreq/scaling_cur_freq")
+	}
+	write(t, freq(0), "3400500\n")
+	write(t, freq(1), "799499\n")
+	write(t, freq(3), "abc\n")
+	s := New(proc, sys).Sample(Want{LogicalCPUs: true})
+	if len(s.LogicalCPUs) != 4 {
+		t.Fatalf("logical %+v", s.LogicalCPUs)
+	}
+	got := make([]any, 4)
+	for i, l := range s.LogicalCPUs {
+		if l.MHz != nil {
+			got[i] = *l.MHz
+		}
+	}
+	// kHz 四捨五入為 MHz; 檔案不存在或無法解析時沒有時脈.
+	if want := []any{3401, 799, nil, nil}; !reflect.DeepEqual(got, want) {
+		t.Errorf("mhz %v, want %v", got, want)
+	}
+}

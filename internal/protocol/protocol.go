@@ -50,8 +50,8 @@ const HeartbeatInterval = 5 * time.Second
 // 同一時間.
 const WatchdogTimeout = 15 * time.Second
 
-// sample 訊息內可由 set_fields 選取的欄位名稱. 前段為每張 GPU 的欄位, 後七者
-// 為主機整體的成員, 以整個成員為單位選取.
+// sample 訊息內可由 set_fields 選取的欄位名稱. 前段為每張 GPU 的欄位, 後八者
+// 為主機整體的成員, 以整個成員為單位選取. 邏輯 CPU 的時脈隨 logical_cpus 一起選取.
 const (
 	FieldUtil        = "util"
 	FieldSMUtil      = "sm_util"
@@ -67,6 +67,7 @@ const (
 	FieldDec         = "dec"
 	FieldGPUProcs    = "gpu_procs"
 	FieldLogicalCPUs = "logical_cpus"
+	FieldCPUTemps    = "cpu_temps"
 	FieldMemory      = "memory"
 	FieldLoadAvg     = "load_avg"
 	FieldTasks       = "tasks"
@@ -79,8 +80,8 @@ const (
 var SampleFields = []string{
 	FieldUtil, FieldSMUtil, FieldSMOccupancy, FieldTensorUtil, FieldMemUsed,
 	FieldTemp, FieldPowerW, FieldClockGPU, FieldClockMem, FieldFan, FieldEnc,
-	FieldDec, FieldGPUProcs, FieldLogicalCPUs, FieldMemory, FieldLoadAvg,
-	FieldTasks, FieldPressure, FieldUptime, FieldCPUProcs,
+	FieldDec, FieldGPUProcs, FieldLogicalCPUs, FieldCPUTemps, FieldMemory,
+	FieldLoadAvg, FieldTasks, FieldPressure, FieldUptime, FieldCPUProcs,
 }
 
 // IsSampleField 回報 name 是否為可由 set_fields 選取的欄位名稱.
@@ -147,6 +148,8 @@ type CPU struct {
 	// 的資訊時皆省略.
 	PCores []int `json:"p_cores,omitempty"`
 	ECores []int `json:"e_cores,omitempty"`
+	// Temp 為遠端程式啟動時是否找到此實體 CPU 的溫度來源; 沒有時省略, 讀取端視為沒有.
+	Temp bool `json:"temp,omitempty"`
 }
 
 // Device 為 devices 訊息內一張 GPU 的靜態資訊. 指標欄位取不到時為 nil, 自
@@ -174,14 +177,16 @@ type Device struct {
 
 // Sample 為每個取樣週期輸出一行的訊息.
 //
-// 主機整體的七個成員取不到或未被 set_fields 選取時為 nil, 自訊息中省略.
+// 主機整體的八個成員取不到或未被 set_fields 選取時為 nil, 自訊息中省略.
 type Sample struct {
 	Type string    `json:"type"`
 	TS   Timestamp `json:"ts"`
 	// LogicalCPUs 為各邏輯 CPU 的累計值, 由本機相減算出使用率.
 	LogicalCPUs []LogicalCPU `json:"logical_cpus,omitzero"`
-	Memory      *Memory      `json:"memory,omitempty"`
-	LoadAvg     *LoadAvg     `json:"load_avg,omitempty"`
+	// CPUTemps 為取得溫度的實體 CPU 的封裝溫度, 依編號遞增; 全部取不到時為 nil.
+	CPUTemps []CPUTemp `json:"cpu_temps,omitzero"`
+	Memory   *Memory   `json:"memory,omitempty"`
+	LoadAvg  *LoadAvg  `json:"load_avg,omitempty"`
 	// Tasks 為程序與執行緒總數, 即 /proc/loadavg 第四欄斜線之後的數字.
 	Tasks *uint64 `json:"tasks,omitempty"`
 	// Pressure 為 CPU, I/O 與記憶體壓力的累計停滯時間, 由本機相減算出百分比.
@@ -199,6 +204,14 @@ type LogicalCPU struct {
 	ID    int    `json:"id"`
 	Busy  uint64 `json:"busy"`
 	Total uint64 `json:"total"`
+	// MHz 為該邏輯 CPU 目前的時脈, 單位為 MHz; 取不到時為 nil, 自物件中省略.
+	MHz *int `json:"mhz,omitempty"`
+}
+
+// CPUTemp 為一顆實體 CPU 的封裝溫度, 單位為攝氏度.
+type CPUTemp struct {
+	ID   int `json:"id"`
+	Temp int `json:"temp"`
 }
 
 // Memory 為記憶體與 swap 的用量, 單位為位元組. Used 為記憶體的已使用量, 含 Shared 與

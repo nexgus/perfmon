@@ -70,38 +70,166 @@ type Curve string
 
 // 曲線的可用值.
 const (
-	CurveUtil        Curve = "util"
-	CurveSMUtil      Curve = "sm_util"
-	CurveSMOccupancy Curve = "sm_occupancy"
-	CurveTensorUtil  Curve = "tensor_util"
-	CurveMem         Curve = "mem"
-	CurveTemp        Curve = "temp"
-	CurveFan         Curve = "fan"
-	CurvePower       Curve = "power"
-	CurveClockGPU    Curve = "clock_gpu"
-	CurveClockMem    Curve = "clock_mem"
+	CurveUtil       Curve = "util"
+	CurveSMUtil     Curve = "sm_util"
+	CurveTensorUtil Curve = "tensor_util"
+	CurveMem        Curve = "mem"
+	CurveTemp       Curve = "temp"
+	CurveFan        Curve = "fan"
+	CurvePower      Curve = "power"
+	CurveClockGPU   Curve = "clock_gpu"
 )
-
-// MaxExtraCurves 為加選曲線 (使用率與記憶體佔比以外的曲線) 的數目上限, 等於曲線色表扣除
-// 使用率與記憶體佔比兩個固定顏色後剩餘的顏色數.
-const MaxExtraCurves = 5
-
-// isExtraCurve 判斷曲線是否為加選曲線, 即使用率與記憶體佔比以外的曲線.
-func isExtraCurve(c Curve) bool {
-	return c != CurveUtil && c != CurveMem
-}
 
 // 各項可選值的完整清單. 呼叫端不得修改回傳的切片, 故以函數提供副本.
 
 // AllCurves 回傳所有可選的曲線.
 func AllCurves() []Curve {
-	return []Curve{CurveUtil, CurveSMUtil, CurveSMOccupancy, CurveTensorUtil, CurveMem,
-		CurveTemp, CurveFan, CurvePower, CurveClockGPU, CurveClockMem}
+	return []Curve{CurveUtil, CurveSMUtil, CurveTensorUtil, CurveMem,
+		CurveTemp, CurveFan, CurvePower, CurveClockGPU}
 }
 
 // DefaultCurves 回傳預設的曲線, 為使用率與記憶體佔比.
 func DefaultCurves() []Curve {
 	return []Curve{CurveUtil, CurveMem}
+}
+
+// SystemCurve 為系統小卡曲線圖可選的曲線.
+type SystemCurve string
+
+// 系統小卡曲線的可用值.
+const (
+	SystemCurvePressureCPU    SystemCurve = "pressure_cpu"
+	SystemCurvePressureIO     SystemCurve = "pressure_io"
+	SystemCurvePressureMemory SystemCurve = "pressure_memory"
+	SystemCurveLoad           SystemCurve = "load"
+	SystemCurveTasks          SystemCurve = "tasks"
+)
+
+// AllSystemCurves 回傳系統小卡所有可選的曲線.
+func AllSystemCurves() []SystemCurve {
+	return []SystemCurve{SystemCurvePressureCPU, SystemCurvePressureIO, SystemCurvePressureMemory,
+		SystemCurveLoad, SystemCurveTasks}
+}
+
+// DefaultSystemCurves 回傳系統小卡預設的曲線, 為三種壓力.
+func DefaultSystemCurves() []SystemCurve {
+	return []SystemCurve{SystemCurvePressureCPU, SystemCurvePressureIO, SystemCurvePressureMemory}
+}
+
+// CPUCurve 為 CPU 小卡曲線圖可選的曲線.
+type CPUCurve string
+
+// CPU 小卡曲線的可用值.
+const (
+	CPUCurveUtil  CPUCurve = "util"
+	CPUCurveTemp  CPUCurve = "temp"
+	CPUCurveClock CPUCurve = "clock"
+)
+
+// AllCPUCurves 回傳 CPU 小卡所有可選的曲線.
+func AllCPUCurves() []CPUCurve {
+	return []CPUCurve{CPUCurveUtil, CPUCurveTemp, CPUCurveClock}
+}
+
+// DefaultCPUCurves 回傳 CPU 小卡預設的曲線, 為使用率.
+func DefaultCPUCurves() []CPUCurve {
+	return []CPUCurve{CPUCurveUtil}
+}
+
+// MemoryCurve 為記憶體小卡曲線圖可選的曲線.
+type MemoryCurve string
+
+// 記憶體小卡曲線的可用值.
+const (
+	MemoryCurveRAM  MemoryCurve = "ram"
+	MemoryCurveSwap MemoryCurve = "swap"
+)
+
+// AllMemoryCurves 回傳記憶體小卡所有可選的曲線.
+func AllMemoryCurves() []MemoryCurve {
+	return []MemoryCurve{MemoryCurveRAM, MemoryCurveSwap}
+}
+
+// DefaultMemoryCurves 回傳記憶體小卡預設的曲線, 為記憶體用量.
+func DefaultMemoryCurves() []MemoryCurve {
+	return []MemoryCurve{MemoryCurveRAM}
+}
+
+// ScaleKind 為有右側刻度可選換算曲線的小卡種類. 記憶體小卡沒有換算曲線.
+type ScaleKind string
+
+// 小卡種類的可用值.
+const (
+	ScaleKindSystem ScaleKind = "system"
+	ScaleKindCPU    ScaleKind = "cpu"
+	ScaleKindGPU    ScaleKind = "gpu"
+)
+
+// AllScaleKinds 回傳有換算曲線的小卡種類.
+func AllScaleKinds() []ScaleKind {
+	return []ScaleKind{ScaleKindSystem, ScaleKindCPU, ScaleKindGPU}
+}
+
+// ScaleCurves 為各種小卡右側刻度所屬的曲線. 空字串表示未曾指定, 序列化時省略該成員.
+// System 的值為 load 或 tasks, CPU 的值為 temp 或 clock, GPU 的值為 temp, fan, power,
+// clock_gpu 之一.
+type ScaleCurves struct {
+	System SystemCurve `json:"system,omitempty"`
+	CPU    CPUCurve    `json:"cpu,omitempty"`
+	GPU    Curve       `json:"gpu,omitempty"`
+}
+
+// ScaleCurveChoices 回傳指定種類的小卡右側刻度可選的曲線 (以字串表示), 種類不合法時回傳 nil.
+func ScaleCurveChoices(kind ScaleKind) []string {
+	switch kind {
+	case ScaleKindSystem:
+		return []string{string(SystemCurveLoad), string(SystemCurveTasks)}
+	case ScaleKindCPU:
+		return []string{string(CPUCurveTemp), string(CPUCurveClock)}
+	case ScaleKindGPU:
+		return []string{string(CurveTemp), string(CurveFan), string(CurvePower),
+			string(CurveClockGPU)}
+	}
+	return nil
+}
+
+func validScaleCurve(kind ScaleKind, curve string) bool {
+	for _, c := range ScaleCurveChoices(kind) {
+		if c == curve {
+			return true
+		}
+	}
+	return false
+}
+
+// normalize 清除不合法的換算曲線.
+func (c ScaleCurves) normalize() ScaleCurves {
+	if !validScaleCurve(ScaleKindSystem, string(c.System)) {
+		c.System = ""
+	}
+	if !validScaleCurve(ScaleKindCPU, string(c.CPU)) {
+		c.CPU = ""
+	}
+	if !validScaleCurve(ScaleKindGPU, string(c.GPU)) {
+		c.GPU = ""
+	}
+	return c
+}
+
+// uniqueValid 依原順序保留合法且不重複的值.
+func uniqueValid[T comparable](list []T, all []T) []T {
+	ok := make(map[T]bool, len(all))
+	for _, v := range all {
+		ok[v] = true
+	}
+	out := []T{}
+	for _, v := range list {
+		if ok[v] {
+			delete(ok, v)
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // ProcColumn 為程序卡片可排序的欄位.
@@ -185,10 +313,6 @@ func (h HiddenDevices) normalize() HiddenDevices {
 	h.GPUs = sortedIDs(h.GPUs)
 	return h
 }
-
-// MaxLogicalCPUCurves 為一張 CPU 小卡至多加入曲線圖的邏輯 CPU 數, 等於邏輯 CPU 曲線可取用的
-// 顏色數.
-const MaxLogicalCPUCurves = 6
 
 // uniqueIDs 回傳 ids 中非負的編號, 去除重複並保留首次出現的順序.
 func uniqueIDs(ids []int) []int {
@@ -356,6 +480,15 @@ type Data struct {
 
 	Curves []Curve `json:"curves"`
 
+	// SystemCurves, CPUCurves 與 MemoryCurves 依序為系統小卡, CPU 小卡與記憶體小卡曲線圖
+	// 所畫的曲線, 依勾選的先後排列. 讀入時缺少成員改用預設值, 空陣列表示不畫任何曲線.
+	SystemCurves []SystemCurve `json:"system_curves"`
+	CPUCurves    []CPUCurve    `json:"cpu_curves"`
+	MemoryCurves []MemoryCurve `json:"memory_curves"`
+
+	// ScaleCurves 為各種小卡右側刻度所屬的曲線, 未曾指定的種類省略該成員.
+	ScaleCurves ScaleCurves `json:"scale_curves"`
+
 	// ChartsHidden 為是否隱藏曲線圖, 即裝置區是否為精簡狀態, 所有主機與歷史畫面共用.
 	ChartsHidden bool `json:"charts_hidden"`
 
@@ -371,7 +504,8 @@ type Data struct {
 
 	// LogicalCPUCurves 以主機識別字串為鍵, 值為已加入曲線圖的邏輯 CPU 全域編號, 依加入的
 	// 先後排列, 不含負數與重複; 沒有加入任何邏輯 CPU 的主機不存放. 屬於同一顆實體 CPU 的
-	// 編號超過 MaxLogicalCPUCurves 個時, 畫面只取最先加入者.
+	// 編號超過邏輯 CPU 上限 (曲線色表的 9 種顏色扣除同一張圖畫出的使用率, 溫度與時脈曲線數) 時,
+	// 畫面只取最先加入者.
 	LogicalCPUCurves map[string][]int `json:"logical_cpu_curves"`
 
 	// CollapsedProcs 為程序卡片已收合的主機識別字串, 不含空字串與重複.
@@ -400,6 +534,9 @@ func Default() Data {
 		SizeUnits:        SizeUnitsBinary,
 		MonitorSpanMS:    DefaultSpanMS,
 		Curves:           DefaultCurves(),
+		SystemCurves:     DefaultSystemCurves(),
+		CPUCurves:        DefaultCPUCurves(),
+		MemoryCurves:     DefaultMemoryCurves(),
 		Hosts:            []Host{},
 		HiddenDevices:    map[string]HiddenDevices{},
 		LogicalCPUCurves: map[string][]int{},
@@ -415,6 +552,9 @@ func Default() Data {
 func (d Data) clone() Data {
 	c := d
 	c.Curves = append([]Curve{}, d.Curves...)
+	c.SystemCurves = append([]SystemCurve{}, d.SystemCurves...)
+	c.CPUCurves = append([]CPUCurve{}, d.CPUCurves...)
+	c.MemoryCurves = append([]MemoryCurve{}, d.MemoryCurves...)
 	c.Hosts = append([]Host{}, d.Hosts...)
 	c.HiddenDevices = make(map[string]HiddenDevices, len(d.HiddenDevices))
 	for k, v := range d.HiddenDevices {
@@ -487,22 +627,32 @@ func (d *Data) sanitize() {
 	} else {
 		seen := map[Curve]bool{}
 		curves := []Curve{}
-		extra := 0
 		for _, c := range d.Curves {
 			if !validCurve(c) || seen[c] {
 				continue
-			}
-			if isExtraCurve(c) {
-				if extra >= MaxExtraCurves {
-					continue
-				}
-				extra++
 			}
 			seen[c] = true
 			curves = append(curves, c)
 		}
 		d.Curves = curves
 	}
+
+	if d.SystemCurves == nil {
+		d.SystemCurves = DefaultSystemCurves()
+	} else {
+		d.SystemCurves = uniqueValid(d.SystemCurves, AllSystemCurves())
+	}
+	if d.CPUCurves == nil {
+		d.CPUCurves = DefaultCPUCurves()
+	} else {
+		d.CPUCurves = uniqueValid(d.CPUCurves, AllCPUCurves())
+	}
+	if d.MemoryCurves == nil {
+		d.MemoryCurves = DefaultMemoryCurves()
+	} else {
+		d.MemoryCurves = uniqueValid(d.MemoryCurves, AllMemoryCurves())
+	}
+	d.ScaleCurves = d.ScaleCurves.normalize()
 
 	hosts := []Host{}
 	seenHost := map[string]bool{}

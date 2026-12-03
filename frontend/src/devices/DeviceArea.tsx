@@ -2,13 +2,14 @@
 // 一張只有主要數值的精簡小卡; 兩者皆可拖曳以改變順序, 裝置小卡另可調整裝置區的高度 (見
 // devices/layout.ts). 監看畫面與歷史畫面共用.
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { Devices } from "../api/types";
+import type { Devices, ScaleKind } from "../api/types";
 import { Chart, ChartLegend, type ChartData, type ChartEdge, type ChartLegendExtra, type ChartMarks, type ChartSeries } from "../chart/Chart";
 import type { SharedHover } from "../chart/hoverStore";
+import { scaleOwner } from "../chart/scale";
 import { EyeIcon, EyeOffIcon, GripIcon } from "../components/Icons";
 import { MaximizeButton } from "../components/MaximizeButton";
 import { useT, type Translator } from "../i18n";
-import { setHiddenDevices, useCardsPerRow, type DeviceKey } from "../state/app";
+import { setHiddenDevices, setScaleCurve, useCardsPerRow, useScaleCurves, type DeviceKey } from "../state/app";
 import type { CardZoom } from "../state/maximize";
 import type { Store } from "../state/store";
 import {
@@ -32,7 +33,7 @@ import {
   useHidden,
   withHidden,
   type DeviceInfo,
-  type LogicalPick,
+  type LogicalShown,
   type Readings,
 } from "./model";
 import { Bar, CpuReadouts, GpuReadouts, MemReadouts, ramPercent, SysReadouts } from "./Readouts";
@@ -69,7 +70,8 @@ export interface DeviceAreaProps {
   // series 為各裝置的曲線, 以裝置的識別為鍵.
   series: Map<DeviceKey, ChartSeries[]>;
   marks: DeviceMarks | null;
-  logical: { picks: Map<number, LogicalPick[]>; max: number };
+  // logical 為各 CPU 小卡所示的邏輯 CPU 與邏輯 CPU 上限, 以實體 CPU 編號為鍵.
+  logical: Map<number, LogicalShown>;
   // onWidth 回傳回報某張小卡曲線圖寬度的函數.
   onWidth: (key: DeviceKey) => (w: number) => void;
   // zoom 存在時裝置區只顯示放大的裝置小卡 key, 標題列另含 zoom 的來源標示與時間控制項. 該裝置
@@ -78,19 +80,24 @@ export interface DeviceAreaProps {
 }
 
 const noSeries: ChartSeries[] = [];
-const noPicks: LogicalPick[] = [];
+const noLogical: LogicalShown = { picks: [], max: 0 };
+const noScale = () => {};
+
+// scaleKinds 為各種裝置小卡記住右側刻度所屬曲線的種類; 記憶體小卡沒有換算曲線.
+const scaleKinds: Record<DeviceInfo["kind"], ScaleKind | null> = { sys: "system", cpu: "cpu", mem: null, gpu: "gpu" };
 
 // 按下小卡後移動超過此距離 (像素) 才開始移動小卡, 未超過就放開不改變排列.
 const DRAG_THRESHOLD = 4;
 
 // 曲線的數值列於讀數時, 讀數兼作圖例: 讀數的標籤前顯示曲線顏色的色塊, 圖例不列該曲線. 讀數無法
-// 表達的資訊才列於圖例: 沒有讀數的曲線 (GPU 時脈, 記憶體時脈與邏輯 CPU) 列出名稱與數值,
-// TEMP, FAN, POWER 的曲線以滿刻度換算, 列出名稱與滿刻度說明, 數值已列於讀數而不重複.
+// 表達的資訊才列於圖例: 沒有讀數的曲線 (CPU 時脈, GPU 時脈, 記憶體時脈與邏輯 CPU) 列出名稱與
+// 數值; 數值列於讀數的換算曲線 (CPU 與 GPU 的溫度, GPU 的風扇轉速與功耗, 系統的平均負載與程序與
+// 執行緒總數) 列出名稱與滿刻度說明, 數值不重複. 換算曲線另於圖例附刻度圖示.
 const inReadouts: Record<DeviceInfo["kind"], ReadonlySet<string>> = {
   sys: new Set(["pressure_cpu", "pressure_io", "pressure_memory"]),
   cpu: new Set(["util"]),
-  mem: new Set(["ram"]),
-  gpu: new Set(["util", "sm_util", "sm_occupancy", "tensor_util", "mem"]),
+  mem: new Set(["ram", "swap"]),
+  gpu: new Set(["util", "sm_util", "tensor_util", "mem"]),
 };
 
 // 曲線未改變時沿用同一個集合與陣列, 讀數與曲線圖因此不因裝置區重繪而重繪.
@@ -122,7 +129,7 @@ function legendValues(d: DeviceInfo, r: Readings, t: Translator): Record<string,
   const mhz = (v: number | null | undefined) => (v === null || v === undefined ? null : t("unit.mhz", { value: v }));
   if (d.kind === "cpu") {
     const c = r.cpu(d.id);
-    const out: Record<string, string | null> = {};
+    const out: Record<string, string | null> = { clock: mhz(c?.clock) };
     d.cpu?.logical_cpus.forEach((id, k) => {
       out[`logical:${id}`] = pct(c?.logical[k]);
     });
@@ -132,7 +139,7 @@ function legendValues(d: DeviceInfo, r: Readings, t: Translator): Record<string,
     return {};
   }
   const g = r.gpu(d.id);
-  return { clock_gpu: mhz(g?.clock_gpu), clock_mem: mhz(g?.clock_mem) };
+  return { clock_gpu: mhz(g?.clock_gpu) };
 }
 
 interface DeviceCardProps {
@@ -145,6 +152,9 @@ interface DeviceCardProps {
   series: ChartSeries[];
   // legend 為列於圖例的曲線, 為 series 的一部分.
   legend: ChartSeries[];
+  // scaleKey 為右側刻度所屬曲線的 key, 沒有換算曲線時為 null; onScale 把右側刻度改為指定的曲線.
+  scaleKey: string | null;
+  onScale: (key: string) => void;
   marks: DeviceMarks | null;
   // placeholder 為真時此小卡正被拖曳, 其所在的格子即放開後的位置, 只顯示虛線框.
   placeholder: boolean;
@@ -194,7 +204,17 @@ const DeviceCard = memo(function DeviceCard(p: DeviceCardProps) {
           )}
         </div>
         <div className="dev-readouts">{p.readouts}</div>
-        {(p.legend.length > 0 || own?.legend) && <ChartLegend series={p.legend} values={p.values} naText={t("value.na")} extra={own?.legend} />}
+        {(p.legend.length > 0 || own?.legend) && (
+          <ChartLegend
+            series={p.legend}
+            values={p.values}
+            naText={t("value.na")}
+            extra={own?.legend}
+            scaleKey={p.scaleKey}
+            scaleTip={t("legend.scaleTip")}
+            onScale={p.onScale}
+          />
+        )}
       </div>
       <div className="dev-chart">
         <Chart
@@ -212,6 +232,7 @@ const DeviceCard = memo(function DeviceCard(p: DeviceCardProps) {
           edge={c.edge}
           onZoom={c.onZoom}
           marks={own?.marks}
+          scaleKey={p.scaleKey}
         />
       </div>
     </section>
@@ -559,6 +580,7 @@ function pointerDrag(e: React.PointerEvent<HTMLElement>, onMove: (dx: number, dy
 export function DeviceArea(p: DeviceAreaProps) {
   const t = useT();
   const hidden = useHidden(p.hostID);
+  const scaleCurves = useScaleCurves();
   const layout = useHostLayout(p.hostID);
   const setting = useCardsPerRow();
   const list = deviceList(p.devices);
@@ -815,19 +837,21 @@ export function DeviceArea(p: DeviceAreaProps) {
 
   const card = (d: DeviceInfo) => {
     const series = p.series.get(d.key) ?? noSeries;
+    const kind = scaleKinds[d.kind];
     const drawn = drawnOf(series);
     let readouts: ReactNode;
     if (d.kind === "sys") {
       readouts = <SysReadouts system={r.system} load={r.load} drawn={drawn} />;
     } else if (d.kind === "cpu" && d.cpu) {
       const cpu = d.cpu;
+      const logical = p.logical.get(d.id) ?? noLogical;
       readouts = (
         <CpuReadouts
           cpu={cpu}
           reading={r.cpu(d.id)}
-          picks={p.logical.picks.get(d.id) ?? noPicks}
-          max={p.logical.max}
-          onToggle={(id) => toggleLogicalCurve(p.hostID, cpu, id, p.logical.max)}
+          picks={logical.picks}
+          max={logical.max}
+          onToggle={(id) => toggleLogicalCurve(p.hostID, cpu, id, logical.max)}
           drawn={drawn}
         />
       );
@@ -847,6 +871,8 @@ export function DeviceArea(p: DeviceAreaProps) {
         chart={p.chart}
         series={series}
         legend={legendOf(d.kind, series)}
+        scaleKey={kind ? scaleOwner(series, scaleCurves[kind]) : null}
+        onScale={kind ? (key: string) => void setScaleCurve(kind, key) : noScale}
         marks={p.marks}
         placeholder={d.key === moving}
         hostID={p.hostID}

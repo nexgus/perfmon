@@ -20,18 +20,20 @@ import (
 // 查詢合併尚未存檔的取樣; 每次 flush 後清空 pending. flushMu 使查詢期間不進行
 // flush, 確保查詢所讀的檔案內容與 pending 不重疊也不缺漏.
 //
-// peaks 累計寫入中記錄檔自建立以來的全部取樣, 供曲線查詢附上整個記錄檔的最大值. 自動
-// 重新連線而接續原記錄檔時沿用, 因此涵蓋重新連線之前的取樣; 建立新檔時重新累計.
+// peaks 與 hostPeaks 累計寫入中記錄檔自建立以來的全部取樣, 供曲線查詢附上整個記錄檔的最大值,
+// 前者為 GPU, 後者為實體 CPU 與系統的換算曲線. 自動重新連線而接續原記錄檔時沿用, 因此涵蓋重新
+// 連線之前的取樣; 建立新檔時重新累計.
 type recorder struct {
 	dataDir string
 	log     *slog.Logger
 
 	flushMu sync.RWMutex
 
-	mu      sync.Mutex
-	w       *recording.Writer
-	pending []recording.Record
-	peaks   *history.MaxTracker
+	mu        sync.Mutex
+	w         *recording.Writer
+	pending   []recording.Record
+	peaks     *history.MaxTracker
+	hostPeaks *history.HostMaxTracker
 }
 
 func newRecorder(dataDir string, log *slog.Logger) *recorder {
@@ -85,6 +87,7 @@ func (r *recorder) begin(cs connStart) {
 	}
 	r.w = w
 	r.peaks = history.NewMaxTracker(w.GPUIDs())
+	r.hostPeaks = history.NewHostMaxTracker(w.Topology())
 }
 
 // addSample 加入一筆取樣, 程序列表有變動時另加程序變動記錄, 回傳記錄檔所用的時刻; 沒有
@@ -114,6 +117,7 @@ func (r *recorder) addSample(s recording.Sample, gpus []protocol.GPUSample) (t i
 	// pending 保留實際寫入的取樣記錄, 其開機時間與存檔後的區塊相同, 只有錨點有值.
 	r.pending = append(r.pending, rec)
 	r.peaks.Add(&r.pending[len(r.pending)-1])
+	r.hostPeaks.Add(&r.pending[len(r.pending)-1])
 	return rec.Time, true
 }
 
@@ -163,6 +167,7 @@ func (r *recorder) closeLocked() {
 	r.w = nil
 	r.pending = nil
 	r.peaks = nil
+	r.hostPeaks = nil
 }
 
 // path 回傳寫入中的記錄檔路徑; 沒有時為空字串.
@@ -187,11 +192,13 @@ func (r *recorder) query(ctx context.Context, q history.Query) (*history.Result,
 	var paths []string
 	var pending []history.Pending
 	var peaks []history.GPUFileMax
+	var hostPeaks *history.HostFileMax
 	if r.w != nil {
 		cur := r.w.Path()
 		paths = []string{cur}
 		pending = []history.Pending{{Path: cur, Records: slices.Clone(r.pending)}}
 		peaks = r.peaks.Result()
+		hostPeaks = r.hostPeaks.Result()
 	}
 	r.mu.Unlock()
 	res, err := history.QueryRangePending(ctx, paths, pending, q)
@@ -199,6 +206,7 @@ func (r *recorder) query(ctx context.Context, q history.Query) (*history.Result,
 		return nil, err
 	}
 	res.FileMax = peaks
+	res.FileMaxHost = hostPeaks
 	return res, nil
 }
 

@@ -243,6 +243,9 @@ func (f *fakeHost) Sample(w host.Want) host.Sample {
 	if w.LogicalCPUs {
 		s.LogicalCPUs = []protocol.LogicalCPU{{ID: 0, Busy: 1, Total: 2}}
 	}
+	if w.CPUTemps {
+		s.CPUTemps = []protocol.CPUTemp{{ID: 0, Temp: 46}}
+	}
 	if w.Memory {
 		s.Memory = &protocol.Memory{Total: 10, Used: 4}
 	}
@@ -348,7 +351,7 @@ func TestRunLoopHost(t *testing.T) {
 	if len(cpus) != 1 || cpus[0].(map[string]any)["name"] != "Fake CPU" {
 		t.Errorf("devices %v", msgs[0])
 	}
-	for _, k := range []string{"logical_cpus", "memory", "load_avg", "tasks", "pressure", "uptime", "cpu_procs"} {
+	for _, k := range []string{"logical_cpus", "cpu_temps", "memory", "load_avg", "tasks", "pressure", "uptime", "cpu_procs"} {
 		if _, ok := msgs[1][k]; !ok {
 			t.Errorf("first sample lacks %s: %v", k, msgs[1])
 		}
@@ -363,7 +366,7 @@ func TestRunLoopHost(t *testing.T) {
 	if _, ok := last["logical_cpus"]; ok {
 		t.Errorf("unselected logical_cpus present: %v", last)
 	}
-	for _, k := range []string{"cpu_procs", "tasks", "pressure"} {
+	for _, k := range []string{"cpu_procs", "cpu_temps", "tasks", "pressure"} {
 		if _, ok := last[k]; ok {
 			t.Errorf("unselected %s present: %v", k, last)
 		}
@@ -380,7 +383,7 @@ func TestRunLoopHost(t *testing.T) {
 	hc.mu.Lock()
 	w := hc.wants[len(hc.wants)-1]
 	hc.mu.Unlock()
-	if w.LogicalCPUs || w.CPUProcs || w.Tasks || w.Pressure || !w.Memory || !w.LoadAvg || !w.Uptime {
+	if w.LogicalCPUs || w.CPUTemps || w.CPUProcs || w.Tasks || w.Pressure || !w.Memory || !w.LoadAvg || !w.Uptime {
 		t.Errorf("last want %+v", w)
 	}
 }

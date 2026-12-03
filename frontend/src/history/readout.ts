@@ -52,22 +52,26 @@ function roundedAt(v: SeriesValues | null | undefined, i: number): number | null
   return x === null || x === undefined ? null : Math.round(x);
 }
 
-// cpuReadingAt 回傳某顆實體 CPU 在時刻 t 的讀數: UTIL 與各邏輯 CPU 的使用率, 皆為最接近 t 的
-// 像素的平均值 (四捨五入); 沒有時各項為 null. res 為 null 時各項為 null.
+// cpuReadingAt 回傳某顆實體 CPU 在時刻 t 的讀數: UTIL, 各邏輯 CPU 的使用率, 封裝溫度與時脈, 皆為
+// 最接近 t 且 UTIL, 溫度或時脈有值的像素的平均值 (四捨五入); 沒有時各項為 null. res 為 null 時各項
+// 為 null.
 export function cpuReadingAt(res: QueryResult | null, cpu: CPU, t: number): CPUReading {
-  const none: CPUReading = { id: cpu.id, util: null, logical: cpu.logical_cpus.map(() => null) };
-  const d = res?.cpus?.find((c) => c.id === cpu.id)?.util;
-  if (!res || !d) {
+  const none: CPUReading = { id: cpu.id, util: null, logical: cpu.logical_cpus.map(() => null), temp: null, clock: null };
+  const c = res?.cpus?.find((x) => x.id === cpu.id);
+  if (!res || !c) {
     return none;
   }
-  const i = nearestPoint(res, t, (k) => d.avg[k] != null);
+  const curves = [c.util, c.temp, c.clock];
+  const i = nearestPoint(res, t, (k) => curves.some((d) => d?.avg[k] != null));
   if (i < 0) {
     return none;
   }
   return {
     id: cpu.id,
-    util: rounded(d, i),
+    util: rounded(c.util, i),
     logical: cpu.logical_cpus.map((id) => roundedAt(res.readings?.logical_cpus?.[String(id)], i)),
+    temp: rounded(c.temp, i),
+    clock: rounded(c.clock, i),
   };
 }
 

@@ -1,6 +1,6 @@
 // 可重複使用的曲線圖. 以 canvas 繪製, 縱軸固定為 0 至 100, 橫軸為 [from, to] 的
 // 時刻 (Unix 微秒). 元件只負責繪製, 游標與游標下方的時刻標籤, 不查詢資料, 也不認得監看
-// 畫面或歷史畫面; 資料的換算見 chart/gpuSeries.ts. 曲線的數值不以浮動提示顯示, 改由小卡的
+// 畫面或歷史畫面; 資料的換算見 chart/gpuSeries.ts, chart/hostSeries.ts 與 chart/scale.ts. 曲線的數值不以浮動提示顯示, 改由小卡的
 // 讀數或圖例 (ChartLegend) 顯示讀數所示時刻的數值.
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { onThemeChange } from "../theme";
@@ -8,6 +8,7 @@ import { formatClock, formatClockShort } from "../format";
 import { isMac } from "../platform";
 import { useStore, type Store } from "../state/store";
 import type { SharedHover } from "./hoverStore";
+import { ScaleIcon } from "../components/Icons";
 
 export interface ChartSeries {
   key: string;
@@ -16,6 +17,8 @@ export interface ChartSeries {
   // label 為圖例的名稱; scaleLabel 為圖例中滿刻度的說明, 可省略.
   label: string;
   scaleLabel?: string;
+  // scale 只於換算曲線提供, 依序為 0, 滿刻度的一半與滿刻度的文字 (附單位), 用於右側刻度.
+  scale?: [string, string, string];
   // avg 為已換算至 0 至 100 的平均值, min 與 max 為降採樣時的最小與最大值, 長度皆
   // 與 ChartData.times 相同; 留空的位置為 null.
   avg: (number | null)[];
@@ -91,6 +94,8 @@ export interface ChartProps {
   onZoom?: (factor: number, at: number) => void;
   // marks 為時段標記, 省略時不畫.
   marks?: ChartMarks | null;
+  // scaleKey 為右側刻度所屬曲線的 key, 該曲線須有 scale; null 或省略時右側刻度留白, 寬度仍保留.
+  scaleKey?: string | null;
 }
 
 // ChartEdge 為曲線圖的橫向捲動介面. canLeft 與 canRight 表示該側還有資料可捲動.
@@ -560,20 +565,27 @@ function timeTicks(from: number, to: number, width: number): TimeTick[] {
   return out;
 }
 
-// ChartLegend 為曲線圖的圖例, 每項依序為曲線顏色, 名稱與數值, 其後為滿刻度說明, 可移除的
-// 曲線於數值右側另有 ✕ 按鍵. values 為各曲線 (以 key 為鍵) 的數值文字, null 為沒有數值,
-// 此時以淡色顯示 naText; values 中沒有該鍵時不顯示數值, 例如數值已列於讀數的曲線. 數值的
-// 寬度依 widest 固定. 圖例由呼叫端放置於繪圖區上方.
+// ChartLegend 為曲線圖的圖例, 每項依序為曲線顏色, 刻度圖示 (只有換算曲線), 名稱與數值, 其後為
+// 滿刻度說明, 可移除的曲線於數值右側另有 ✕ 按鍵. values 為各曲線 (以 key 為鍵) 的數值文字, null
+// 為沒有數值, 此時以淡色顯示 naText; values 中沒有該鍵時不顯示數值, 例如數值已列於讀數的曲線.
+// 數值的寬度依 widest 固定. 刻度圖示於右側刻度所屬的曲線 (scaleKey) 為實心, 其餘為空心; 空心圖示
+// 為按鍵, 點選即以 onScale 回報該曲線, 滑鼠停留時提示 scaleTip. 圖例由呼叫端放置於繪圖區上方.
 export const ChartLegend = memo(function ChartLegend({
   series,
   values,
   naText,
   extra,
+  scaleKey,
+  scaleTip,
+  onScale,
 }: {
   series: ChartSeries[];
   values: Record<string, string | null>;
   naText: string;
   extra?: ChartLegendExtra | null;
+  scaleKey?: string | null;
+  scaleTip?: string;
+  onScale?: (key: string) => void;
 }) {
   return (
     <div className="chart-legend">
@@ -582,6 +594,23 @@ export const ChartLegend = memo(function ChartLegend({
         return (
           <span key={s.key} className="chart-legend-item">
             <span className="chart-legend-swatch" style={{ background: `var(${s.color})` }} />
+            {s.scale &&
+              (s.key === scaleKey ? (
+                <span className="chart-legend-scale-icon on" style={{ color: `var(${s.color})` }}>
+                  <ScaleIcon filled />
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="chart-legend-scale-icon"
+                  style={{ color: `var(${s.color})` }}
+                  title={scaleTip}
+                  aria-label={scaleTip ? `${s.label}: ${scaleTip}` : undefined}
+                  onClick={() => onScale?.(s.key)}
+                >
+                  <ScaleIcon filled={false} />
+                </button>
+              ))}
             {s.label}
             {s.key in values && (
               <span
@@ -617,7 +646,7 @@ export const ChartLegend = memo(function ChartLegend({
 });
 
 // 曲線圖的高度由外層的版面決定, 繪圖區的寬與高皆隨外框改變而重繪.
-function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hoverStore, cursorDate, pinned, onPin, edge, onZoom, marks }: ChartProps) {
+function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hoverStore, cursorDate, pinned, onPin, edge, onZoom, marks, scaleKey }: ChartProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -1161,6 +1190,9 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
     return cursorText === null || tick.x + half + 2 < cursorLeft || tick.x - half - 2 > cursorLeft + cursorW;
   });
 
+  // 右側刻度標示所屬換算曲線的 0, 滿刻度的一半與滿刻度, 以該曲線的顏色顯示.
+  const scaleSeries = scaleKey ? series.find((s) => s.key === scaleKey && s.scale) : undefined;
+
   return (
     <div className="chart">
       <div className="chart-yaxis">
@@ -1206,6 +1238,15 @@ function ChartImpl({ from, to, data, series, ariaLabel, gapTitle, onWidth, hover
             <div className="chart-tip-head">{gap.title ?? gapTitle(formatClock(gap.start), formatClock(gap.end))}</div>
             <div>{gap.detail}</div>
           </div>
+        )}
+      </div>
+      <div className="chart-yaxis-right" style={scaleSeries ? { color: `var(${scaleSeries.color})` } : undefined}>
+        {scaleSeries?.scale && (
+          <>
+            <span>{scaleSeries.scale[2]}</span>
+            <span>{scaleSeries.scale[1]}</span>
+            <span>{scaleSeries.scale[0]}</span>
+          </>
         )}
       </div>
       <div className="chart-xaxis">

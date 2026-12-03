@@ -2,7 +2,7 @@
 import { useMemo } from "react";
 import type { CPU, CPUReading, Device, Devices, HiddenDevices, LiveGPU, MemoryReading, SystemReading } from "../api/types";
 import type { Translator } from "../i18n";
-import { choicesStore, setLogicalCPUCurves, settingsStore, type DeviceKey } from "../state/app";
+import { setLogicalCPUCurves, settingsStore, type DeviceKey } from "../state/app";
 import { useStore } from "../state/store";
 
 export type DeviceKind = "sys" | "cpu" | "mem" | "gpu";
@@ -141,10 +141,8 @@ export interface Readings {
   gpu: (id: number) => LiveGPU | undefined;
 }
 
-// logicalColors 為邏輯 CPU 曲線可取用的顏色, 依取用的先後.
-export const logicalColors = ["--curve-2", "--curve-3", "--curve-4", "--curve-5", "--curve-6", "--curve-7"];
-
-const defaultMaxLogical = 6;
+// logicalColors 為邏輯 CPU 曲線可取用的顏色, 即曲線色表的全部 9 種, 依取用的先後.
+export const logicalColors = Array.from({ length: 9 }, (_, i) => `--curve-${i + 1}`);
 
 // LogicalPick 為一張 CPU 小卡已加入曲線圖的一個邏輯 CPU 與其曲線的顏色.
 export interface LogicalPick {
@@ -152,27 +150,45 @@ export interface LogicalPick {
   color: string;
 }
 
+// LogicalShown 為一張 CPU 小卡所示的邏輯 CPU: picks 為畫出者與其曲線的顏色, 依加入的先後; max 為
+// 邏輯 CPU 上限, 即 9 減去畫出的使用率, 溫度與時脈曲線數.
+export interface LogicalShown {
+  picks: LogicalPick[];
+  max: number;
+}
+
 // assigned 為各主機已加入的邏輯 CPU 所取用的顏色 (logicalColors 的索引), 只存在於程式執行
 // 期間. 曲線移除時釋出其顏色, 其餘曲線的顏色不變; 重新啟動程式後依記住的先後重新取用.
 const assigned = new Map<string, Map<number, number>>();
 
-// picksFor 回傳一張 CPU 小卡所示的邏輯 CPU: 依加入的先後, 只取屬於該實體 CPU 者的前 max 個.
-// 新加入者取用同一張圖目前未使用的第一種顏色.
-function picksFor(hostID: string, cpu: CPU, list: number[], max: number): LogicalPick[] {
+// logicalPicks 回傳一張 CPU 小卡所示的邏輯 CPU. ids 為該實體 CPU 已加入的邏輯 CPU, 依加入的先後;
+// taken 為同一張圖的使用率, 溫度與時脈曲線所佔用的顏色 (CSS 變數名稱), 每佔用一種, 上限減一
+// (上限最多為 base). 只畫最先加入的上限個; 新加入者取用目前未被使用的第一種顏色. 原本使用被佔用顏色的邏輯 CPU 改取目前
+// 未被使用的第一種, 其餘維持原本的顏色.
+export function logicalPicks(hostID: string, cpu: CPU, ids: number[], base: number, taken: string[]): LogicalShown {
+  const reserved = new Set(taken.map((c) => logicalColors.indexOf(c)).filter((i) => i >= 0));
+  const max = Math.max(0, base - reserved.size);
   const own = new Set(cpu.logical_cpus);
-  const ids = list.filter((id, i) => own.has(id) && list.indexOf(id) === i).slice(0, max);
+  const shown = ids.filter((id, i) => own.has(id) && ids.indexOf(id) === i).slice(0, max);
   let colors = assigned.get(hostID);
   if (!colors) {
     colors = new Map();
     assigned.set(hostID, colors);
   }
   for (const id of cpu.logical_cpus) {
-    if (!ids.includes(id)) {
+    const c = colors.get(id);
+    if (!shown.includes(id) || (c !== undefined && reserved.has(c))) {
       colors.delete(id);
     }
   }
-  const used = new Set(ids.map((id) => colors.get(id)).filter((c) => c !== undefined));
-  return ids.map((id) => {
+  const used = new Set<number>(reserved);
+  for (const id of shown) {
+    const c = colors.get(id);
+    if (c !== undefined) {
+      used.add(c);
+    }
+  }
+  const picks = shown.map((id) => {
     let c = colors.get(id);
     if (c === undefined) {
       c = 0;
@@ -184,23 +200,30 @@ function picksFor(hostID: string, cpu: CPU, list: number[], max: number): Logica
     }
     return { id, color: logicalColors[c] };
   });
+  return { picks, max };
 }
 
 const noIDs: number[] = [];
 
-// useLogicalCurves 回傳一台主機各實體 CPU 所示的邏輯 CPU (以實體 CPU 編號為鍵), 以及每張
-// CPU 小卡至多可加入的數目.
-export function useLogicalCurves(hostID: string, cpus: CPU[]): { picks: Map<number, LogicalPick[]>; max: number } {
+// useLogicalCurves 回傳一台主機各實體 CPU 已加入的邏輯 CPU (以實體 CPU 編號為鍵, 依加入的先後, 只取
+// 前 base 個), 以及未扣除使用率, 溫度與時脈曲線所佔用顏色的上限 base (即色表的 9 種顏色). 實際
+// 畫出者與邏輯 CPU 上限依曲線圖所畫的曲線而定, 見 logicalPicks; 查詢一律列出前 base 個, 使上限
+// 改變時不必重新查詢.
+export function useLogicalCurves(hostID: string, cpus: CPU[]): { ids: Map<number, number[]>; base: number } {
   const list = useStore(settingsStore, (s) => s?.logical_cpu_curves?.[hostID]) ?? noIDs;
-  const max = useStore(choicesStore, (c) => c?.max_logical_cpu_curves) || defaultMaxLogical;
-  const picks = useMemo(() => {
-    const m = new Map<number, LogicalPick[]>();
+  const base = logicalColors.length;
+  const ids = useMemo(() => {
+    const m = new Map<number, number[]>();
     for (const c of cpus) {
-      m.set(c.id, picksFor(hostID, c, list, max));
+      const own = new Set(c.logical_cpus);
+      m.set(
+        c.id,
+        list.filter((id, i) => own.has(id) && list.indexOf(id) === i).slice(0, base),
+      );
     }
     return m;
-  }, [hostID, cpus, list, max]);
-  return { picks, max };
+  }, [cpus, list, base]);
+  return { ids, base };
 }
 
 // toggleLogicalCurve 把邏輯 CPU id 加入或移出所屬 CPU 小卡的曲線圖. 已達上限時加入不改變
@@ -224,13 +247,12 @@ export function removeLogicalCurve(hostID: string, id: number): void {
   }
 }
 
-// logicalQuery 回傳查詢曲線時須列出的邏輯 CPU: 各顯示中的 CPU 小卡所示者, 依編號遞增.
-export function logicalQuery(picks: Map<number, LogicalPick[]>, shownCPUs: number[]): number[] {
-  const ids: number[] = [];
+// logicalQuery 回傳查詢曲線時須列出的邏輯 CPU: 各顯示中的 CPU 小卡已加入者 (見 useLogicalCurves),
+// 依編號遞增.
+export function logicalQuery(ids: Map<number, number[]>, shownCPUs: number[]): number[] {
+  const out: number[] = [];
   for (const c of shownCPUs) {
-    for (const p of picks.get(c) ?? []) {
-      ids.push(p.id);
-    }
+    out.push(...(ids.get(c) ?? []));
   }
-  return ids.sort((a, b) => a - b);
+  return out.sort((a, b) => a - b);
 }

@@ -89,24 +89,32 @@ type GPUCurves struct {
 	Fields map[Field]*Curve `json:"fields"`
 }
 
-// CPUCurves 為一顆實體 CPU 的曲線. Util 為 UTIL (見 CPUUtil) 的曲線, 單位為百分比.
+// CPUCurves 為一顆實體 CPU 的曲線. Util 為 UTIL (見 CPUUtil) 的曲線, 單位為百分比. Temp 為封裝
+// 溫度的曲線, 單位為攝氏度; Clock 為時脈 (見 CPUClock) 的曲線, 單位為 MHz. 沒有溫度或時脈的取樣
+// (含加入溫度與時脈之前的記錄檔) 為留空的點; 沒有溫度來源的實體 CPU 的 Temp 全為留空的點.
 type CPUCurves struct {
-	ID   int    `json:"id"`
-	Util *Curve `json:"util"`
+	ID    int    `json:"id"`
+	Util  *Curve `json:"util"`
+	Temp  *Curve `json:"temp"`
+	Clock *Curve `json:"clock"`
 }
 
-// MemoryCurves 為記憶體裝置的曲線. RAM 為記憶體的佔比 (見 RAMPercent), 單位為百分比, 每筆取樣
-// 先四捨五入為整數再降採樣.
+// MemoryCurves 為記憶體裝置的曲線. RAM 與 Swap 為記憶體與 swap 的佔比 (見 RAMPercent), 單位為
+// 百分比, 每筆取樣先四捨五入為整數再降採樣; swap 總量為 0 的取樣為 Swap 留空的點.
 type MemoryCurves struct {
-	RAM *Curve `json:"ram"`
+	RAM  *Curve `json:"ram"`
+	Swap *Curve `json:"swap"`
 }
 
-// SystemCurves 為系統小卡的曲線, 依序為 CPU, I/O 與記憶體的壓力, 單位為百分比. 沒有壓力資料的
-// 取樣 (每次連線的第一筆, 加入系統小卡之前的記錄檔) 為留空的點.
+// SystemCurves 為系統小卡的曲線. PressureCPU, PressureIO 與 PressureMemory 為 CPU, I/O 與記憶體的
+// 壓力, 單位為百分比; Load1 為 1 分鐘平均負載的原值 (兩位小數); Tasks 為程序與執行緒總數. 沒有
+// 數值的取樣 (壓力為每次連線的第一筆, 以及加入系統小卡之前的記錄檔) 為留空的點.
 type SystemCurves struct {
 	PressureCPU    *Curve `json:"pressure_cpu"`
 	PressureIO     *Curve `json:"pressure_io"`
 	PressureMemory *Curve `json:"pressure_memory"`
+	Load1          *Curve `json:"load1"`
+	Tasks          *Curve `json:"tasks"`
 }
 
 // ReadingSeries 為歷史畫面文字讀數用的序列, 只有平均值, 長度與點的對應方式與 Result.Times 相同,
@@ -176,7 +184,8 @@ type Gap struct {
 // Counts 為各像素範圍內的取樣筆數.
 //
 // FileMax 只於監看畫面的查詢提供, 為寫入中的記錄檔 (含尚未存檔的取樣) 每張 GPU 每個欄位
-// 至查詢當下的最大值, 不受查詢範圍與欄位限制; 其餘查詢為 nil.
+// 至查詢當下的最大值, 不受查詢範圍與欄位限制; 其餘查詢為 nil. FileMaxHost 同樣只於監看畫面的
+// 查詢提供, 為同一範圍內實體 CPU 與系統的換算曲線的最大值, 見 HostFileMax.
 //
 // CPUs 為與範圍重疊的檔案所列的各實體 CPU, 依編號遞增. LogicalCPUs 以邏輯 CPU 的全域編號為鍵,
 // 只含查詢條件 LogicalCPUs 所列且存在於這些檔案者. Memory 與 System 於這些檔案皆沒有記憶體的
@@ -199,6 +208,7 @@ type Result struct {
 	Readings    *ReadingSeries `json:"readings,omitempty"`
 	Gaps        []Gap          `json:"gaps"`
 	FileMax     []GPUFileMax   `json:"file_max,omitempty"`
+	FileMaxHost *HostFileMax   `json:"file_max_host,omitempty"`
 }
 
 func validateFields(fields []Field) ([]Field, error) {

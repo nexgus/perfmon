@@ -6,17 +6,13 @@ export type HostState = "disconnected" | "connecting" | "connected" | "reconnect
 export type Appearance = "system" | "light" | "dark";
 export type Language = "en" | "zh-TW";
 export type SizeUnits = "binary" | "decimal";
-export type Curve =
-  | "util"
-  | "sm_util"
-  | "sm_occupancy"
-  | "tensor_util"
-  | "mem"
-  | "temp"
-  | "fan"
-  | "power"
-  | "clock_gpu"
-  | "clock_mem";
+export type Curve = "util" | "sm_util" | "tensor_util" | "mem" | "temp" | "fan" | "power" | "clock_gpu";
+// SystemCurve, CPUCurve 與 MemoryCurve 依序為系統小卡, CPU 小卡與記憶體小卡曲線圖可畫的曲線.
+// ScaleKind 為有換算曲線的小卡種類, 右側刻度所屬的曲線依此種類各記住一條.
+export type SystemCurve = "pressure_cpu" | "pressure_io" | "pressure_memory" | "load" | "tasks";
+export type CPUCurve = "util" | "temp" | "clock";
+export type MemoryCurve = "ram" | "swap";
+export type ScaleKind = "system" | "cpu" | "gpu";
 export type Field =
   | "util"
   | "sm_util"
@@ -103,13 +99,15 @@ export interface Device {
 }
 
 // CPU 為 devices 訊息內一顆實體 CPU. logical_cpus 為所含邏輯 CPU 的全域編號, 遞增;
-// p_cores 與 e_cores 為效能核心與節能核心的邏輯 CPU 編號, 沒有核心類型的資訊時省略.
+// p_cores 與 e_cores 為效能核心與節能核心的邏輯 CPU 編號, 沒有核心類型的資訊時省略. temp 為
+// 是否有溫度來源, 省略表示沒有.
 export interface CPU {
   id: number;
   name?: string;
   logical_cpus: number[];
   p_cores?: number[];
   e_cores?: number[];
+  temp?: boolean;
 }
 
 // Devices 為 devices 訊息. cpus 於協定版本 1 與讀不到 CPU 資訊時省略; 記憶體只於協定版本
@@ -124,11 +122,14 @@ export interface Devices {
 }
 
 // CPUReading 為一顆實體 CPU 某一筆取樣的讀數. logical[k] 對應 devices 訊息該實體 CPU 的
-// logical_cpus[k], 沒有使用率者為 null.
+// logical_cpus[k], 沒有使用率者為 null. temp 為封裝溫度 (攝氏度), clock 為時脈 (MHz), 沒有數值
+// 時省略.
 export interface CPUReading {
   id: number;
   util: number | null;
   logical: (number | null)[];
+  temp?: number | null;
+  clock?: number | null;
 }
 
 // MemoryReading 為記憶體與 swap 的讀數, 用量與總量的單位為位元組. percent 為 RAM 的佔比,
@@ -344,21 +345,34 @@ export interface GPUFileMax {
   fields: Partial<Record<Field, number>>;
 }
 
-// CPUCurves 為一顆實體 CPU 的 UTIL 曲線; MemoryCurves 為記憶體的 RAM 佔比曲線; SystemCurves 為
-// 系統小卡的三條壓力曲線, 單位為百分比, 沒有壓力資料的取樣為留空的點.
+// CPUCurves 為一顆實體 CPU 的曲線: UTIL (百分比), 封裝溫度 (攝氏度) 與時脈 (MHz). MemoryCurves 為
+// 記憶體的 RAM 與 swap 佔比曲線 (百分比). SystemCurves 為系統小卡的曲線: 三項壓力 (百分比), 1 分鐘
+// 平均負載的原值與程序與執行緒總數. 沒有數值的取樣為留空的點.
 export interface CPUCurves {
   id: number;
   util: SeriesData | null;
+  temp?: SeriesData | null;
+  clock?: SeriesData | null;
 }
 
 export interface MemoryCurves {
   ram: SeriesData | null;
+  swap?: SeriesData | null;
 }
 
 export interface SystemCurves {
   pressure_cpu: SeriesData | null;
   pressure_io: SeriesData | null;
   pressure_memory: SeriesData | null;
+  load1?: SeriesData | null;
+  tasks?: SeriesData | null;
+}
+
+// HostFileMax 為寫入中的記錄檔至目前為止, 實體 CPU 與系統的換算曲線的最大值; 沒有數值者為 null.
+// load 為 1 分鐘平均負載的原值, tasks 為程序與執行緒總數.
+export interface HostFileMax {
+  cpus: { id: number; temp: number | null; clock: number | null }[] | null;
+  system: { load: number | null; tasks: number | null } | null;
 }
 
 // ReadingSeries 為文字讀數用的序列, 只有平均值, 與 QueryResult.times 逐點對應, 留空的
@@ -393,7 +407,8 @@ export interface ReadingSeries {
 // QueryResult 為曲線查詢的結果, 意義見 internal/history 的 Result.
 // last 為範圍內最後一筆取樣的時刻; counts 只於以 stats 查詢且降採樣時提供, 為各像素
 // 範圍內的取樣筆數. file_max 只於監看畫面的查詢提供, 為寫入中的記錄檔 (含尚未存檔的
-// 取樣) 至查詢當下的最大值, 只含 GPU. cpus, memory 與 system 一律回傳, memory 與 system 於
+// 取樣) 至查詢當下的最大值, 只含 GPU; file_max_host 同樣只於監看畫面且有寫入中的記錄檔時
+// 提供, 為實體 CPU 與系統的換算曲線的最大值. cpus, memory 與 system 一律回傳, memory 與 system 於
 // 資料來源的協定版本為 1 時為 null; logical_cpus 以邏輯 CPU 的全域編號為鍵, 只含查詢所列且
 // 存在者. readings 只於查詢要求讀數序列時提供, 即歷史畫面, 以及監看
 // 畫面滑鼠位於曲線圖上時.
@@ -415,6 +430,7 @@ export interface QueryResult {
   readings?: ReadingSeries | null;
   gaps: Gap[] | null;
   file_max?: GPUFileMax[] | null;
+  file_max_host?: HostFileMax | null;
 }
 
 // FieldMax 為單一數值於整個記錄檔的最大值. runs 為最大值的出現處, 依時刻遞增, 每個元素
@@ -432,13 +448,15 @@ export interface GPUMaxima {
   fields: Partial<Record<Field, FieldMax>>;
 }
 
-// CPUMaxima 為一顆實體 CPU 的 UTIL 最大值; MemoryMaxima 為記憶體與 swap 的最大值;
+// CPUMaxima 為一顆實體 CPU 的 UTIL, 封裝溫度 (攝氏度) 與時脈 (MHz) 的最大值; MemoryMaxima 為記憶體與 swap 的最大值;
 // SystemMaxima 為系統的三項壓力 (百分比), 1 分鐘平均負載與程序與執行緒總數 (個) 的最大值.
 // 整個記錄檔沒有數值者為 null. RecordingMaxima 的 memory 與 system 於協定版本 1 的記錄檔為
 // null; 加入系統小卡之前的協定版本 2 記錄檔, system 照常提供, 只有 load 可能有值.
 export interface CPUMaxima {
   id: number;
   util: FieldMax | null;
+  temp: FieldMax | null;
+  clock: FieldMax | null;
 }
 
 export interface MemoryMaxima {
@@ -589,6 +607,12 @@ export interface SettingsData {
   // monitor_span_ms 為監看畫面的顯示範圍長度 (毫秒).
   monitor_span_ms: number;
   curves: Curve[] | null;
+  // system_curves, cpu_curves 與 memory_curves 為系統, CPU 與記憶體小卡曲線圖所畫的曲線, 依勾選的
+  // 先後. scale_curves 為各種小卡右側刻度所屬的曲線, 未曾指定的種類省略該成員.
+  system_curves: SystemCurve[] | null;
+  cpu_curves: CPUCurve[] | null;
+  memory_curves: MemoryCurve[] | null;
+  scale_curves: Partial<Record<ScaleKind, string>> | null;
   // charts_hidden 為裝置區是否為精簡狀態, 所有主機與歷史畫面共用.
   charts_hidden: boolean;
   // sidebar_collapsed 為側欄是否收合為窄條.
@@ -610,13 +634,16 @@ export interface SettingsData {
 }
 
 // min_span_ms 與 max_monitor_span_ms 為顯示範圍長度的下限與監看畫面的上限 (毫秒).
-// max_logical_cpu_curves 為一張 CPU 小卡至多加入曲線圖的邏輯 CPU 數.
+// system_curves, cpu_curves 與 memory_curves 為各小卡可選的曲線; scale_curves 為各種小卡
+// 右側刻度可選的曲線.
 export interface Choices {
   curves: Curve[];
-  max_extra_curves: number;
   min_span_ms: number;
   max_monitor_span_ms: number;
-  max_logical_cpu_curves: number;
+  system_curves: SystemCurve[];
+  cpu_curves: CPUCurve[];
+  memory_curves: MemoryCurve[];
+  scale_curves: Record<ScaleKind, string[]>;
 }
 
 // ServiceError 為服務方法失敗時的錯誤內容; message 為英文.
@@ -721,6 +748,11 @@ export interface Backend {
   setCardsPerRow(n: number): Promise<void>;
   setMonitorSpan(ms: number): Promise<void>;
   setCurves(curves: Curve[]): Promise<void>;
+  setSystemCurves(curves: SystemCurve[]): Promise<void>;
+  setCPUCurves(curves: CPUCurve[]): Promise<void>;
+  setMemoryCurves(curves: MemoryCurve[]): Promise<void>;
+  // setScaleCurve 指定一種小卡右側刻度所屬的曲線.
+  setScaleCurve(kind: ScaleKind, curve: string): Promise<void>;
   setChartsHidden(hidden: boolean): Promise<void>;
   setSidebarCollapsed(collapsed: boolean): Promise<void>;
   // setHiddenDevices 與 setLogicalCPUCurves 以整份內容取代該主機的記錄.

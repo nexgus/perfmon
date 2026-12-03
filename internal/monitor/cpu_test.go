@@ -328,3 +328,83 @@ func TestLiveSystem(t *testing.T) {
 		t.Fatalf("history system before reconnecting %s", b)
 	}
 }
+
+// TestLiveCPUTempClock 確認實體 CPU 的溫度與時脈由 sample 訊息經記錄檔到讀數, 曲線與寫入中記錄檔
+// 的最大值, 並與歷史畫面的結果相同.
+func TestLiveCPUTempClock(t *testing.T) {
+	e := newEnv(t, testTiming())
+	id := e.addHost("alice", "cpu01")
+	ls := newLinks()
+	dev := cpuDevices([][]int{{0, 2}, {1, 3}}, 0)
+	dev.CPUs[0].Temp = true
+	e.dialer.set(okDialer(ls, "alice", dev))
+	t0 := e.clock.now().UnixMicro()
+	e.m.Connect(id)
+	l := ls.next(t)
+	e.waitState(id, StateConnected)
+
+	tasks := uint64(4609)
+	smp := func(ts float64, temps []protocol.CPUTemp, mhz map[int]int, load float64) protocol.Sample {
+		s := cpuSample(ts, map[int][2]uint64{0: {0, 0}, 1: {0, 0}, 2: {0, 0}, 3: {0, 0}}, nil)
+		for i := range s.LogicalCPUs {
+			if v, ok := mhz[s.LogicalCPUs[i].ID]; ok {
+				s.LogicalCPUs[i].MHz = ip(v)
+			}
+		}
+		s.CPUTemps, s.LoadAvg, s.Tasks = temps, &protocol.LoadAvg{load, 0, 0}, &tasks
+		s.Memory.SwapTotal, s.Memory.SwapUsed = 400, 100
+		return s
+	}
+	l.send(smp(1000, []protocol.CPUTemp{{ID: 0, Temp: 47}, {ID: 0, Temp: 99}, {ID: 9, Temp: 1}},
+		map[int]int{0: 3000, 2: 3001, 1: 800}, 2.5))
+	e.waitLiveTime(id, t0)
+	lv, _ := e.m.Live(id)
+	if !lv.Devices.CPUs[0].Temp || lv.Devices.CPUs[1].Temp {
+		t.Fatalf("devices %+v", lv.Devices.CPUs)
+	}
+	b, _ := json.Marshal(lv.CPUs)
+	want := `[{"id":0,"util":null,"logical":[null,null],"temp":47,"clock":3001},{"id":1,"util":null,"logical":[null,null],"clock":800}]`
+	if string(b) != want {
+		t.Fatalf("readings %s\nwant     %s", b, want)
+	}
+	l.send(smp(1000.2, nil, nil, 0.5))
+	t1 := t0 + 200_000
+	e.waitLiveTime(id, t1)
+	lv, _ = e.m.Live(id)
+	if lv.CPUs[0].Temp != nil || lv.CPUs[0].Clock != nil {
+		t.Fatalf("second sample %+v", lv.CPUs[0])
+	}
+
+	res, err := e.m.Query(context.Background(), id, history.Query{From: t0, To: t1, Width: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := res.CPUs[0]; c.Temp.Avg[0] != 47 || !math.IsNaN(c.Temp.Avg[1]) || c.Clock.Avg[0] != 3001 || res.CPUs[1].Clock.Avg[0] != 800 {
+		t.Fatalf("cpu curves %+v %+v", c.Temp, c.Clock)
+	}
+	if res.Memory.Swap.Avg[0] != 25 || res.System.Load1.Avg[0] != 2.5 || res.System.Load1.Avg[1] != 0.5 || res.System.Tasks.Avg[1] != 4609 {
+		t.Fatalf("swap %v load %v tasks %v", res.Memory.Swap.Avg, res.System.Load1.Avg, res.System.Tasks.Avg)
+	}
+	fm, _ := json.Marshal(res.FileMaxHost)
+	wantMax := `{"cpus":[{"id":0,"temp":47,"clock":3001},{"id":1,"temp":null,"clock":800}],"system":{"load":2.5,"tasks":4609}}`
+	if string(fm) != wantMax {
+		t.Fatalf("file max %s\nwant     %s", fm, wantMax)
+	}
+
+	path := e.status(id).Recording
+	e.m.Disconnect(id)
+	s, err := history.SampleAt(path, t0)
+	if err != nil || s == nil {
+		t.Fatal(err)
+	}
+	if hb, _ := json.Marshal(s.CPUs); string(hb) != want {
+		t.Fatalf("history readings %s", hb)
+	}
+	mx, err := history.Maxima(path)
+	if err != nil || mx.CPUs[0].Temp.Value != 47 || mx.CPUs[0].Clock.Value != 3001 || mx.CPUs[1].Temp != nil || mx.System.Load.Value != 2.5 {
+		t.Fatalf("maxima %+v, %v", mx, err)
+	}
+	if res, err = e.m.Query(context.Background(), id, history.Query{From: t0, To: t1, Width: 100}); err != nil || res.FileMaxHost != nil {
+		t.Fatalf("file max while disconnected: %+v, %v", res.FileMaxHost, err)
+	}
+}

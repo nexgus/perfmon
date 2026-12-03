@@ -265,7 +265,8 @@ type Sample struct {
 	IntervalMS int
 	// GPUs 以 id 與說明區的 GPU 配對, 缺少的 GPU 所有欄位皆無值.
 	GPUs []GPUSample
-	// Host 為主機整體的數值, LogicalUtil 須依 Topology().Logical 的順序排列.
+	// Host 為主機整體的數值, LogicalUtil 與 LogicalMHz 須依 Topology().Logical 的順序排列, CPUTemp
+	// 須依 Topology().CPUs 的順序排列; 長度不符者視為全部沒有數值.
 	Host HostValues
 	// GPUProcs 為各 GPU 的 gpu_procs 陣列.
 	GPUProcs []GPUProcs
@@ -311,6 +312,12 @@ func (w *Writer) AddRecord(s Sample) (Record, error) {
 	if len(host.LogicalUtil) != len(w.topo.Logical) || !hasUtil(host.LogicalUtil) {
 		host.LogicalUtil = nil
 	}
+	if len(host.LogicalMHz) != len(w.topo.Logical) || !hasUtil(host.LogicalMHz) {
+		host.LogicalMHz = nil
+	}
+	if len(host.CPUTemp) != len(w.topo.CPUs) || !hasUtil(host.CPUTemp) {
+		host.CPUTemp = nil
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.bufSample && !w.connFirst {
@@ -344,7 +351,7 @@ func (w *Writer) AddRecord(s Sample) (Record, error) {
 	return rec, errors.Join(errs...)
 }
 
-// hasUtil 回報 util 中是否有任一邏輯 CPU 有使用率.
+// hasUtil 回報 util 中是否有任一元素有數值, 即不為負數. 使用率, 時脈與溫度共用.
 func hasUtil(util []int32) bool {
 	for _, v := range util {
 		if v >= 0 {

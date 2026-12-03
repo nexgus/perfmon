@@ -105,14 +105,23 @@ func (s *RecordingService) Info(path string) (RecordingInfo, error) {
 type SettingsService struct{ b *Backend }
 
 // Choices 為各項設定的可選值. MinSpanMS 與 MaxMonitorSpanMS 為顯示範圍長度的下限與
-// 監看畫面的上限, 單位為毫秒. MaxExtraCurves 為加選曲線的數目上限. MaxLogicalCPUCurves 為一張 CPU 小卡至多加入曲線圖的邏輯
-// CPU 數.
+// 監看畫面的上限, 單位為毫秒. SystemCurves, CPUCurves 與 MemoryCurves 為系統, CPU 與記憶體小卡可選的曲線. ScaleCurves 為系統, CPU 與 GPU
+// 小卡右側刻度可選的曲線, 記憶體小卡沒有換算曲線.
 type Choices struct {
-	Curves              []settings.Curve `json:"curves"`
-	MaxExtraCurves      int              `json:"max_extra_curves"`
-	MinSpanMS           int64            `json:"min_span_ms"`
-	MaxMonitorSpanMS    int64            `json:"max_monitor_span_ms"`
-	MaxLogicalCPUCurves int              `json:"max_logical_cpu_curves"`
+	Curves           []settings.Curve       `json:"curves"`
+	MinSpanMS        int64                  `json:"min_span_ms"`
+	MaxMonitorSpanMS int64                  `json:"max_monitor_span_ms"`
+	SystemCurves     []settings.SystemCurve `json:"system_curves"`
+	CPUCurves        []settings.CPUCurve    `json:"cpu_curves"`
+	MemoryCurves     []settings.MemoryCurve `json:"memory_curves"`
+	ScaleCurves      ScaleChoices           `json:"scale_curves"`
+}
+
+// ScaleChoices 為各種小卡右側刻度可選的曲線.
+type ScaleChoices struct {
+	System []string `json:"system"`
+	CPU    []string `json:"cpu"`
+	GPU    []string `json:"gpu"`
 }
 
 // Get 回傳全部設定.
@@ -121,9 +130,16 @@ func (s *SettingsService) Get() settings.Data { return s.b.store.Snapshot() }
 // Choices 回傳各項設定的可選值.
 func (s *SettingsService) Choices() Choices {
 	return Choices{
-		Curves: settings.AllCurves(), MaxExtraCurves: settings.MaxExtraCurves,
+		Curves:    settings.AllCurves(),
 		MinSpanMS: settings.MinSpanMS, MaxMonitorSpanMS: settings.MaxMonitorSpanMS,
-		MaxLogicalCPUCurves: settings.MaxLogicalCPUCurves,
+		SystemCurves: settings.AllSystemCurves(),
+		CPUCurves:    settings.AllCPUCurves(),
+		MemoryCurves: settings.AllMemoryCurves(),
+		ScaleCurves: ScaleChoices{
+			System: settings.ScaleCurveChoices(settings.ScaleKindSystem),
+			CPU:    settings.ScaleCurveChoices(settings.ScaleKindCPU),
+			GPU:    settings.ScaleCurveChoices(settings.ScaleKindGPU),
+		},
 	}
 }
 
@@ -160,12 +176,41 @@ func (s *SettingsService) SetMonitorSpan(ms int64) error {
 	return toErr(s.b.store.SetMonitorSpan(ms))
 }
 
-// SetCurves 變更曲線的選擇, 依傳入的順序保留, 不得重複, 加選曲線 (使用率與記憶體佔比以外) 至多 MaxExtraCurves 條, 可為空.
+// SetCurves 變更曲線的選擇, 依傳入的順序保留, 不得重複, 可為空.
 func (s *SettingsService) SetCurves(curves []settings.Curve) error {
 	if curves == nil {
 		curves = []settings.Curve{}
 	}
 	return toErr(s.b.store.SetCurves(curves))
+}
+
+// SetSystemCurves 變更系統小卡曲線圖所畫的曲線, 依傳入的順序保留, 不得重複, 可為空.
+func (s *SettingsService) SetSystemCurves(curves []settings.SystemCurve) error {
+	if curves == nil {
+		curves = []settings.SystemCurve{}
+	}
+	return toErr(s.b.store.SetSystemCurves(curves))
+}
+
+// SetCPUCurves 變更 CPU 小卡曲線圖所畫的曲線, 依傳入的順序保留, 不得重複, 可為空.
+func (s *SettingsService) SetCPUCurves(curves []settings.CPUCurve) error {
+	if curves == nil {
+		curves = []settings.CPUCurve{}
+	}
+	return toErr(s.b.store.SetCPUCurves(curves))
+}
+
+// SetMemoryCurves 變更記憶體小卡曲線圖所畫的曲線, 依傳入的順序保留, 不得重複, 可為空.
+func (s *SettingsService) SetMemoryCurves(curves []settings.MemoryCurve) error {
+	if curves == nil {
+		curves = []settings.MemoryCurve{}
+	}
+	return toErr(s.b.store.SetMemoryCurves(curves))
+}
+
+// SetScaleCurve 變更指定種類小卡 (system, cpu 或 gpu) 右側刻度所屬的曲線, 曲線須為該種類可選的值.
+func (s *SettingsService) SetScaleCurve(kind settings.ScaleKind, curve string) error {
+	return toErr(s.b.store.SetScaleCurve(kind, curve))
 }
 
 // SetSidebarCollapsed 變更側欄是否收合為窄條.

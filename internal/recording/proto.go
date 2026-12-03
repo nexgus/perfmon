@@ -25,6 +25,11 @@ const (
 	sampleMemTotal = 5
 	sampleUptimeMs = 20
 
+	sampleCPUTemp           = 21
+	sampleCPUTempMissing    = 22
+	sampleLogicalMHz        = 23
+	sampleLogicalMHzMissing = 24
+
 	textText = 1
 
 	changesProcs = 1
@@ -164,29 +169,37 @@ func encodeSample(r *Record) []byte {
 	return appendHostValues(b, &r.Host)
 }
 
-// appendHostValues 寫入編號 3 至 20 的欄位. 所有邏輯 CPU 皆沒有使用率時, 編號 3 與 4 皆不寫入;
-// 否則編號 3 恰為全部邏輯 CPU 的使用率, 沒有使用率者寫 0 並把其索引列於編號 4.
+// appendHostValues 寫入編號 3 至 24 的欄位. 編號 21 與 22 (溫度) 及 23 與 24 (時脈) 的寫法與
+// 編號 3 與 4 相同, 見 appendPerItem.
 func appendHostValues(b []byte, h *HostValues) []byte {
-	var util, missing []byte
-	found := false
-	for i, v := range h.LogicalUtil {
-		if v < 0 {
-			util = protowire.AppendVarint(util, 0)
-			missing = protowire.AppendVarint(missing, uint64(i))
-			continue
-		}
-		util = protowire.AppendVarint(util, uint64(v))
-		found = true
-	}
-	if found {
-		b = appendBytesField(b, sampleLogicalUtil, util)
-		if len(missing) > 0 {
-			b = appendBytesField(b, sampleLogicalMissing, missing)
-		}
-	}
+	b = appendPerItem(b, sampleLogicalUtil, sampleLogicalMissing, h.LogicalUtil)
 	for m := HostMetric(0); m < numHostMetrics; m++ {
 		if v, ok := h.Value(m); ok {
 			b = appendVarintField(b, protowire.Number(m)+sampleMemTotal, v)
+		}
+	}
+	b = appendPerItem(b, sampleCPUTemp, sampleCPUTempMissing, h.CPUTemp)
+	return appendPerItem(b, sampleLogicalMHz, sampleLogicalMHzMissing, h.LogicalMHz)
+}
+
+// appendPerItem 以 packed 編碼寫入逐項的數值 vals 與其缺漏索引. 全部沒有數值 (皆為負數) 時兩個
+// 欄位皆不寫入; 否則編號 num 恰為全部項目的數值, 沒有數值者寫 0 並把其索引列於編號 missingNum.
+func appendPerItem(b []byte, num, missingNum protowire.Number, vals []int32) []byte {
+	var packed, missing []byte
+	found := false
+	for i, v := range vals {
+		if v < 0 {
+			packed = protowire.AppendVarint(packed, 0)
+			missing = protowire.AppendVarint(missing, uint64(i))
+			continue
+		}
+		packed = protowire.AppendVarint(packed, uint64(v))
+		found = true
+	}
+	if found {
+		b = appendBytesField(b, num, packed)
+		if len(missing) > 0 {
+			b = appendBytesField(b, missingNum, missing)
 		}
 	}
 	return b
@@ -420,7 +433,7 @@ func decodeSample(b []byte, ids []int, rec *Record) error {
 		rec.GPUs[i].ID = id
 	}
 	i := 0
-	var util, missing []uint32
+	var util, missing, temp, tempMissing, mhz, mhzMissing []uint32
 	err := eachField(b, func(f *field) error {
 		var err error
 		switch {
@@ -439,22 +452,41 @@ func decodeSample(b []byte, ids []int, rec *Record) error {
 			missing, err = decodeCleared(missing, f)
 		case f.num >= sampleMemTotal && f.num <= sampleUptimeMs && f.typ == protowire.VarintType:
 			rec.Host.Set(HostMetric(f.num-sampleMemTotal), f.v)
+		case f.num == sampleCPUTemp:
+			temp, err = decodeCleared(temp, f)
+		case f.num == sampleCPUTempMissing:
+			tempMissing, err = decodeCleared(tempMissing, f)
+		case f.num == sampleLogicalMHz:
+			mhz, err = decodeCleared(mhz, f)
+		case f.num == sampleLogicalMHzMissing:
+			mhzMissing, err = decodeCleared(mhzMissing, f)
 		}
 		return err
 	})
-	if err != nil || len(util) == 0 {
+	if err != nil {
 		return err
 	}
-	rec.Host.LogicalUtil = make([]int32, len(util))
-	for k, v := range util {
-		rec.Host.LogicalUtil[k] = int32(min(v, math.MaxInt32))
+	rec.Host.LogicalUtil = perItem(util, missing)
+	rec.Host.CPUTemp = perItem(temp, tempMissing)
+	rec.Host.LogicalMHz = perItem(mhz, mhzMissing)
+	return nil
+}
+
+// perItem 把逐項的數值與缺漏索引還原為 HostValues 的寫法, 缺漏者為 -1; 沒有數值時回傳 nil.
+func perItem(vals, missing []uint32) []int32 {
+	if len(vals) == 0 {
+		return nil
+	}
+	out := make([]int32, len(vals))
+	for k, v := range vals {
+		out[k] = int32(min(v, math.MaxInt32))
 	}
 	for _, k := range missing {
-		if int(k) < len(util) {
-			rec.Host.LogicalUtil[k] = -1
+		if int(k) < len(vals) {
+			out[k] = -1
 		}
 	}
-	return nil
+	return out
 }
 
 func decodeGPUValues(b []byte, g *GPUValues) error {
@@ -499,8 +531,8 @@ func decodeEngineValues(b []byte) (map[string]uint64, error) {
 	return m, err
 }
 
-// decodeCleared 解出 repeated uint32 欄位 (cleared, logical_cpu_util 與 logical_cpu_missing),
-// packed 與逐筆兩種編碼皆接受.
+// decodeCleared 解出 repeated uint32 欄位 (cleared, logical_cpu_util, logical_cpu_missing, cpu_temp,
+// cpu_temp_missing, logical_cpu_mhz 與 logical_cpu_mhz_missing), packed 與逐筆兩種編碼皆接受.
 func decodeCleared(dst []uint32, f *field) ([]uint32, error) {
 	if f.typ == protowire.VarintType {
 		return append(dst, uint32(f.v)), nil

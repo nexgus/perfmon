@@ -538,24 +538,51 @@ button:disabled {
   font-size: 12px;
 }
 
+/* 設定頁面的曲線一項: 四組各佔一個橫列, 左側為小卡的名稱, 右側為橫向排列的勾選清單, 放不下時換行;
+   說明文字位於清單之下. 各組之間以分隔線隔開. */
+.curves-groups {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 20px;
+  align-items: start;
+}
+
+.curves-group {
+  display: contents;
+}
+
+.curves-group-title {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 26px;
+  color: var(--text-2);
+}
+
 .curves-list {
   display: flex;
-  flex-direction: column;
-  width: 160px;
-  box-sizing: border-box;
+  flex-wrap: wrap;
+  column-gap: 18px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.curves-group:last-child .curves-list {
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border-bottom: 0;
 }
 
 .curves-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 28px;
-  padding: 0 6px;
+  gap: 6px;
+  height: 26px;
 }
 
 .curves-item label {
   font-size: 12.5px;
-  flex: 1;
+  white-space: nowrap;
 }
 
 .curves-swatch {
@@ -1286,11 +1313,12 @@ html.moving-card * {
   color: var(--text);
 }
 
-/* 曲線圖. 繪圖區頂端對齊讀數欄頂端, 時間軸刻度底端對齊讀數欄底端. */
+/* 曲線圖. 繪圖區頂端對齊讀數欄頂端, 時間軸刻度底端對齊讀數欄底端. 第三欄為右側刻度, 所有
+   曲線圖一律保留同一寬度, 使勾選曲線時繪圖區的寬度不變, 同一列小卡的繪圖區也維持對齊. */
 .chart {
   flex: 1;
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
+  grid-template-columns: 22px minmax(0, 1fr) auto;
   grid-template-rows: minmax(92px, 1fr) auto;
   column-gap: 6px;
   row-gap: 3px;
@@ -1338,6 +1366,29 @@ html.moving-card * {
   font-weight: 400;
 }
 
+/* 刻度圖示: 實心表示右側刻度屬於該曲線, 空心為按鍵, 點選即把右側刻度改為該曲線. */
+.chart-legend-scale-icon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 -2px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+}
+
+button.chart-legend-scale-icon:hover {
+  background: var(--surface-2);
+}
+
+button.chart-legend-scale-icon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .chart-legend-scale {
   color: var(--text-3);
   white-space: pre;
@@ -1377,6 +1428,21 @@ html.moving-card * {
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1;
+  color: var(--text-3);
+}
+
+/* 右側刻度的寬度容納最長的刻度文字, 例如 "12000 MHz" (9 個字元); 文字的顏色為所屬曲線的顏色,
+   由程式設定. */
+.chart-yaxis-right {
+  min-width: 9ch;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
   color: var(--text-3);
 }
 
@@ -2507,20 +2573,40 @@ html.moving-card * {
 }
 
 /* 設定頁面. */
+/* 寬視窗時不再拉長, 使選項與標題的距離固定. */
 .settings-card {
+  container: settings / inline-size;
+  max-width: 980px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
 }
 
-/* 選項永遠位於標題與說明的右側, 不折行; 主視窗的最小寬度保證說明文字仍有足夠寬度. */
+/* 標題與說明位於固定寬度的左欄, 選項緊接於其右並靠左對齊, 視線不必橫越整個畫面. */
 .settings-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
   align-items: center;
-  gap: 8px 16px;
+  column-gap: 24px;
   padding: 14px 16px;
   border-top: 1px solid var(--border);
+}
+
+.settings-row > :last-child {
+  justify-self: start;
+}
+
+.settings-row > .curves-groups {
+  justify-self: stretch;
+}
+
+/* 卡片較窄時, 曲線一項的選項移至標題與說明之下, 使用整個卡片的寬度, 勾選清單不致每行只放得下兩項. */
+@container settings (max-width: 680px) {
+  .settings-row.curves-row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 10px;
+  }
 }
 
 .settings-row:first-child {
@@ -2533,7 +2619,6 @@ html.moving-card * {
 }
 
 .settings-text {
-  flex: 1 1 220px;
   min-width: 0;
   display: flex;
   flex-direction: column;

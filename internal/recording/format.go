@@ -343,12 +343,18 @@ const (
 	numHostMetrics
 )
 
-// HostValues 為取樣記錄中主機整體的數值, 即 Sample 訊息編號 3 至 20 的欄位.
+// HostValues 為取樣記錄中主機整體的數值, 即 Sample 訊息編號 3 至 24 的欄位.
 type HostValues struct {
 	// LogicalUtil 為各邏輯 CPU 的使用率, 順序與 Topology.Logical 相同, 沒有使用率者為 -1.
 	// 所有邏輯 CPU 皆沒有使用率時為 nil. 讀取時長度依檔案所存者而定, 超出長度的邏輯 CPU
 	// 視為沒有使用率.
 	LogicalUtil []int32
+	// CPUTemp 為各實體 CPU 的封裝溫度 (攝氏度), 順序與 Topology.CPUs 相同, 沒有溫度者為 -1;
+	// LogicalMHz 為各邏輯 CPU 的時脈 (MHz), 順序與 Topology.Logical 相同, 沒有時脈者為 -1.
+	// 兩者於全部沒有數值時為 nil, 讀取時超出長度者視為沒有數值, 寫法皆與 LogicalUtil 相同.
+	// 加入這兩項之前的記錄檔皆為 nil.
+	CPUTemp    []int32
+	LogicalMHz []int32
 	// Has 的第 m 個位元為 1 表示 HostMetric m 有值, 無值者其數值為 0.
 	Has           uint32
 	MemTotal      uint64
@@ -468,10 +474,25 @@ func uptimeAt(ms uint64, d int64) uint64 {
 
 // Util 回傳第 i 個邏輯 CPU (Topology.Logical 的索引) 的使用率; 沒有使用率時 ok 為假.
 func (h *HostValues) Util(i int) (v int32, ok bool) {
-	if i < 0 || i >= len(h.LogicalUtil) || h.LogicalUtil[i] < 0 {
+	return indexed(h.LogicalUtil, i)
+}
+
+// Temp 回傳第 i 顆實體 CPU (Topology.CPUs 的索引) 的封裝溫度; 沒有溫度時 ok 為假.
+func (h *HostValues) Temp(i int) (v int32, ok bool) {
+	return indexed(h.CPUTemp, i)
+}
+
+// MHz 回傳第 i 個邏輯 CPU (Topology.Logical 的索引) 的時脈; 沒有時脈時 ok 為假.
+func (h *HostValues) MHz(i int) (v int32, ok bool) {
+	return indexed(h.LogicalMHz, i)
+}
+
+// indexed 回傳 vals 的第 i 個元素; 超出長度或為負數 (沒有數值) 時 ok 為假.
+func indexed(vals []int32, i int) (v int32, ok bool) {
+	if i < 0 || i >= len(vals) || vals[i] < 0 {
 		return 0, false
 	}
-	return h.LogicalUtil[i], true
+	return vals[i], true
 }
 
 // CPUInfo 為說明區 devices.cpus 的一顆實體 CPU.
@@ -568,24 +589,41 @@ func (t Topology) SameDevices(o Topology) bool {
 // LogicalUtil 依 t.Logical 的順序排列 util (以邏輯 CPU 的全域編號為鍵) 的使用率, 沒有使用率
 // 者為 -1; 全部沒有使用率時回傳 nil. util 中不在 t.Logical 的邏輯 CPU 不列入.
 func (t Topology) LogicalUtil(util map[int]int) []int32 {
+	return arrange(t.Logical, util)
+}
+
+// LogicalMHz 依 t.Logical 的順序排列 mhz (以邏輯 CPU 的全域編號為鍵) 的時脈, 寫法與 LogicalUtil
+// 相同.
+func (t Topology) LogicalMHz(mhz map[int]int) []int32 {
+	return arrange(t.Logical, mhz)
+}
+
+// CPUTemps 依 t.CPUs 的順序排列 temps (以實體 CPU 的編號為鍵) 的溫度, 沒有溫度者為 -1; 全部沒有
+// 溫度時回傳 nil. 負數的溫度記為 0, 因記錄檔的欄位不可為負數.
+func (t Topology) CPUTemps(temps map[int]int) []int32 {
+	ids := make([]int, len(t.CPUs))
+	for i, c := range t.CPUs {
+		ids[i] = c.ID
+	}
+	return arrange(ids, temps)
+}
+
+// arrange 依 keys 的順序排列 vals 的數值, 沒有數值者為 -1, 數值限制於 0 至 math.MaxInt32; 全部
+// 沒有數值時回傳 nil.
+func arrange(keys []int, vals map[int]int) []int32 {
 	var out []int32
-	found := false
-	for i, l := range t.Logical {
-		v, ok := util[l]
+	for i, k := range keys {
+		v, ok := vals[k]
 		if !ok {
 			continue
 		}
 		if out == nil {
-			out = make([]int32, len(t.Logical))
+			out = make([]int32, len(keys))
 			for j := range out {
 				out[j] = -1
 			}
 		}
 		out[i] = int32(min(max(v, 0), math.MaxInt32))
-		found = true
-	}
-	if !found {
-		return nil
 	}
 	return out
 }

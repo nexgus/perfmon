@@ -119,18 +119,22 @@ func newCPUTracker() *cpuTracker {
 }
 
 // hostValues 以一筆 sample 訊息更新邏輯 CPU 與壓力的上一筆, 回傳記錄檔取樣記錄所用的主機數值:
-// 依 topo 排列的邏輯 CPU 使用率, 記憶體, swap, 平均負載, 壓力, 程序與執行緒總數與開機時間.
+// 依 topo 排列的邏輯 CPU 使用率與時脈, 實體 CPU 的溫度, 記憶體, swap, 平均負載, 壓力, 程序與執行緒
+// 總數與開機時間. 同一個邏輯 CPU 或實體 CPU 列出多次時只取第一個.
 // 上一筆與本筆任一筆沒有某個邏輯 CPU 時, 該邏輯 CPU 沒有使用率. 壓力以本筆與上一筆的累計停滯
 // 時間及 ts 算出, 算法見 history.PressurePercent; 上一筆或本筆沒有該資源時沒有數值. 開機時間
 // 每筆皆設定, 寫入記錄檔時由 recording.Writer 決定保留為錨點的取樣記錄.
 func (c *cpuTracker) hostValues(topo recording.Topology, smp *protocol.Sample) recording.HostValues {
-	util := map[int]int{}
+	util, mhz := map[int]int{}, map[int]int{}
 	next := make(map[int]protocol.LogicalCPU, len(smp.LogicalCPUs))
 	for _, l := range smp.LogicalCPUs {
 		if _, dup := next[l.ID]; dup {
 			continue
 		}
 		next[l.ID] = l
+		if l.MHz != nil {
+			mhz[l.ID] = *l.MHz
+		}
 		if p, ok := c.logical[l.ID]; ok {
 			if v, ok := history.LogicalUtil(p.Busy, p.Total, l.Busy, l.Total); ok {
 				util[l.ID] = v
@@ -138,7 +142,13 @@ func (c *cpuTracker) hostValues(topo recording.Topology, smp *protocol.Sample) r
 		}
 	}
 	c.logical = next
-	h := recording.HostValues{LogicalUtil: topo.LogicalUtil(util)}
+	temps := make(map[int]int, len(smp.CPUTemps))
+	for _, ct := range smp.CPUTemps {
+		if _, dup := temps[ct.ID]; !dup {
+			temps[ct.ID] = ct.Temp
+		}
+	}
+	h := recording.HostValues{LogicalUtil: topo.LogicalUtil(util), LogicalMHz: topo.LogicalMHz(mhz), CPUTemp: topo.CPUTemps(temps)}
 	if m := smp.Memory; m != nil {
 		h.Set(recording.HostMemTotal, m.Total)
 		h.Set(recording.HostMemUsed, m.Used)

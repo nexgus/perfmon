@@ -83,7 +83,12 @@ export const backend: Backend = {
       }
       return { id: g.id, fields };
     });
-    const cpus = ((m?.cpus ?? []) as any[]).map((c) => ({ id: c.id, util: fieldMax(c.util) }));
+    const cpus = ((m?.cpus ?? []) as any[]).map((c) => ({
+      id: c.id,
+      util: fieldMax(c.util),
+      temp: fieldMax(c.temp),
+      clock: fieldMax(c.clock),
+    }));
     const mem = m?.memory;
     const memory = mem ? { mem: fieldMax(mem.mem), swap: fieldMax(mem.swap) } : null;
     const sys = m?.system;
@@ -120,6 +125,10 @@ export const backend: Backend = {
   setCardsPerRow: (n) => settings.SetCardsPerRow(n),
   setMonitorSpan: (ms) => settings.SetMonitorSpan(ms),
   setCurves: (curves) => settings.SetCurves(curves),
+  setSystemCurves: (curves) => settings.SetSystemCurves(curves),
+  setCPUCurves: (curves) => settings.SetCPUCurves(curves),
+  setMemoryCurves: (curves) => settings.SetMemoryCurves(curves),
+  setScaleCurve: (kind, curve) => settings.SetScaleCurve(kind, curve),
   setChartsHidden: (hidden) => settings.SetChartsHidden(hidden),
   setSidebarCollapsed: (collapsed) => settings.SetSidebarCollapsed(collapsed),
   setHiddenDevices: (hostID, hidden) => settings.SetHiddenDevices(hostID, hidden),

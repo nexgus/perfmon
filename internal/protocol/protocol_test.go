@@ -154,10 +154,10 @@ func TestMessageTypeIgnoresUnknownFields(t *testing.T) {
 }
 
 func TestSampleFields(t *testing.T) {
-	if strings.Join(SampleFields, ",") != "util,sm_util,sm_occupancy,tensor_util,mem_used,temp,power_w,clock_gpu,clock_mem,fan,enc,dec,gpu_procs,logical_cpus,memory,load_avg,tasks,pressure,uptime,cpu_procs" {
+	if strings.Join(SampleFields, ",") != "util,sm_util,sm_occupancy,tensor_util,mem_used,temp,power_w,clock_gpu,clock_mem,fan,enc,dec,gpu_procs,logical_cpus,cpu_temps,memory,load_avg,tasks,pressure,uptime,cpu_procs" {
 		t.Errorf("unexpected SampleFields %v", SampleFields)
 	}
-	if !IsSampleField("gpu_procs") || !IsSampleField("cpu_procs") || !IsSampleField("tasks") || !IsSampleField("pressure") || !IsSampleField("uptime") || IsSampleField("procs") || IsSampleField("id") || IsSampleField("bogus") {
+	if !IsSampleField("gpu_procs") || !IsSampleField("cpu_procs") || !IsSampleField("tasks") || !IsSampleField("pressure") || !IsSampleField("uptime") || !IsSampleField("cpu_temps") || IsSampleField("mhz") || IsSampleField("procs") || IsSampleField("id") || IsSampleField("bogus") {
 		t.Error("IsSampleField mismatch")
 	}
 	if !ValidInterval(200) || !ValidInterval(10000) || ValidInterval(199) || ValidInterval(10001) {
@@ -211,6 +211,33 @@ func TestDevicesCPUs(t *testing.T) {
 	d.CPUs = nil
 	if strings.Contains(mustJSON(t, d), `"cpus"`) {
 		t.Error("nil cpus encoded")
+	}
+	d.CPUs = []CPU{{ID: 1, LogicalCPUs: []int{2}, Temp: true}}
+	if got := mustJSON(t, d); !strings.Contains(got, `"cpus":[{"id":1,"logical_cpus":[2],"temp":true}]`) {
+		t.Errorf("temp source: %s", got)
+	}
+}
+
+// TestCPUTempAndClockEncoding 確認時脈與溫度取不到時自訊息中省略, 取得時依協定的名稱輸出.
+func TestCPUTempAndClockEncoding(t *testing.T) {
+	mhz := 3401
+	s := Sample{Type: TypeSample, TS: 1,
+		LogicalCPUs: []LogicalCPU{{ID: 0, Busy: 1, Total: 2, MHz: &mhz}, {ID: 1, Busy: 3, Total: 4}},
+		CPUTemps:    []CPUTemp{{ID: 0, Temp: 46}},
+		GPUs:        []GPUSample{}}
+	want := `{"type":"sample","ts":1.000,` +
+		`"logical_cpus":[{"id":0,"busy":1,"total":2,"mhz":3401},{"id":1,"busy":3,"total":4}],` +
+		`"cpu_temps":[{"id":0,"temp":46}],"gpus":[]}`
+	if got := mustJSON(t, s); got != want {
+		t.Errorf("got %s\nwant %s", got, want)
+	}
+	var back Sample
+	if err := json.Unmarshal([]byte(want), &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.LogicalCPUs[0].MHz == nil || *back.LogicalCPUs[0].MHz != 3401 || back.LogicalCPUs[1].MHz != nil ||
+		len(back.CPUTemps) != 1 || back.CPUTemps[0] != (CPUTemp{ID: 0, Temp: 46}) {
+		t.Errorf("decoded %+v", back)
 	}
 }
 

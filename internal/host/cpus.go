@@ -118,3 +118,47 @@ func intersect(a, b []int) []int {
 	}
 	return out
 }
+
+// findTempInputs 搜尋 hwmon 中名稱為 coretemp 的裝置, 回傳各實體 CPU 封裝溫度的 temp<k>_input
+// 路徑, 以實體 CPU 的編號為鍵. 標籤 temp<k>_label 為 "Package id <N>" 者即編號 N 的實體 CPU;
+// 同一編號出現多次時取依路徑排序的第一個. hwmon 下的項目為符號連結, 因此不以目錄判斷, 直接
+// 讀取其 name 檔案.
+func findTempInputs(sysRoot string) map[int]string {
+	out := map[int]string{}
+	devs, err := filepath.Glob(filepath.Join(sysRoot, "class", "hwmon", "hwmon*"))
+	if err != nil {
+		return out
+	}
+	sort.Strings(devs)
+	for _, dev := range devs {
+		name, err := os.ReadFile(filepath.Join(dev, "name"))
+		if err != nil || strings.TrimSpace(string(name)) != "coretemp" {
+			continue
+		}
+		labels, _ := filepath.Glob(filepath.Join(dev, "temp*_label"))
+		sort.Strings(labels)
+		for _, lp := range labels {
+			b, err := os.ReadFile(lp)
+			if err != nil {
+				continue
+			}
+			rest, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "Package id ")
+			if !ok {
+				continue
+			}
+			id, err := strconv.Atoi(strings.TrimSpace(rest))
+			if err != nil || id < 0 {
+				continue
+			}
+			if _, dup := out[id]; dup {
+				continue
+			}
+			input := strings.TrimSuffix(lp, "_label") + "_input"
+			if _, err := os.Stat(input); err != nil {
+				continue
+			}
+			out[id] = input
+		}
+	}
+	return out
+}

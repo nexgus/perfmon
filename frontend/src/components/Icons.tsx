@@ -197,3 +197,12 @@ export const RestoreIcon = () => (
     <path d="M21 21l-6-6M20 15h-5v5" />
   </Icon>
 );
+
+// ScaleIcon 為曲線圖例的刻度圖示, 外形為直立的尺. filled 為真時為實心, 表示右側刻度屬於該曲線;
+// 否則為只有外框的空心. 實心的刻度線以卡片底色畫出, 兩者因此一眼可分辨.
+export const ScaleIcon = ({ filled }: { filled: boolean }) => (
+  <Icon size={12} stroke={2}>
+    <rect x="6" y="2.5" width="12" height="19" rx="2" fill={filled ? "currentColor" : "none"} />
+    <path d="M6 7.5h5M6 12h7M6 16.5h5" style={filled ? { stroke: "var(--surface)" } : undefined} />
+  </Icon>
+);

@@ -31,11 +31,13 @@ type GPUMaxima struct {
 	Fields map[Field]*FieldMax `json:"fields"`
 }
 
-// CPUMaxima 為一顆實體 CPU 的最大值. Util 為 UTIL (見 CPUUtil) 的最大值, 整個記錄檔皆沒有
-// 數值時為 null.
+// CPUMaxima 為一顆實體 CPU 的最大值. Util 為 UTIL (見 CPUUtil) 的最大值, Temp 為封裝溫度
+// (攝氏度) 的最大值, Clock 為時脈 (MHz, 見 CPUClock) 的最大值; 整個記錄檔皆沒有數值者為 null.
 type CPUMaxima struct {
-	ID   int       `json:"id"`
-	Util *FieldMax `json:"util"`
+	ID    int       `json:"id"`
+	Util  *FieldMax `json:"util"`
+	Temp  *FieldMax `json:"temp"`
+	Clock *FieldMax `json:"clock"`
 }
 
 // MemoryMaxima 為記憶體裝置的最大值. Mem 與 Swap 為記憶體與 swap 已使用量 (位元組) 的最大值,
@@ -136,7 +138,8 @@ func Maxima(path string) (*MaximaResult, error) {
 		tr[i] = make([]maxTracker, len(maximaFields))
 	}
 	topo := f.Topology()
-	cpuTr := make([]maxTracker, len(topo.CPUs))
+	// cpuTr 的每個元素依序為該實體 CPU 的 UTIL, 溫度與時脈.
+	cpuTr := make([][3]maxTracker, len(topo.CPUs))
 	var memTr, swapTr maxTracker
 	// sysTr 依序為三項壓力, 1 分鐘平均負載與程序與執行緒總數.
 	var sysTr [5]maxTracker
@@ -175,10 +178,12 @@ func Maxima(path string) (*MaximaResult, error) {
 				}
 				h := &rec.Host
 				for ci, c := range topo.CPUs {
-					if v, ok := CPUUtil(h.LogicalUtil, c.Logical); ok {
-						cpuTr[ci].add(float64(v), rec.Time, broken)
-					} else {
-						cpuTr[ci].skip()
+					for k, v := range cpuValues(h, ci, c) {
+						if v.ok {
+							cpuTr[ci][k].add(v.v, rec.Time, broken)
+						} else {
+							cpuTr[ci][k].skip()
+						}
 					}
 				}
 				for _, mt := range []struct {
@@ -193,14 +198,10 @@ func Maxima(path string) (*MaximaResult, error) {
 					}
 				}
 				for si, m := range sysMetrics {
-					v, ok := h.Value(m)
+					x, ok := systemValue(h, m)
 					if !ok {
 						sysTr[si].skip()
 						continue
-					}
-					x := float64(v)
-					if m == recording.HostLoad1 {
-						x /= 100
 					}
 					sysTr[si].add(x, rec.Time, broken)
 				}
@@ -210,7 +211,8 @@ func Maxima(path string) (*MaximaResult, error) {
 	}
 	res := &MaximaResult{CPUs: make([]CPUMaxima, len(topo.CPUs)), GPUs: make([]GPUMaxima, 0, len(ids))}
 	for ci, c := range topo.CPUs {
-		res.CPUs[ci] = CPUMaxima{ID: c.ID, Util: cpuTr[ci].result(false)}
+		res.CPUs[ci] = CPUMaxima{ID: c.ID, Util: cpuTr[ci][0].result(false), Temp: cpuTr[ci][1].result(false),
+			Clock: cpuTr[ci][2].result(false)}
 	}
 	if topo.HostMetrics {
 		res.Memory = &MemoryMaxima{Mem: memTr.result(true), Swap: swapTr.result(true)}
@@ -233,6 +235,121 @@ func Maxima(path string) (*MaximaResult, error) {
 	}
 	slices.SortFunc(res.GPUs, func(a, b GPUMaxima) int { return a.ID - b.ID })
 	return res, nil
+}
+
+// optValue 為可能沒有的數值.
+type optValue struct {
+	v  float64
+	ok bool
+}
+
+// cpuValues 回傳第 ci 顆實體 CPU (Topology.CPUs 的索引, 組成為 c) 於一筆取樣的 UTIL, 溫度與時脈,
+// 與曲線查詢的數值相同. Maxima 與 HostMaxTracker 共用.
+func cpuValues(h *recording.HostValues, ci int, c recording.CPUInfo) [3]optValue {
+	var out [3]optValue
+	if v, ok := CPUUtil(h.LogicalUtil, c.Logical); ok {
+		out[0] = optValue{float64(v), true}
+	}
+	if v, ok := h.Temp(ci); ok {
+		out[1] = optValue{float64(v), true}
+	}
+	if v, ok := CPUClock(h.LogicalMHz, c.Logical); ok {
+		out[2] = optValue{float64(v), true}
+	}
+	return out
+}
+
+// systemValue 回傳系統欄位 m 於一筆取樣的數值, 平均負載還原為原值, 與曲線查詢的數值相同.
+func systemValue(h *recording.HostValues, m recording.HostMetric) (float64, bool) {
+	if m == recording.HostLoad1 {
+		return load1(h)
+	}
+	v, ok := h.Value(m)
+	return float64(v), ok
+}
+
+// HostFileMax 為寫入中的記錄檔至目前為止實體 CPU 與系統的換算曲線 (docs/perfmon-design.md 6.2 的
+// "曲線圖") 的最大值, 不含出現處, 數值與 Maxima 相同. CPUs 依實體 CPU 的編號遞增; 記錄檔沒有 CPU
+// 的資料時為空陣列. System 於沒有主機整體的數值 (協定版本 1) 時為 null.
+type HostFileMax struct {
+	CPUs   []CPUFileMax   `json:"cpus"`
+	System *SystemFileMax `json:"system"`
+}
+
+// CPUFileMax 為一顆實體 CPU 的換算曲線的最大值. Temp 為封裝溫度 (攝氏度), Clock 為時脈 (MHz);
+// 至目前為止皆沒有數值者為 null.
+type CPUFileMax struct {
+	ID    int      `json:"id"`
+	Temp  *float64 `json:"temp"`
+	Clock *float64 `json:"clock"`
+}
+
+// SystemFileMax 為系統的換算曲線的最大值. Load 為 1 分鐘平均負載的原值, Tasks 為程序與執行緒
+// 總數; 至目前為止皆沒有數值者為 null.
+type SystemFileMax struct {
+	Load  *float64 `json:"load"`
+	Tasks *float64 `json:"tasks"`
+}
+
+// HostMaxTracker 逐筆累計寫入中記錄檔的取樣, 維護 HostFileMax, 用法與 MaxTracker 相同. 不可
+// 同時由多個 goroutine 使用.
+type HostMaxTracker struct {
+	topo recording.Topology
+	// cpu 的每個元素依序為該實體 CPU 的溫度與時脈, sys 依序為 1 分鐘平均負載與程序與執行緒總數.
+	cpu [][2]optValue
+	sys [2]optValue
+}
+
+// hostMaxMetrics 為 HostMaxTracker 所累計的系統欄位, 順序與 HostMaxTracker.sys 相同.
+var hostMaxMetrics = [2]recording.HostMetric{recording.HostLoad1, recording.HostTasks}
+
+// NewHostMaxTracker 回傳尚未累計任何取樣的 HostMaxTracker, topo 為記錄檔的組成.
+func NewHostMaxTracker(topo recording.Topology) *HostMaxTracker {
+	return &HostMaxTracker{topo: topo, cpu: make([][2]optValue, len(topo.CPUs))}
+}
+
+// Add 累計一筆記錄; 取樣以外的記錄不影響最大值.
+func (m *HostMaxTracker) Add(rec *recording.Record) {
+	if rec.Kind != recording.KindSample {
+		return
+	}
+	h := &rec.Host
+	for ci, c := range m.topo.CPUs {
+		vals := cpuValues(h, ci, c)
+		for k, v := range vals[1:] {
+			raiseTo(&m.cpu[ci][k], v)
+		}
+	}
+	for k, metric := range hostMaxMetrics {
+		x, ok := systemValue(h, metric)
+		raiseTo(&m.sys[k], optValue{x, ok})
+	}
+}
+
+// raiseTo 於 v 有數值且大於 dst (或 dst 尚無數值) 時以 v 取代 dst.
+func raiseTo(dst *optValue, v optValue) {
+	if v.ok && (!dst.ok || v.v > dst.v) {
+		*dst = v
+	}
+}
+
+// Result 回傳目前的最大值.
+func (m *HostMaxTracker) Result() *HostFileMax {
+	ptr := func(v optValue) *float64 {
+		if !v.ok {
+			return nil
+		}
+		x := v.v
+		return &x
+	}
+	out := &HostFileMax{CPUs: make([]CPUFileMax, len(m.topo.CPUs))}
+	for ci, c := range m.topo.CPUs {
+		out.CPUs[ci] = CPUFileMax{ID: c.ID, Temp: ptr(m.cpu[ci][0]), Clock: ptr(m.cpu[ci][1])}
+	}
+	if m.topo.HostMetrics {
+		out.System = &SystemFileMax{Load: ptr(m.sys[0]), Tasks: ptr(m.sys[1])}
+	}
+	return out
 }
 
 // GPUFileMax 為單張 GPU 各欄位於整個記錄檔至目前為止的最大值, 不含出現處. 沒有任何數值

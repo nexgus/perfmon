@@ -3,7 +3,7 @@
 // 完整像素範圍, 使右緣前進時各像素範圍的邊界不變, 新取樣只需併入最後一個像素範圍,
 // 左側離開顯示範圍的像素範圍整個移除. 依此併入的結果與以同一組像素範圍重新查詢的結果
 // 相同 (降採樣規則與無資料時段規則見 internal/history 的 QueryRange).
-import type { Field, Gap, GPUCurves, GPUFileMax, QueryResult, SeriesData, SystemCurves } from "../api/types";
+import type { CPUCurves, Field, Gap, GPUCurves, GPUFileMax, HostFileMax, MemoryCurves, QueryResult, SeriesData, SystemCurves } from "../api/types";
 
 // tailWidth 為查詢新取樣時的像素寬度. 新取樣多於此數時查詢結果改為降採樣, 呼叫端改為
 // 重新查詢整段顯示範圍.
@@ -37,10 +37,14 @@ interface Series {
   count: number[];
 }
 
-// curveKey 為一條曲線於查詢結果中的位置: GPU 為 "g:<編號>:<欄位>", 實體 CPU 的 UTIL 為
-// "c:<編號>", 邏輯 CPU 為 "l:<全域編號>", 記憶體的 RAM 為 "m", 系統的 CPU, I/O 與記憶體壓力
-// 依序為 "s:cpu", "s:io" 與 "s:memory".
+// curveKey 為一條曲線於查詢結果中的位置: GPU 為 "g:<編號>:<欄位>", 實體 CPU 為 "c:<編號>:<曲線>"
+// (曲線為 util, temp 或 clock), 邏輯 CPU 為 "l:<全域編號>", 記憶體為 "m:<曲線>" (曲線為 ram 或
+// swap), 系統為 "s:<曲線>" (曲線為 SystemCurves 的成員名稱).
 type CurveKey = string;
+
+const cpuCurveNames = ["util", "temp", "clock"] as const;
+const memoryCurveNames = ["ram", "swap"] as const;
+const systemCurveNames = ["pressure_cpu", "pressure_io", "pressure_memory", "load1", "tasks"] as const;
 
 // curvesOf 依固定的順序列出查詢結果中的所有曲線: 各 GPU 依 fields 的順序, 各實體 CPU,
 // 各邏輯 CPU (依編號遞增), 記憶體與系統. 缺少的曲線不列出.
@@ -52,7 +56,9 @@ function curvesOf(res: QueryResult, fields: Field[]): { key: CurveKey; data: Ser
     }
   }
   for (const c of res.cpus ?? []) {
-    out.push({ key: `c:${c.id}`, data: c.util });
+    for (const k of cpuCurveNames) {
+      out.push({ key: `c:${c.id}:${k}`, data: c[k] });
+    }
   }
   const logical = Object.keys(res.logical_cpus ?? {})
     .map(Number)
@@ -61,12 +67,14 @@ function curvesOf(res: QueryResult, fields: Field[]): { key: CurveKey; data: Ser
     out.push({ key: `l:${id}`, data: res.logical_cpus?.[String(id)] });
   }
   if (res.memory) {
-    out.push({ key: "m", data: res.memory.ram });
+    for (const k of memoryCurveNames) {
+      out.push({ key: `m:${k}`, data: res.memory[k] });
+    }
   }
   if (res.system) {
-    out.push({ key: "s:cpu", data: res.system.pressure_cpu });
-    out.push({ key: "s:io", data: res.system.pressure_io });
-    out.push({ key: "s:memory", data: res.system.pressure_memory });
+    for (const k of systemCurveNames) {
+      out.push({ key: `s:${k}`, data: res.system[k] });
+    }
   }
   return out;
 }
@@ -84,8 +92,10 @@ export interface LiveState {
   series: Series[];
   breaks: number[];
   gaps: Gap[];
-  // fileMax 為最近一次查詢結果所附的整檔最大值, 每次併入新取樣時以該次查詢的結果取代.
+  // fileMax 與 fileMaxHost 為最近一次查詢結果所附的整檔最大值, 每次併入新取樣時以該次查詢的
+  // 結果取代.
   fileMax: GPUFileMax[] | null;
+  fileMaxHost: HostFileMax | null;
 }
 
 function num(v: number | null | undefined): number | null {
@@ -124,6 +134,7 @@ export function fromResult(res: QueryResult, grid: Grid, fields: Field[]): LiveS
     breaks: (res.breaks ?? []).map((i) => i + grid.first),
     gaps: (res.gaps ?? []).slice(),
     fileMax: res.file_max ?? null,
+    fileMaxHost: res.file_max_host ?? null,
   };
 }
 
@@ -224,6 +235,9 @@ export function merge(st: LiveState, tail: QueryResult | null, next: Grid): bool
   if (tail?.file_max) {
     st.fileMax = tail.file_max;
   }
+  if (tail?.file_max_host) {
+    st.fileMaxHost = tail.file_max_host;
+  }
 
   // 移除左側離開顯示範圍的像素範圍.
   const drop = next.first - g.first;
@@ -257,10 +271,10 @@ export function toResult(st: LiveState): QueryResult {
     times[k] = from + k * st.grid.bin;
   }
   const gpus: GPUCurves[] = [];
-  const cpus: { id: number; util: SeriesData }[] = [];
+  const cpus: CPUCurves[] = [];
   const logical: Record<string, SeriesData> = {};
-  let ram: SeriesData | null = null;
-  const system: SystemCurves = { pressure_cpu: null, pressure_io: null, pressure_memory: null };
+  let memory: MemoryCurves | null = null;
+  let system: SystemCurves | null = null;
   st.keys.forEach((key, u) => {
     const s = st.series[u];
     const d: SeriesData = { avg: s.avg.slice(), min: s.min.slice(), max: s.max.slice() };
@@ -274,13 +288,21 @@ export function toResult(st: LiveState): QueryResult {
       }
       g.fields[b as Field] = d;
     } else if (kind === "c") {
-      cpus.push({ id: Number(a), util: d });
+      const id = Number(a);
+      let c = cpus.find((x) => x.id === id);
+      if (!c) {
+        c = { id, util: null };
+        cpus.push(c);
+      }
+      c[b as (typeof cpuCurveNames)[number]] = d;
     } else if (kind === "l") {
       logical[a] = d;
+    } else if (kind === "m") {
+      memory ??= { ram: null };
+      memory[a as (typeof memoryCurveNames)[number]] = d;
     } else if (kind === "s") {
-      system[`pressure_${a as "cpu" | "io" | "memory"}`] = d;
-    } else {
-      ram = d;
+      system ??= { pressure_cpu: null, pressure_io: null, pressure_memory: null };
+      system[a as (typeof systemCurveNames)[number]] = d;
     }
   });
   return {
@@ -295,9 +317,10 @@ export function toResult(st: LiveState): QueryResult {
     gpus,
     cpus,
     logical_cpus: logical,
-    memory: st.keys.includes("m") ? { ram } : null,
-    system: st.keys.includes("s:cpu") ? system : null,
+    memory,
+    system,
     gaps: st.gaps.slice(),
     file_max: st.fileMax,
+    file_max_host: st.fileMaxHost,
   };
 }

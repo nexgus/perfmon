@@ -4,7 +4,7 @@ import type { CPU, Curve, Device, Field, HostStatus, Live, Process, QueryResult 
 import { CURSOR_SNAP_PX, type ChartSeries } from "../chart/Chart";
 import { createHoverStore } from "../chart/hoverStore";
 import { fieldsFor, gpuSeries, toChartData } from "../chart/gpuSeries";
-import { cpuSeries, memSeries, sysSeries } from "../chart/hostSeries";
+import { cpuCard, memSeries, sysSeries } from "../chart/hostSeries";
 import { DeviceArea, type DeviceChartProps } from "../devices/DeviceArea";
 import {
   deviceList,
@@ -13,13 +13,14 @@ import {
   removeLogicalCurve,
   useHidden,
   useLogicalCurves,
+  type LogicalShown,
   type Readings,
 } from "../devices/model";
 import { useChartWidth } from "../devices/useChartWidth";
 import { formatClock } from "../format";
 import { useT } from "../i18n";
 import { cpuReadingAt, historyFields, liveAt, loadAt, memoryAt, systemAt } from "../history/readout";
-import { emptyLive, liveStore, setProcessesCollapsed, type DeviceKey } from "../state/app";
+import { emptyLive, liveStore, setProcessesCollapsed, useHostCurves, type DeviceKey } from "../state/app";
 import type { Zoom } from "../state/maximize";
 import { useStore } from "../state/store";
 import { gridFor, gridRange } from "./liveCurves";
@@ -78,7 +79,7 @@ export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
   const shown = list.filter((d) => !isHidden(hidden, d));
   const logical = useLogicalCurves(host.id, cpus);
   const shownCPUs = shown.filter((d) => d.kind === "cpu").map((d) => d.id);
-  const logicalIDs = logicalQuery(logical.picks, shownCPUs);
+  const logicalIDs = logicalQuery(logical.ids, shownCPUs);
   const logicalKey = logicalIDs.join(",");
   const query = useMemo(() => logicalIDs, [logicalKey]);
   // 後端以空的欄位清單表示全部欄位; 沒有勾選任何 GPU 曲線時只查使用率, 以取得實體 CPU, 記憶體與系統的曲線.
@@ -89,24 +90,38 @@ export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
   const enabled = showsData && !p.compact && shown.length > 0 && p.to > 0;
   const result = useLiveCurves(host.id, enabled, live.conn_start, p.to, p.span, chartWidth, fields, query);
 
+  const hostCurves = useHostCurves();
   const data = useMemo(() => (result ? toChartData(result, t) : null), [result, t]);
-  const series = useMemo(() => {
+  // 換算曲線的滿刻度取寫入中記錄檔至目前為止的最大值; 沒有寫入中的記錄檔時以顯示範圍內的最大值代替.
+  const { series, shownLogical } = useMemo(() => {
     const m = new Map<DeviceKey, ChartSeries[]>();
-    if (result) {
-      for (const d of list) {
-        if (d.kind === "sys") {
-          m.set(d.key, sysSeries(result, t));
-        } else if (d.kind === "cpu") {
-          m.set(d.key, cpuSeries(result, d.id, logical.picks.get(d.id) ?? [], t, (id) => removeLogicalCurve(host.id, id)));
-        } else if (d.kind === "mem") {
-          m.set(d.key, memSeries(result, t));
-        } else {
-          m.set(d.key, gpuSeries(result, d.id, d.gpu, p.curves, t, result.file_max?.find((x) => x.id === d.id)?.fields ?? {}));
+    const lg = new Map<number, LogicalShown>();
+    const hostMax = result?.file_max_host ?? null;
+    for (const d of list) {
+      if (d.kind === "cpu" && d.cpu) {
+        const cm = hostMax?.cpus?.find((x) => x.id === d.id);
+        const peak = cm ? { temp: cm.temp, clock: cm.clock } : null;
+        const ids = logical.ids.get(d.id) ?? [];
+        const c = cpuCard(result, host.id, d.cpu, hostCurves.cpu, peak, ids, logical.base, t, (id) => removeLogicalCurve(host.id, id));
+        lg.set(d.id, c.logical);
+        if (result) {
+          m.set(d.key, c.series);
         }
+        continue;
+      }
+      if (!result) {
+        continue;
+      }
+      if (d.kind === "sys") {
+        m.set(d.key, sysSeries(result, hostCurves.system, hostMax?.system ?? null, t));
+      } else if (d.kind === "mem") {
+        m.set(d.key, memSeries(result, hostCurves.memory, t));
+      } else {
+        m.set(d.key, gpuSeries(result, d.id, d.gpu, p.curves, t, result.file_max?.find((x) => x.id === d.id)?.fields ?? {}));
       }
     }
-    return m;
-  }, [result, list, logical.picks, p.curves, t, host.id]);
+    return { series: m, shownLogical: lg };
+  }, [result, list, logical.ids, logical.base, p.curves, hostCurves, t, host.id]);
 
   // 滑鼠所指時刻的讀數序列, 像素範圍與曲線查詢相同, 使讀數與曲線出自同一個像素.
   const hover = useStore(hoverStore, (h) => h.t);
@@ -181,7 +196,7 @@ export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
           chart={chart}
           series={series}
           marks={null}
-          logical={logical}
+          logical={shownLogical}
           onWidth={widthFor}
           zoom={zoom?.card === "device" ? zoom : null}
         />

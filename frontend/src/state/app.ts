@@ -1,11 +1,13 @@
 // 全程式共用的狀態與操作. 狀態分為數個 store, 使新取樣只觸發讀數與曲線圖的更新.
 // 密碼與金鑰密碼不經過本檔案的任何狀態, 見 dialogs/PromptDialog.tsx.
+import { useMemo } from "react";
 import { backend } from "../api/backend";
 import { serviceError } from "../api/errors";
 import type {
   Appearance,
   Choices,
   ConnectError,
+  CPUCurve,
   Curve,
   HiddenDevices,
   HostConn,
@@ -16,14 +18,17 @@ import type {
   KeySetupResult,
   Language,
   Live,
+  MemoryCurve,
   Process,
   ProcFilter,
   ProcSort,
   Prompt,
   QuitRequest,
+  ScaleKind,
   ServiceError,
   SizeUnits,
   SettingsData,
+  SystemCurve,
   UploadNotice,
 } from "../api/types";
 import { setLanguage as applyLanguage } from "../i18n";
@@ -91,8 +96,8 @@ export type MaxColumn =
   | "temp"
   | "fan"
   | "power"
-  | "clock_gpu"
-  | "clock_mem";
+  | "clock_cpu"
+  | "clock_gpu";
 
 // MaxSelection 為最大值卡片中選取的一格: 裝置與欄位, 以及固定時刻所在的出現處 (由 0 起算,
 // 依時刻遞增).
@@ -240,6 +245,9 @@ operationErrorsStore.subscribe(syncModalQueue);
 quitStore.subscribe(syncModalQueue);
 
 export const defaultCurves: Curve[] = ["util", "mem"];
+export const defaultSystemCurves: SystemCurve[] = ["pressure_cpu", "pressure_io", "pressure_memory"];
+export const defaultCPUCurves: CPUCurve[] = ["util"];
+export const defaultMemoryCurves: MemoryCurve[] = ["ram"];
 
 function reportOperation(name: string, err: unknown): void {
   const error = serviceError(err);
@@ -467,6 +475,39 @@ export function setMonitorSpan(ms: number): void {
 
 export function setCurves(v: Curve[]): Promise<void> {
   return saveSetting("curves", v, () => backend.setCurves(v));
+}
+
+export function setSystemCurves(v: SystemCurve[]): Promise<void> {
+  return saveSetting("system_curves", v, () => backend.setSystemCurves(v));
+}
+
+export function setCPUCurves(v: CPUCurve[]): Promise<void> {
+  return saveSetting("cpu_curves", v, () => backend.setCPUCurves(v));
+}
+
+export function setMemoryCurves(v: MemoryCurve[]): Promise<void> {
+  return saveSetting("memory_curves", v, () => backend.setMemoryCurves(v));
+}
+
+// setScaleCurve 指定一種小卡右側刻度所屬的曲線; 所有主機, 監看畫面與歷史畫面共用.
+export function setScaleCurve(kind: ScaleKind, curve: string): Promise<void> {
+  const v = { ...(settingsStore.get()?.scale_curves ?? {}), [kind]: curve };
+  return saveSetting("scale_curves", v, () => backend.setScaleCurve(kind, curve));
+}
+
+const noScale: Partial<Record<ScaleKind, string>> = {};
+
+// useHostCurves 回傳系統, CPU 與記憶體小卡所畫的曲線; 設定尚未載入時為預設值.
+export function useHostCurves(): { system: SystemCurve[]; cpu: CPUCurve[]; memory: MemoryCurve[] } {
+  const system = useStore(settingsStore, (s) => s?.system_curves) ?? defaultSystemCurves;
+  const cpu = useStore(settingsStore, (s) => s?.cpu_curves) ?? defaultCPUCurves;
+  const memory = useStore(settingsStore, (s) => s?.memory_curves) ?? defaultMemoryCurves;
+  return useMemo(() => ({ system, cpu, memory }), [system, cpu, memory]);
+}
+
+// useScaleCurves 回傳各種小卡記住的右側刻度所屬的曲線, 未曾指定的種類沒有該成員.
+export function useScaleCurves(): Partial<Record<ScaleKind, string>> {
+  return useStore(settingsStore, (s) => s?.scale_curves) ?? noScale;
 }
 
 // setChartsHidden 切換裝置區是否為精簡狀態; 所有主機與歷史畫面共用.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -400,14 +401,10 @@ func (s *Store) SetMonitorSpan(ms int64) error {
 	return s.update(func(d *Data) error { d.MonitorSpanMS = ms; return nil })
 }
 
-// SetCurves 設定曲線的選擇. 曲線不得重複, 加選曲線至多 MaxExtraCurves 項, 順序依傳入者保留.
+// SetCurves 設定曲線的選擇. 曲線不得重複, 順序依傳入者保留.
 func (s *Store) SetCurves(curves []Curve) error {
 	seen := map[Curve]bool{}
-	extra := 0
 	for _, c := range curves {
-		if isExtraCurve(c) {
-			extra++
-		}
 		if !validCurve(c) {
 			return invalid("curve %q", c)
 		}
@@ -416,11 +413,59 @@ func (s *Store) SetCurves(curves []Curve) error {
 		}
 		seen[c] = true
 	}
-	if extra > MaxExtraCurves {
-		return invalid("%d extra curves exceeds limit %d", extra, MaxExtraCurves)
-	}
 	return s.update(func(d *Data) error {
 		d.Curves = append([]Curve{}, curves...)
+		return nil
+	})
+}
+
+// setCardCurves 檢查曲線皆屬合法值且不重複後, 以 apply 寫入, 順序依傳入者保留.
+func setCardCurves[T comparable](s *Store, name string, curves, all []T, apply func(*Data, []T)) error {
+	seen := map[T]bool{}
+	for _, c := range curves {
+		if !slices.Contains(all, c) {
+			return invalid("%s curve %v", name, c)
+		}
+		if seen[c] {
+			return invalid("duplicate %s curve %v", name, c)
+		}
+		seen[c] = true
+	}
+	return s.update(func(d *Data) error {
+		apply(d, append([]T{}, curves...))
+		return nil
+	})
+}
+
+// SetSystemCurves 設定系統小卡曲線圖所畫的曲線. 曲線不得重複, 順序依傳入者保留, 可為空.
+func (s *Store) SetSystemCurves(curves []SystemCurve) error {
+	return setCardCurves(s, "system", curves, AllSystemCurves(), func(d *Data, v []SystemCurve) { d.SystemCurves = v })
+}
+
+// SetCPUCurves 設定 CPU 小卡曲線圖所畫的曲線. 曲線不得重複, 順序依傳入者保留, 可為空.
+func (s *Store) SetCPUCurves(curves []CPUCurve) error {
+	return setCardCurves(s, "cpu", curves, AllCPUCurves(), func(d *Data, v []CPUCurve) { d.CPUCurves = v })
+}
+
+// SetMemoryCurves 設定記憶體小卡曲線圖所畫的曲線. 曲線不得重複, 順序依傳入者保留, 可為空.
+func (s *Store) SetMemoryCurves(curves []MemoryCurve) error {
+	return setCardCurves(s, "memory", curves, AllMemoryCurves(), func(d *Data, v []MemoryCurve) { d.MemoryCurves = v })
+}
+
+// SetScaleCurve 設定指定種類小卡右側刻度所屬的曲線. 曲線須為該種類可選的值.
+func (s *Store) SetScaleCurve(kind ScaleKind, curve string) error {
+	if !validScaleCurve(kind, curve) {
+		return invalid("scale curve %q for %q card", curve, kind)
+	}
+	return s.update(func(d *Data) error {
+		switch kind {
+		case ScaleKindSystem:
+			d.ScaleCurves.System = SystemCurve(curve)
+		case ScaleKindCPU:
+			d.ScaleCurves.CPU = CPUCurve(curve)
+		case ScaleKindGPU:
+			d.ScaleCurves.GPU = Curve(curve)
+		}
 		return nil
 	})
 }
@@ -476,7 +521,7 @@ func (s *Store) LogicalCPUCurves(hostID string) []int {
 
 // SetLogicalCPUCurves 記住指定主機已加入曲線圖的邏輯 CPU (全域編號, 依加入的先後排列),
 // 取代原有的內容. 重複的編號只保留第一個; 含負數的編號時回傳 ErrInvalidValue. 每張 CPU 小卡
-// 至多 MaxLogicalCPUCurves 個由畫面限制, 因為邏輯 CPU 所屬的實體 CPU 依主機而定. 沒有任何
+// 邏輯 CPU 上限由畫面限制, 因為邏輯 CPU 所屬的實體 CPU 依主機而定. 沒有任何
 // 編號時清除該主機的記錄.
 func (s *Store) SetLogicalCPUCurves(hostID string, ids []int) error {
 	if hostID == "" {

@@ -35,8 +35,8 @@ type Query struct {
 	// NotBefore 不為 0 時, 時刻早於它的記錄一律視為不存在, 不計入曲線, 也不參與無資料時段
 	// 的判定. 像素範圍仍依 From 與 To 劃分.
 	NotBefore int64
-	// LogicalCPUs 為要回傳使用率曲線的邏輯 CPU 全域編號. 各實體 CPU 的 UTIL 與記憶體的佔比
-	// 一律回傳, 不受此項與 Fields 限制.
+	// LogicalCPUs 為要回傳使用率曲線的邏輯 CPU 全域編號. 各實體 CPU, 記憶體與系統的曲線一律
+	// 回傳, 不受此項與 Fields 限制.
 	LogicalCPUs []int
 	// Readings 為真時, 結果另附 Result.Readings, 即歷史畫面文字讀數用的序列. 監看畫面的讀數取
 	// 最新一筆取樣, 不需要這些序列, 故預設不回傳.
@@ -51,8 +51,10 @@ type queryFile struct {
 	gpuMap      []int
 	topo        recording.Topology
 	// cpuMap 的第 u 個元素為結果中第 u 顆實體 CPU 於本檔案的邏輯 CPU 索引, 本檔案沒有該實體
-	// CPU 時為 nil. logMap 的第 k 個元素為結果中第 k 個邏輯 CPU 於本檔案的索引, 沒有時為 -1.
+	// CPU 時為 nil; cpuIdx 的第 u 個元素為該實體 CPU 於本檔案 Topology.CPUs 的索引, 沒有時為 -1.
+	// logMap 的第 k 個元素為結果中第 k 個邏輯 CPU 於本檔案的索引, 沒有時為 -1.
 	cpuMap [][]int
+	cpuIdx []int
 	logMap []int
 	// rlogMap 的第 k 個元素為讀數序列中第 k 個邏輯 CPU 於本檔案的索引, 沒有時為 -1.
 	rlogMap []int
@@ -75,18 +77,21 @@ type engine struct {
 	nGPU    int
 	nSer    int
 	gpuIDs  []int
-	// cpuIDs, logIDs 與 hasMem 為結果中的實體 CPU, 邏輯 CPU 與是否有記憶體 (亦即是否有系統);
-	// 其序列依序接在 GPU 的序列之後, 起點為 cpuBase, logBase 與 memSer. 有記憶體時其後另有系統的
-	// 三條壓力曲線, 起點為 sysSer.
-	cpuIDs  []int
-	logIDs  []int
-	hasMem  bool
-	cpuBase int
-	logBase int
-	memSer  int
-	sysSer  int
-	// nCurve 為曲線序列 (GPU, 實體 CPU, 邏輯 CPU, 記憶體佔比與系統的壓力) 的數目, 只有這些序列
-	// 記錄最小值與最大值. 其後為讀數序列, 只記錄平均值: 先是全部邏輯 CPU 的使用率 (rlogIDs,
+	// cpuIDs, logIDs 與 hasMem 為結果中的實體 CPU, 邏輯 CPU 與是否有記憶體 (亦即是否有系統).
+	// 其序列依序接在 GPU 的序列之後, 先是實體 CPU 的使用率, 溫度與時脈各一組, 起點為 cpuBase,
+	// cpuTempBase 與 cpuClockBase, 再是邏輯 CPU, 起點為 logBase. 有記憶體時另有記憶體與 swap 的
+	// 佔比, 起點為 memSer, 以及系統的曲線 (systemCurves), 起點為 sysSer.
+	cpuIDs       []int
+	logIDs       []int
+	hasMem       bool
+	cpuBase      int
+	cpuTempBase  int
+	cpuClockBase int
+	logBase      int
+	memSer       int
+	sysSer       int
+	// nCurve 為曲線序列 (GPU, 實體 CPU, 邏輯 CPU, 記憶體與系統) 的數目, 只有這些序列記錄最小值
+	// 與最大值. 其後為讀數序列, 只記錄平均值: 先是全部邏輯 CPU 的使用率 (rlogIDs,
 	// 起點 rlogBase), 再是主機整體的數值 (hostRead, 起點 rhostBase, 沒有記憶體時為 -1).
 	nCurve    int
 	rlogIDs   []int
@@ -279,11 +284,13 @@ func (e *engine) setupHost(files []*queryFile) {
 		}
 	}
 	e.cpuBase = e.nGPU * len(e.fields)
-	e.logBase = e.cpuBase + len(e.cpuIDs)
+	e.cpuTempBase = e.cpuBase + len(e.cpuIDs)
+	e.cpuClockBase = e.cpuTempBase + len(e.cpuIDs)
+	e.logBase = e.cpuClockBase + len(e.cpuIDs)
 	e.nSer = e.logBase + len(e.logIDs)
 	if e.hasMem {
 		e.memSer = e.nSer
-		e.nSer++
+		e.nSer += 2
 		e.sysSer = e.nSer
 		e.nSer += len(systemCurves)
 	}
@@ -303,10 +310,13 @@ func (e *engine) setupHost(files []*queryFile) {
 	}
 	for _, qf := range files {
 		qf.cpuMap = make([][]int, len(e.cpuIDs))
+		qf.cpuIdx = make([]int, len(e.cpuIDs))
 		for u, id := range e.cpuIDs {
-			for _, c := range qf.topo.CPUs {
+			qf.cpuIdx[u] = -1
+			for i, c := range qf.topo.CPUs {
 				if c.ID == id {
 					qf.cpuMap[u] = c.Logical
+					qf.cpuIdx[u] = i
 				}
 			}
 		}
@@ -493,9 +503,11 @@ var hostRead = []recording.HostMetric{
 // swapPercentSeries 為 hostRead 中 swap 佔比序列的標記, 不是記錄檔的欄位.
 const swapPercentSeries = recording.HostMetric(255)
 
-// systemCurves 為系統小卡的曲線, 依序為 CPU, I/O 與記憶體的壓力.
+// systemCurves 為系統小卡的曲線, 依序為 CPU, I/O 與記憶體的壓力, 1 分鐘平均負載與程序與執行緒
+// 總數. 平均負載以 load1 還原為原值.
 var systemCurves = []recording.HostMetric{
 	recording.HostPressureCPU, recording.HostPressureIO, recording.HostPressureMemory,
+	recording.HostLoad1, recording.HostTasks,
 }
 
 // fieldMetric 為各欄位對應的記錄檔數值欄位.
@@ -560,6 +572,12 @@ func (e *engine) addSample(rec *recording.Record, bin int) {
 		if v, ok := CPUUtil(h.LogicalUtil, logical); ok {
 			e.put(rowStart, e.cpuBase+u, bin, float64(v))
 		}
+		if v, ok := h.Temp(e.cur.cpuIdx[u]); ok {
+			e.put(rowStart, e.cpuTempBase+u, bin, float64(v))
+		}
+		if v, ok := CPUClock(h.LogicalMHz, logical); ok {
+			e.put(rowStart, e.cpuClockBase+u, bin, float64(v))
+		}
 	}
 	for k, i := range e.cur.logMap {
 		if v, ok := h.Util(i); ok {
@@ -572,7 +590,16 @@ func (e *engine) addSample(rec *recording.Record, bin int) {
 		if v, ok := RAMPercent(used, total); ok && okU && okT {
 			e.put(rowStart, e.memSer, bin, float64(v))
 		}
+		if v, ok := swapPercent(h); ok {
+			e.put(rowStart, e.memSer+1, bin, float64(v))
+		}
 		for j, m := range systemCurves {
+			if m == recording.HostLoad1 {
+				if v, ok := load1(h); ok {
+					e.put(rowStart, e.sysSer+j, bin, v)
+				}
+				continue
+			}
 			if v, ok := h.Value(m); ok {
 				e.put(rowStart, e.sysSer+j, bin, float64(v))
 			}
@@ -714,16 +741,17 @@ func (e *engine) result(files []*queryFile) *Result {
 	}
 	res.CPUs = make([]CPUCurves, len(e.cpuIDs))
 	for u, id := range e.cpuIDs {
-		res.CPUs[u] = CPUCurves{ID: id, Util: curve(e.cpuBase + u)}
+		res.CPUs[u] = CPUCurves{ID: id, Util: curve(e.cpuBase + u), Temp: curve(e.cpuTempBase + u),
+			Clock: curve(e.cpuClockBase + u)}
 	}
 	res.LogicalCPUs = make(map[int]*Curve, len(e.logIDs))
 	for k, l := range e.logIDs {
 		res.LogicalCPUs[l] = curve(e.logBase + k)
 	}
 	if e.hasMem {
-		res.Memory = &MemoryCurves{RAM: curve(e.memSer)}
+		res.Memory = &MemoryCurves{RAM: curve(e.memSer), Swap: curve(e.memSer + 1)}
 		res.System = &SystemCurves{PressureCPU: curve(e.sysSer), PressureIO: curve(e.sysSer + 1),
-			PressureMemory: curve(e.sysSer + 2)}
+			PressureMemory: curve(e.sysSer + 2), Load1: curve(e.sysSer + 3), Tasks: curve(e.sysSer + 4)}
 	}
 	if e.q.Readings {
 		r := &ReadingSeries{LogicalCPUs: make(map[int]Values, len(e.rlogIDs))}

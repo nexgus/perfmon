@@ -13,6 +13,7 @@ import type {
   GPUFileMax,
   HiddenDevices,
   HostConn,
+  HostFileMax,
   HostStatus,
   Live,
   MemoryReading,
@@ -103,6 +104,7 @@ const hybridCPUs: CPU[] = [
     logical_cpus: [...range(0, 15), ...range(32, 47)],
     p_cores: [...range(0, 7), ...range(32, 39)],
     e_cores: [...range(8, 15), ...range(40, 47)],
+    temp: true,
   },
   {
     id: 1,
@@ -110,6 +112,7 @@ const hybridCPUs: CPU[] = [
     logical_cpus: [...range(16, 31), ...range(48, 63)],
     p_cores: [...range(16, 23), ...range(48, 55)],
     e_cores: [...range(24, 31), ...range(56, 63)],
+    temp: true,
   },
 ];
 
@@ -241,6 +244,15 @@ const settings: SettingsData = {
   cards_per_row: Number(params.get("cards") ?? 0),
   monitor_span_ms: Number(params.get("span") ?? 300_000),
   curves: (params.get("curves")?.split(",") as SettingsData["curves"]) ?? ["util", "mem"],
+  // syscurves, cpucurves 與 memcurves 為系統, CPU 與記憶體小卡所畫的曲線, 以逗號分隔; 空字串表示不畫.
+  system_curves: (params.get("syscurves")?.split(",").filter(Boolean) as SettingsData["system_curves"]) ?? [
+    "pressure_cpu",
+    "pressure_io",
+    "pressure_memory",
+  ],
+  cpu_curves: (params.get("cpucurves")?.split(",").filter(Boolean) as SettingsData["cpu_curves"]) ?? ["util"],
+  memory_curves: (params.get("memcurves")?.split(",").filter(Boolean) as SettingsData["memory_curves"]) ?? ["ram"],
+  scale_curves: {},
   // charts=0 為精簡狀態. hide 為主要主機隱藏的裝置, 以逗號分隔, 例如 sys,cpu:1,mem,gpu:2. logical
   // 為主要主機已加入曲線圖的邏輯 CPU, 依加入的先後以逗號分隔, 例如 3,40,17.
   charts_hidden: params.get("charts") === "0",
@@ -272,11 +284,17 @@ const settings: SettingsData = {
 };
 
 const choices: Choices = {
-  curves: ["util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu", "clock_mem"],
-  max_extra_curves: 5,
+  curves: ["util", "sm_util", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu"],
   min_span_ms: 60_000,
   max_monitor_span_ms: 86_400_000,
-  max_logical_cpu_curves: 6,
+  system_curves: ["pressure_cpu", "pressure_io", "pressure_memory", "load", "tasks"],
+  cpu_curves: ["util", "temp", "clock"],
+  memory_curves: ["ram", "swap"],
+  scale_curves: {
+    system: ["load", "tasks"],
+    cpu: ["temp", "clock"],
+    gpu: ["temp", "fan", "power", "clock_gpu"],
+  },
 };
 
 // wave 為平滑的確定函數, 值域約為 0 至 1.
@@ -344,10 +362,17 @@ function logicalValue(h: MockHost, id: number, t: number): number | null {
 }
 
 // cpuReading 回傳一顆實體 CPU 在時刻 t 的讀數; UTIL 為有值的邏輯 CPU 的平均, 算法與後端相同.
+// 有溫度來源的實體 CPU 另有封裝溫度; 時脈隨使用率起伏.
 function cpuReading(h: MockHost, c: CPU, t: number): CPUReading {
   const logical = c.logical_cpus.map((id) => logicalValue(h, id, t));
   const vals = logical.filter((x): x is number => x !== null);
-  return { id: c.id, util: vals.length > 0 ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : null, logical };
+  const util = vals.length > 0 ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : null;
+  const out: CPUReading = { id: c.id, util, logical };
+  if (c.temp) {
+    out.temp = Math.round(42 + 30 * wave(t, h.seed * 100 + 70 + c.id, 45));
+  }
+  out.clock = Math.round(2400 + 1800 * wave(t, h.seed * 100 + 80 + c.id, 12));
+  return out;
 }
 
 // memReading 回傳假主機的記憶體讀數. 分項依 htop 的分類: used 為已使用量 (純 used, shared
@@ -463,6 +488,41 @@ const mockConnStart = Math.floor(now() / step) * step;
 const mockFileStart = mockConnStart - 3600e6;
 const fileMaxFields: Field[] = ["util", "sm_util", "sm_occupancy", "tensor_util", "mem_used", "temp", "fan", "power_w", "clock_gpu", "clock_mem"];
 const fileMaxState = new Map<string, { next: number; gpus: GPUFileMax[] }>();
+
+// liveHostMax 依 liveFileMax 的方式累計寫入中記錄檔每顆實體 CPU 的溫度與時脈, 以及系統的 1 分鐘
+// 平均負載與程序與執行緒總數的最大值.
+const hostMaxState = new Map<string, { next: number; max: HostFileMax }>();
+
+function liveHostMax(h: MockHost): HostFileMax {
+  const cpus = h.devices?.cpus ?? [];
+  let st = hostMaxState.get(h.status.id);
+  if (!st) {
+    st = {
+      next: mockFileStart,
+      max: { cpus: cpus.map((c) => ({ id: c.id, temp: null, clock: null })), system: hasSystem(h) ? { load: null, tasks: null } : null },
+    };
+    hostMaxState.set(h.status.id, st);
+  }
+  const up = (m: number | null, v: number | null | undefined) => (v === null || v === undefined ? m : m === null ? v : Math.max(m, v));
+  const last = lastTime(h);
+  for (const t of sampleTimes(h, st.next, last)) {
+    cpus.forEach((c, i) => {
+      const r = cpuReading(h, c, t);
+      const m = st.max.cpus?.[i];
+      if (m) {
+        m.temp = up(m.temp, r.temp);
+        m.clock = up(m.clock, r.clock);
+      }
+    });
+    const sys = st.max.system;
+    if (sys) {
+      sys.load = up(sys.load, loadAvg(h, t)?.[0]);
+      sys.tasks = up(sys.tasks, sysReading(h, t)?.tasks);
+    }
+  }
+  st.next = Math.max(st.next, last + 1);
+  return { cpus: (st.max.cpus ?? []).map((c) => ({ ...c })), system: st.max.system ? { ...st.max.system } : null };
+}
 
 function liveFileMax(h: MockHost): GPUFileMax[] | undefined {
   const showsData = h.status.state === "connected" || h.status.state === "reconnecting";
@@ -622,8 +682,18 @@ function tracksOf(h: MockHost, fields: Field[], logical: number[]): Track[] {
     }
   }
   const cpus = h.devices?.cpus ?? [];
+  const cpuOf = (res: QueryResult, id: number) => {
+    let x = res.cpus?.find((c) => c.id === id);
+    if (!x) {
+      x = { id, util: null };
+      res.cpus?.push(x);
+    }
+    return x;
+  };
   for (const c of cpus) {
-    out.push({ fn: (t) => cpuReading(h, c, t).util, put: (res, d) => res.cpus?.push({ id: c.id, util: d }) });
+    out.push({ fn: (t) => cpuReading(h, c, t).util, put: (res, d) => (cpuOf(res, c.id).util = d) });
+    out.push({ fn: (t) => cpuReading(h, c, t).temp ?? null, put: (res, d) => (cpuOf(res, c.id).temp = d) });
+    out.push({ fn: (t) => cpuReading(h, c, t).clock ?? null, put: (res, d) => (cpuOf(res, c.id).clock = d) });
   }
   for (const id of logical) {
     if (cpus.some((c) => c.logical_cpus.includes(id))) {
@@ -638,7 +708,8 @@ function tracksOf(h: MockHost, fields: Field[], logical: number[]): Track[] {
     }
   }
   if (h.mem) {
-    out.push({ fn: (t) => memReading(h, t)?.percent ?? null, put: (res, d) => (res.memory = { ram: d }) });
+    out.push({ fn: (t) => memReading(h, t)?.percent ?? null, put: (res, d) => (res.memory = { ...res.memory, ram: d }) });
+    out.push({ fn: (t) => memReading(h, t)?.swap_percent ?? null, put: (res, d) => (res.memory = { ram: null, ...res.memory, swap: d }) });
   }
   if (hasSystem(h)) {
     const sys = (key: keyof SystemCurves, f: (s: SystemReading) => number | null): Track => ({
@@ -653,6 +724,13 @@ function tracksOf(h: MockHost, fields: Field[], logical: number[]): Track[] {
     out.push(sys("pressure_cpu", (s) => s.pressure_cpu));
     out.push(sys("pressure_io", (s) => s.pressure_io));
     out.push(sys("pressure_memory", (s) => s.pressure_memory));
+    out.push({
+      fn: (t) => loadAvg(h, t)?.[0] ?? null,
+      put: (res, d) => {
+        res.system = { pressure_cpu: null, pressure_io: null, pressure_memory: null, ...res.system, load1: d };
+      },
+    });
+    out.push(sys("tasks", (s) => s.tasks));
   }
   return out;
 }
@@ -962,7 +1040,12 @@ function recordingMaxima(r: MockRecording): RecordingMaxima {
     }
     return { id: g.id, fields };
   });
-  const cpus = (h.devices?.cpus ?? []).map((c) => ({ id: c.id, util: maxOf(r, times, (t) => cpuReading(h, c, t).util) }));
+  const cpus = (h.devices?.cpus ?? []).map((c) => ({
+    id: c.id,
+    util: maxOf(r, times, (t) => cpuReading(h, c, t).util),
+    temp: maxOf(r, times, (t) => cpuReading(h, c, t).temp ?? null),
+    clock: maxOf(r, times, (t) => cpuReading(h, c, t).clock ?? null),
+  }));
   const memory = h.mem
     ? {
         mem: maxOf(r, times, (t) => memReading(h, t)?.used ?? null, () => h.mem?.total ?? null),
@@ -1094,7 +1177,7 @@ export const backend: Backend = {
     const h = find(id);
     const res = query(h, from, to, width, fields, logical, stats, undefined, undefined, readings);
     const fileMax = liveFileMax(h);
-    return fileMax ? { ...res, file_max: fileMax } : res;
+    return fileMax ? { ...res, file_max: fileMax, file_max_host: liveHostMax(h) } : res;
   },
   async chooseKeyFile() {
     return "~/.ssh/lab_ed25519";
@@ -1162,6 +1245,10 @@ export const backend: Backend = {
     settings.monitor_span_ms = ms;
   },
   async setCurves() {},
+  async setSystemCurves() {},
+  async setCPUCurves() {},
+  async setMemoryCurves() {},
+  async setScaleCurve() {},
   async setChartsHidden(hidden) {
     settings.charts_hidden = hidden;
   },

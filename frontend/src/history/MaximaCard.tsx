@@ -8,8 +8,8 @@ import { useT, type MessageKey, type Translator } from "../i18n";
 import { useSizeUnits, type DeviceKey, type MaxColumn, type MaxSelection } from "../state/app";
 import type { CardZoom } from "../state/maximize";
 
-// maxColumns 為最大值卡片的欄位, 依裝置區的順序合併各種裝置小卡的讀數項目, 另加 GPU 時脈與
-// 記憶體時脈. label 為欄位名稱, legend 為曲線圖例中該項目的名稱.
+// maxColumns 為最大值卡片的欄位, 依裝置區的順序合併各種裝置小卡的讀數項目, 另加 CPU 時脈, GPU
+// 時脈與記憶體時脈. label 為欄位名稱, legend 為曲線圖例中該項目的名稱.
 export const maxColumns: { id: MaxColumn; label: MessageKey; legend: MessageKey }[] = [
   { id: "pressure_cpu", label: "readout.pressureCpu", legend: "legend.pressureCpu" },
   { id: "pressure_io", label: "readout.pressureIo", legend: "legend.pressureIo" },
@@ -25,8 +25,8 @@ export const maxColumns: { id: MaxColumn; label: MessageKey; legend: MessageKey 
   { id: "temp", label: "readout.temp", legend: "legend.temp" },
   { id: "fan", label: "readout.fan", legend: "legend.fan" },
   { id: "power", label: "readout.power", legend: "legend.power" },
+  { id: "clock_cpu", label: "readout.clockCpu", legend: "legend.clock_cpu" },
   { id: "clock_gpu", label: "readout.clockGpu", legend: "legend.clock_gpu" },
-  { id: "clock_mem", label: "readout.clockMem", legend: "legend.clock_mem" },
 ];
 
 // gpuFields 為 GPU 的各欄位於最大值結果中的名稱.
@@ -40,7 +40,6 @@ const gpuFields: Partial<Record<MaxColumn, Field>> = {
   fan: "fan",
   power: "power_w",
   clock_gpu: "clock_gpu",
-  clock_mem: "clock_mem",
 };
 
 // gpmColumns 為只適用於支援 GPM 的 GPU 的欄位.
@@ -49,14 +48,15 @@ const gpmColumns: MaxColumn[] = ["sm_util", "sm_occupancy", "tensor_util"];
 // systemColumns 為系統的欄位.
 const systemColumns = ["pressure_cpu", "pressure_io", "pressure_memory", "load", "tasks"] as const;
 
-// applies 回報欄位是否適用於裝置: 系統有三項壓力, LOAD 與 TASKS; 實體 CPU 只有 UTIL; 記憶體有
-// MEM (即 RAM) 與 SWAP; GPU 有系統與 SWAP 以外的欄位, 其中 GPM 指標只適用於支援 GPM 的 GPU.
+// applies 回報欄位是否適用於裝置: 系統有三項壓力, LOAD 與 TASKS; 實體 CPU 有 UTIL, TEMP 與 CPU
+// CLOCK, 其中 TEMP 只適用於有溫度來源的實體 CPU; 記憶體有 MEM (即 RAM) 與 SWAP; GPU 有系統, SWAP
+// 與 CPU CLOCK 以外的欄位, 其中 GPM 指標只適用於支援 GPM 的 GPU.
 function applies(d: DeviceInfo, col: MaxColumn): boolean {
   switch (d.kind) {
     case "sys":
       return systemColumns.some((c) => c === col);
     case "cpu":
-      return col === "util";
+      return col === "util" || col === "clock_cpu" || (col === "temp" && !!d.cpu?.temp);
     case "mem":
       return col === "mem" || col === "swap";
   }
@@ -74,7 +74,9 @@ export function findMax(maxima: RecordingMaxima | null | undefined, device: Devi
     return c ? (maxima.system?.[c] ?? undefined) : undefined;
   }
   if (kind === "cpu") {
-    return col === "util" ? (maxima.cpus.find((c) => c.id === Number(id))?.util ?? undefined) : undefined;
+    const c = maxima.cpus.find((x) => x.id === Number(id));
+    const m = col === "util" ? c?.util : col === "temp" ? c?.temp : col === "clock_cpu" ? c?.clock : undefined;
+    return m ?? undefined;
   }
   if (kind === "mem") {
     return col === "mem" || col === "swap" ? (maxima.memory?.[col] ?? undefined) : undefined;
@@ -98,7 +100,7 @@ export function columnLegend(col: MaxColumn, d: DeviceInfo, t: Translator): stri
   return t(maxColumns.find((c) => c.id === col)?.legend ?? "legend.util");
 }
 
-// maxValueText 回傳最大值的文字, 格式與取整同裝置小卡的讀數. 記憶體與 swap 另回傳佔比,
+// maxValueText 回傳最大值的文字, 格式與取整同裝置小卡的讀數, 三項時脈同曲線圖圖例的數值. 記憶體與 swap 另回傳佔比,
 // 取不到總量時為 null; 平均負載取一位小數; 壓力與程序與執行緒總數取整; 功耗不含上限.
 function maxValueText(col: MaxColumn, m: FieldMax, d: DeviceInfo, units: SizeUnits, t: Translator): { text: string; pct: string | null } {
   const n = Math.round(m.value);

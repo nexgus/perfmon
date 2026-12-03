@@ -45,11 +45,10 @@ func TestDefaults(t *testing.T) {
 	if !reflect.DeepEqual(d.Curves, []Curve{CurveUtil, CurveMem}) {
 		t.Errorf("curves = %v", d.Curves)
 	}
-	if len(AllCurves()) != 10 {
+	if len(AllCurves()) != 8 {
 		t.Errorf("option counts wrong")
 	}
-	want := []Curve{"util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power",
-		"clock_gpu", "clock_mem"}
+	want := []Curve{"util", "sm_util", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu"}
 	if !reflect.DeepEqual(AllCurves(), want) {
 		t.Errorf("AllCurves = %v, want %v", AllCurves(), want)
 	}
@@ -75,7 +74,7 @@ func TestRoundTrip(t *testing.T) {
 	must(s.SetSizeUnits(SizeUnitsDecimal))
 	must(s.SetCardsPerRow(MaxCardsPerRow))
 	must(s.SetMonitorSpan(MaxMonitorSpanMS))
-	must(s.SetCurves([]Curve{CurveTemp, CurveUtil, CurveClockMem}))
+	must(s.SetCurves([]Curve{CurveTemp, CurveUtil, CurveClockGPU}))
 	must(s.SetHiddenDevices("alice@10.0.0.5:2222", HiddenDevices{CPUs: []int{1, 0, 1}, Memory: true, GPUs: []int{1, 0}}))
 	must(s.SetHiddenDevices("gpu02", HiddenDevices{GPUs: []int{0}}))
 	must(s.SetHiddenDevices("gpu02", HiddenDevices{}))
@@ -318,18 +317,21 @@ func TestSetterRanges(t *testing.T) {
 	if err := s.SetCurves([]Curve{"bogus"}); err == nil {
 		t.Error("unknown curve accepted")
 	}
-	if err := s.SetCurves(AllCurves()); err == nil {
-		t.Error("6 extra curves accepted")
+	if err := s.SetCurves([]Curve{"sm_occupancy"}); err == nil {
+		t.Error("sm_occupancy accepted")
 	}
-	if err := s.SetCurves(AllCurves()[:MaxExtraCurves+2]); err != nil {
-		t.Errorf("utilization, memory and %d extra curves: %v", MaxExtraCurves, err)
+	if err := s.SetCurves([]Curve{"clock_mem"}); err == nil {
+		t.Error("clock_mem accepted")
+	}
+	if err := s.SetCurves(AllCurves()); err != nil {
+		t.Errorf("all curves rejected: %v", err)
 	}
 	if err := s.SetCurves([]Curve{CurveTemp, CurveUtil, CurveFan, CurveMem}); err != nil ||
 		!reflect.DeepEqual(s.Snapshot().Curves, []Curve{CurveTemp, CurveUtil, CurveFan, CurveMem}) {
 		t.Errorf("insertion order not kept: %v, %v", err, s.Snapshot().Curves)
 	}
-	if err := s.SetCurves([]Curve{CurveTensorUtil, CurveSMUtil, CurveSMOccupancy}); err != nil ||
-		!reflect.DeepEqual(s.Snapshot().Curves, []Curve{CurveTensorUtil, CurveSMUtil, CurveSMOccupancy}) {
+	if err := s.SetCurves([]Curve{CurveTensorUtil, CurveSMUtil, CurveClockGPU}); err != nil ||
+		!reflect.DeepEqual(s.Snapshot().Curves, []Curve{CurveTensorUtil, CurveSMUtil, CurveClockGPU}) {
 		t.Errorf("GPM curves: %v, %v", err, s.Snapshot().Curves)
 	}
 	if err := s.SetCurves(nil); err != nil || len(s.Snapshot().Curves) != 0 {
@@ -539,11 +541,11 @@ func TestLoadIgnoresHistoryRange(t *testing.T) {
 	}
 }
 
-func TestLoadTruncatesExtraCurves(t *testing.T) {
+func TestLoadDropsRemovedCurves(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, dir, `{"curves":["temp","util","power","sm_util","mem","fan","clock_mem","tensor_util","clock_gpu"]}`)
+	writeFile(t, dir, `{"curves":["temp","util","sm_occupancy","power","sm_util","mem","fan","clock_mem","tensor_util","clock_gpu","util"]}`)
 	s := mustOpen(t, dir)
-	want := []Curve{CurveTemp, CurveUtil, CurvePower, CurveSMUtil, CurveMem, CurveFan, CurveClockMem}
+	want := []Curve{CurveTemp, CurveUtil, CurvePower, CurveSMUtil, CurveMem, CurveFan, CurveTensorUtil, CurveClockGPU}
 	if got := s.Snapshot().Curves; !reflect.DeepEqual(got, want) {
 		t.Errorf("curves = %v, want %v", got, want)
 	}
@@ -992,5 +994,153 @@ func TestLegacyCollapsedGPUsDropped(t *testing.T) {
 	}
 	if string(top["sidebar_collapsed"]) != "false" {
 		t.Fatalf("sidebar_collapsed = %s", top["sidebar_collapsed"])
+	}
+}
+
+func TestCardCurvesDefaultsWhenMissing(t *testing.T) {
+	s := mustOpen(t, t.TempDir())
+	d := s.Snapshot()
+	if !reflect.DeepEqual(d.SystemCurves, DefaultSystemCurves()) ||
+		!reflect.DeepEqual(d.CPUCurves, []CPUCurve{CPUCurveUtil}) ||
+		!reflect.DeepEqual(d.MemoryCurves, []MemoryCurve{MemoryCurveRAM}) {
+		t.Errorf("defaults wrong: %+v %+v %+v", d.SystemCurves, d.CPUCurves, d.MemoryCurves)
+	}
+	if want := []SystemCurve{SystemCurvePressureCPU, SystemCurvePressureIO, SystemCurvePressureMemory}; !reflect.DeepEqual(d.SystemCurves, want) {
+		t.Errorf("system default = %v", d.SystemCurves)
+	}
+	if d.ScaleCurves != (ScaleCurves{}) {
+		t.Errorf("scale curves should be empty: %+v", d.ScaleCurves)
+	}
+
+	dir := t.TempDir()
+	writeFile(t, dir, `{"language":"zh-TW"}`)
+	d = mustOpen(t, dir).Snapshot()
+	if !reflect.DeepEqual(d.CPUCurves, DefaultCPUCurves()) || !reflect.DeepEqual(d.MemoryCurves, DefaultMemoryCurves()) ||
+		!reflect.DeepEqual(d.SystemCurves, DefaultSystemCurves()) {
+		t.Errorf("missing members should use defaults: %+v", d)
+	}
+}
+
+func TestCardCurvesEmptyArrayKept(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, `{"system_curves":[],"cpu_curves":[],"memory_curves":[]}`)
+	s := mustOpen(t, dir)
+	d := s.Snapshot()
+	if d.SystemCurves == nil || len(d.SystemCurves) != 0 || d.CPUCurves == nil || len(d.CPUCurves) != 0 ||
+		d.MemoryCurves == nil || len(d.MemoryCurves) != 0 {
+		t.Fatalf("empty arrays should be kept: %#v %#v %#v", d.SystemCurves, d.CPUCurves, d.MemoryCurves)
+	}
+	if err := s.SetCPUCurves(nil); err != nil {
+		t.Fatal(err)
+	}
+	d = mustOpen(t, dir).Snapshot()
+	if d.SystemCurves == nil || len(d.SystemCurves) != 0 || d.CPUCurves == nil || len(d.CPUCurves) != 0 ||
+		d.MemoryCurves == nil || len(d.MemoryCurves) != 0 {
+		t.Errorf("empty arrays lost after save: %#v %#v %#v", d.SystemCurves, d.CPUCurves, d.MemoryCurves)
+	}
+}
+
+func TestCardCurvesLoadDropsInvalidAndDuplicate(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, `{"system_curves":["tasks","bogus","tasks","pressure_io","util"],`+
+		`"cpu_curves":["clock","clock","temp","ram"],"memory_curves":["swap","swap","x","ram"]}`)
+	d := mustOpen(t, dir).Snapshot()
+	if want := []SystemCurve{SystemCurveTasks, SystemCurvePressureIO}; !reflect.DeepEqual(d.SystemCurves, want) {
+		t.Errorf("system = %v, want %v", d.SystemCurves, want)
+	}
+	if want := []CPUCurve{CPUCurveClock, CPUCurveTemp}; !reflect.DeepEqual(d.CPUCurves, want) {
+		t.Errorf("cpu = %v, want %v", d.CPUCurves, want)
+	}
+	if want := []MemoryCurve{MemoryCurveSwap, MemoryCurveRAM}; !reflect.DeepEqual(d.MemoryCurves, want) {
+		t.Errorf("memory = %v, want %v", d.MemoryCurves, want)
+	}
+}
+
+func TestSetCardCurvesRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	s := mustOpen(t, dir)
+	if err := s.SetSystemCurves([]SystemCurve{SystemCurveLoad, SystemCurvePressureCPU}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetCPUCurves([]CPUCurve{CPUCurveTemp, CPUCurveUtil}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMemoryCurves([]MemoryCurve{MemoryCurveSwap}); err != nil {
+		t.Fatal(err)
+	}
+	d := mustOpen(t, dir).Snapshot()
+	if !reflect.DeepEqual(d.SystemCurves, []SystemCurve{SystemCurveLoad, SystemCurvePressureCPU}) ||
+		!reflect.DeepEqual(d.CPUCurves, []CPUCurve{CPUCurveTemp, CPUCurveUtil}) ||
+		!reflect.DeepEqual(d.MemoryCurves, []MemoryCurve{MemoryCurveSwap}) {
+		t.Errorf("round trip wrong: %+v", d)
+	}
+}
+
+func TestSetCardCurvesRejectsInvalid(t *testing.T) {
+	s := mustOpen(t, t.TempDir())
+	if err := s.SetSystemCurves([]SystemCurve{"bogus"}); !errors.Is(err, ErrInvalidValue) {
+		t.Errorf("invalid system curve: %v", err)
+	}
+	if err := s.SetSystemCurves([]SystemCurve{SystemCurveLoad, SystemCurveLoad}); !errors.Is(err, ErrInvalidValue) {
+		t.Errorf("duplicate system curve: %v", err)
+	}
+	if err := s.SetCPUCurves([]CPUCurve{"ram"}); !errors.Is(err, ErrInvalidValue) {
+		t.Errorf("invalid cpu curve: %v", err)
+	}
+	if err := s.SetMemoryCurves([]MemoryCurve{MemoryCurveRAM, MemoryCurveRAM}); !errors.Is(err, ErrInvalidValue) {
+		t.Errorf("duplicate memory curve: %v", err)
+	}
+	if got := s.Snapshot().MemoryCurves; !reflect.DeepEqual(got, DefaultMemoryCurves()) {
+		t.Errorf("rejected call changed data: %v", got)
+	}
+}
+
+func TestScaleCurvesLoadAndSave(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, `{"scale_curves":{"system":"util","cpu":"clock","gpu":"fan"}}`)
+	s := mustOpen(t, dir)
+	if got, want := s.Snapshot().ScaleCurves, (ScaleCurves{CPU: CPUCurveClock, GPU: CurveFan}); got != want {
+		t.Errorf("scale curves = %+v, want %+v", got, want)
+	}
+
+	if err := s.SetScaleCurve(ScaleKindSystem, "tasks"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetScaleCurve(ScaleKindGPU, "clock_gpu"); err != nil {
+		t.Fatal(err)
+	}
+	want := ScaleCurves{System: SystemCurveTasks, CPU: CPUCurveClock, GPU: CurveClockGPU}
+	if got := mustOpen(t, dir).Snapshot().ScaleCurves; got != want {
+		t.Errorf("after reload = %+v, want %+v", got, want)
+	}
+
+	for _, c := range []struct {
+		kind  ScaleKind
+		curve string
+	}{{ScaleKindSystem, "temp"}, {ScaleKindCPU, "util"}, {ScaleKindGPU, "util"}, {ScaleKindGPU, "clock_mem"}, {"memory", "ram"}, {ScaleKindCPU, ""}} {
+		if err := s.SetScaleCurve(c.kind, c.curve); !errors.Is(err, ErrInvalidValue) {
+			t.Errorf("SetScaleCurve(%q, %q) = %v, want invalid", c.kind, c.curve, err)
+		}
+	}
+}
+
+func TestScaleCurvesOmitUnsetMembers(t *testing.T) {
+	dir := t.TempDir()
+	s := mustOpen(t, dir)
+	if err := s.SetScaleCurve(ScaleKindCPU, "temp"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var top struct {
+		ScaleCurves map[string]string `json:"scale_curves"`
+	}
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(top.ScaleCurves, map[string]string{"cpu": "temp"}) {
+		t.Errorf("scale_curves = %v", top.ScaleCurves)
 	}
 }

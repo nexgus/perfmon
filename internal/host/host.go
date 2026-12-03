@@ -6,6 +6,7 @@
 package host
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,9 +21,11 @@ import (
 // defaultClockTick 為讀不到 AT_CLKTCK 時採用的 USER_HZ.
 const defaultClockTick = 100
 
-// Want 指定 Sample 要讀取的成員, 未指定者不讀取對應的檔案.
+// Want 指定 Sample 要讀取的成員, 未指定者不讀取對應的檔案. LogicalCPUs 一併讀取各邏輯 CPU
+// 的時脈.
 type Want struct {
 	LogicalCPUs bool
+	CPUTemps    bool
 	Memory      bool
 	LoadAvg     bool
 	Tasks       bool
@@ -34,6 +37,7 @@ type Want struct {
 // Sample 為主機整體的一筆取樣. 取不到的成員為 nil.
 type Sample struct {
 	LogicalCPUs []protocol.LogicalCPU
+	CPUTemps    []protocol.CPUTemp
 	Memory      *protocol.Memory
 	LoadAvg     *protocol.LoadAvg
 	Tasks       *uint64
@@ -51,6 +55,9 @@ type Collector struct {
 
 	once sync.Once
 	cpus []protocol.CPU
+	// temps 為各實體 CPU 溫度來源的 temp<k>_input 路徑, 以實體 CPU 的編號為鍵, 與 cpus 同時
+	// 決定, 之後不再搜尋.
+	temps map[int]string
 }
 
 // New 建立 Collector. procRoot 與 sysRoot 通常為 /proc 與 /sys; USER_HZ 於此
@@ -66,10 +73,24 @@ func New(procRoot, sysRoot string) *Collector {
 }
 
 // CPUs 回傳實體 CPU 列表, 內容於第一次呼叫時決定, 之後不再讀取. 讀不到
-// /proc/stat 或其中沒有邏輯 CPU 時回傳 nil.
+// /proc/stat 或其中沒有邏輯 CPU 時回傳 nil. 各實體 CPU 的溫度來源亦於此時搜尋, 找到者
+// Temp 為真.
 func (c *Collector) CPUs() []protocol.CPU {
-	c.once.Do(func() { c.cpus = readCPUs(c.procRoot, c.sysRoot) })
+	c.once.Do(c.discover)
 	return c.cpus
+}
+
+// discover 決定實體 CPU 列表與其溫度來源. 只保留列表中有的實體 CPU 的溫度來源.
+func (c *Collector) discover() {
+	c.cpus = readCPUs(c.procRoot, c.sysRoot)
+	found := findTempInputs(c.sysRoot)
+	c.temps = map[int]string{}
+	for i := range c.cpus {
+		if p, ok := found[c.cpus[i].ID]; ok {
+			c.temps[c.cpus[i].ID] = p
+			c.cpus[i].Temp = true
+		}
+	}
 }
 
 // Sample 讀取 want 所指定的成員. 各成員的讀取互相獨立, 失敗的成員為 nil.
@@ -78,7 +99,13 @@ func (c *Collector) Sample(want Want) Sample {
 	if want.LogicalCPUs {
 		if b, err := os.ReadFile(filepath.Join(c.procRoot, "stat")); err == nil {
 			s.LogicalCPUs = parseStat(b)
+			for i := range s.LogicalCPUs {
+				s.LogicalCPUs[i].MHz = c.readMHz(s.LogicalCPUs[i].ID)
+			}
 		}
+	}
+	if want.CPUTemps {
+		s.CPUTemps = c.readTemps()
 	}
 	if want.Memory {
 		if b, err := os.ReadFile(filepath.Join(c.procRoot, "meminfo")); err == nil {
@@ -107,6 +134,42 @@ func (c *Collector) Sample(want Want) Sample {
 		s.CPUProcs = c.readProcs()
 	}
 	return s
+}
+
+// readMHz 讀取邏輯 CPU id 目前的時脈, 將 scaling_cur_freq 的 kHz 換算為 MHz 並四捨五入. 檔案
+// 不存在, 讀不到或無法解析時回傳 nil.
+func (c *Collector) readMHz(id int) *int {
+	b, err := os.ReadFile(filepath.Join(c.sysRoot, "devices", "system", "cpu", "cpu"+strconv.Itoa(id), "cpufreq", "scaling_cur_freq"))
+	if err != nil {
+		return nil
+	}
+	khz, err := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil {
+		return nil
+	}
+	mhz := int(min((khz+500)/1000, math.MaxInt32))
+	return &mhz
+}
+
+// readTemps 讀取啟動時找到溫度來源的各實體 CPU 的封裝溫度, 依實體 CPU 的編號遞增. 讀不到或
+// 無法解析的實體 CPU 不列入; 全部取不到時回傳 nil.
+func (c *Collector) readTemps() []protocol.CPUTemp {
+	c.once.Do(c.discover)
+	var out []protocol.CPUTemp
+	for _, cpu := range c.cpus {
+		p, ok := c.temps[cpu.ID]
+		if !ok {
+			continue
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		if v, ok := parseMilliCelsius(b); ok {
+			out = append(out, protocol.CPUTemp{ID: cpu.ID, Temp: v})
+		}
+	}
+	return out
 }
 
 // readPressure 讀取 /proc/pressure 下 CPU, I/O 與記憶體三個檔案 some 行的 total. 讀不到或

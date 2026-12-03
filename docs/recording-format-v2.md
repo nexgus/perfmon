@@ -1,6 +1,6 @@
 # perfmon 記錄檔格式 (版本 2)
 
-GUI 經由 SSH 執行遠端程式, 把收到的監看資料存成記錄檔, 歷史畫面由記錄檔讀取. 與記錄檔有關的遠端訊息有三種. devices 訊息為連線後的第一則訊息, 列出各實體 CPU 與各 GPU 的資訊; sample 訊息於每次取樣送出, 含邏輯 CPU, 記憶體, swap, 平均負載, 程序與執行緒總數, 壓力, 開機時間與各 GPU 的數值, 以及 CPU 與 GPU 的程序列表; error 訊息回報遠端發生的錯誤. 本文件定義記錄檔格式的版本 2. 記錄檔由三部分依序組成, 三者之間沒有填充位元組:
+GUI 經由 SSH 執行遠端程式, 把收到的監看資料存成記錄檔, 歷史畫面由記錄檔讀取. 與記錄檔有關的遠端訊息有三種. devices 訊息為連線後的第一則訊息, 列出各實體 CPU 與各 GPU 的資訊; sample 訊息於每次取樣送出, 含邏輯 CPU, 實體 CPU 的溫度, 記憶體, swap, 平均負載, 程序與執行緒總數, 壓力, 開機時間與各 GPU 的數值, 以及 CPU 與 GPU 的程序列表; error 訊息回報遠端發生的錯誤. 本文件定義記錄檔格式的版本 2. 記錄檔由三部分依序組成, 三者之間沒有填充位元組:
 
 - 固定區 (第 3 章), 識別檔案, 格式版本與說明區的長度.
 - 說明區 (第 3 章), 以 JSON 記錄主機, 各實體 CPU 與各 GPU 的資訊.
@@ -13,7 +13,7 @@ GUI 經由 SSH 執行遠端程式, 把收到的監看資料存成記錄檔, 歷�
 - **附加寫入.** 連線期間只在檔尾附加, 已寫入的內容不再修改. 程式異常結束時, 只遺失尚未存檔的記錄.
 - **依時刻定位.** 讀取端不必從檔頭依序讀取即可找到任一時刻的資料, 也可以由任一處往前讀.
 - **損壞範圍有限.** 檔案中段損壞時, 只失去損壞的區塊, 以及其後至下一個列表重設區塊 (見 4.3) 為止的程序列表.
-- **不損失資訊.** 每次取樣的邏輯 CPU 使用率, 記憶體, swap 與平均負載的數值, GPU 數值, GPU 程序列表與 CPU 程序列表皆完整保存, 不降低記錄頻率, 不捨棄程序, 欄位或文字.
+- **不損失資訊.** 每次取樣的邏輯 CPU 使用率與時脈, 實體 CPU 的溫度, 記憶體, swap 與平均負載的數值, GPU 數值, GPU 程序列表與 CPU 程序列表皆完整保存, 不降低記錄頻率, 不捨棄程序, 欄位或文字.
 - **縮小檔案.** 程序列表只寫入與前一次取樣不同的程序與欄位, 並壓縮每個區塊.
 - **可擴充.** 新增記錄種類或欄位不必提高格式版本, 讀取端略過不認得的部分.
 
@@ -124,7 +124,7 @@ N 為 0 且遠端程式的協定版本為 1 時不建立記錄檔, 因為沒有�
 - 本章標為 optional 的欄位使用 protobuf 的 `optional`, 讀取端可區分 "無值" 與 "值為 0". 型別為訊息的欄位本身即可區分有無值.
 - 數值與文字皆依原值存入, 不截斷, 不限制範圍.
 - 未標 optional 的整數, bool 與 string 欄位, 值為 0, 假或空字串時寫入端省略該欄位, 讀取端以該值解讀.
-- repeated 的整數欄位 (`cleared`, `logical_cpu_util`, `logical_cpu_missing`) 以 packed 編碼寫入. 讀取端 packed 與逐一編碼皆接受.
+- repeated 的整數欄位 (`cleared`, `logical_cpu_util`, `logical_cpu_missing`, `cpu_temp`, `cpu_temp_missing`, `logical_cpu_mhz`, `logical_cpu_mhz_missing`) 以 packed 編碼寫入. 讀取端 packed 與逐一編碼皆接受.
 
 ### 5.2 取樣記錄
 
@@ -154,6 +154,10 @@ N 為 0 且遠端程式的協定版本為 1 時不建立記錄檔, 因為沒有�
 | 18 | `pressure_memory` | optional uint32 | 記憶體壓力, 百分比 |
 | 19 | `tasks` | optional uint32 | 程序與執行緒總數 |
 | 20 | `uptime_ms` | optional uint64 | 開機至今的時間, 毫秒, 只寫入每次連線的第一筆取樣記錄 |
+| 21 | `cpu_temp` | repeated uint32 | 各實體 CPU 的封裝溫度, 攝氏度 |
+| 22 | `cpu_temp_missing` | repeated uint32 | 沒有溫度的實體 CPU 在 `cpu_temp` 中的索引 |
+| 23 | `logical_cpu_mhz` | repeated uint32 | 各邏輯 CPU 的時脈, MHz |
+| 24 | `logical_cpu_mhz_missing` | repeated uint32 | 沒有時脈的邏輯 CPU 在 `logical_cpu_mhz` 中的索引 |
 
 說明區 `devices.cpus` 所列的全部邏輯 CPU 依全域編號遞增排列後共 L 個, `logical_cpu_util` 的第 i 個元素為其中第 i 個邏輯 CPU 的使用率. 所有邏輯 CPU 皆沒有使用率時, `logical_cpu_util` 與 `logical_cpu_missing` 皆沒有元素; 否則 `logical_cpu_util` 恰為 L 個元素, `logical_cpu_missing` 依遞增列出其中沒有使用率者的索引, 索引由 0 起算, 這些索引的元素寫入 0, 讀取端不予採用. sample 訊息中不在說明區的邏輯 CPU 不存入.
 
@@ -162,6 +166,8 @@ N 為 0 且遠端程式的協定版本為 1 時不建立記錄檔, 因為沒有�
 - 該筆為該次連線的第一筆 sample 訊息.
 - 兩筆 sample 訊息中任一筆沒有該邏輯 CPU.
 - `total` 的差值不大於 0, 或 `busy` 的差值小於 0.
+
+編號 21 與 22 對應說明區 `devices.cpus` 所列的實體 CPU, 依實體 CPU 編號遞增排列, 重複的編號只取第一個, 共 P 個, 排列方式與邏輯 CPU 依全域編號排列相同, 寫法與 `logical_cpu_util` 及 `logical_cpu_missing` 相同. 所有實體 CPU 皆沒有溫度時兩者皆沒有元素; 否則 `cpu_temp` 恰為 P 個元素, `cpu_temp_missing` 依遞增列出其中沒有溫度者的索引, 這些索引的元素寫入 0, 讀取端不予採用. 實體 CPU 的溫度取自 sample 訊息 `cpu_temps` 中 `id` 相同的元素, 沒有該元素時該實體 CPU 沒有溫度; 溫度為負數時寫入 0, 因為欄位為 uint32. 編號 23 與 24 依與 `logical_cpu_util` 相同的 L 個邏輯 CPU 對應, 寫法相同; 邏輯 CPU 的時脈取自 sample 訊息 `logical_cpus` 中該邏輯 CPU 的 `mhz`, 沒有該邏輯 CPU 或沒有 `mhz` 時該邏輯 CPU 沒有時脈. 加入這四個欄位之前產生的記錄檔沒有這些欄位, 讀取時視為沒有溫度與時脈.
 
 編號 5 至 8 的欄位依序取自 sample 訊息 `memory` 的 `total`, `used`, `swap_total`, `swap_used`. 編號 12 至 15 的欄位依序取自 sample 訊息 `memory` 的 `shared`, `compressed`, `buffers`, `cache`; 這四項與 used 合為記憶體已使用量的分項, 算法與 htop 相同, shared 為 `/proc/meminfo` 的 `Shmem`, compressed 為 `Zswap`, buffers 為 `Buffers`, cache 為 `Cached` 加 `SReclaimable` 減 `Shmem`; used 為 `mem_used` 減去 `mem_shared` 與 `mem_compressed`, 不另外存放. 加入這四項之前產生的記錄檔沒有這四個欄位, 其 `mem_used` 為 `MemTotal` 減 `MemAvailable`. 編號 9 至 11 的欄位依序為 sample 訊息 `load_avg` 的三個值乘以 100 後四捨五入的整數; 原值只有兩位小數, 因此不損失資訊. sample 訊息省略 `memory` 或 `load_avg` 時, 對應的欄位無值.
 

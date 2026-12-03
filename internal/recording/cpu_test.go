@@ -161,6 +161,73 @@ func TestHostValuesRoundTrip(t *testing.T) {
 	}
 }
 
+// TestTempAndClockRoundTrip 確認實體 CPU 的溫度與邏輯 CPU 的時脈 (編號 21 至 24) 的寫入與讀取,
+// 包括沒有使用率的第一筆取樣, 長度不符與全部沒有數值的情形.
+func TestTempAndClockRoundTrip(t *testing.T) {
+	w := newCPUWriter(t, 0)
+	topo := w.Topology()
+	if got := topo.CPUTemps(map[int]int{1: 50, 0: -3, 7: 9}); !reflect.DeepEqual(got, []int32{0, 50}) {
+		t.Fatalf("CPUTemps = %v", got)
+	}
+	if got := topo.CPUTemps(map[int]int{7: 9}); got != nil {
+		t.Fatalf("CPUTemps without values = %v", got)
+	}
+	if got := topo.LogicalMHz(map[int]int{3: 800}); !reflect.DeepEqual(got, []int32{-1, -1, -1, 800}) {
+		t.Fatalf("LogicalMHz = %v", got)
+	}
+	first := HostValues{CPUTemp: []int32{45, -1}, LogicalMHz: []int32{3400, -1, 0, 801}}
+	w.Add(Sample{TS: ts0, IntervalMS: 200, Host: first})
+	w.Add(Sample{TS: ts0 + 0.2, IntervalMS: 200, Host: HostValues{CPUTemp: []int32{-1, -1}, LogicalMHz: []int32{1, 2}}})
+	w.Add(Sample{TS: ts0 + 0.4, IntervalMS: 200, Host: HostValues{LogicalUtil: []int32{1, 2, 3, 4}, CPUTemp: []int32{1, 2, 3}}})
+	w.Close()
+	recs := readAll(t, open(t, w.Path()))
+	if len(recs) != 3 {
+		t.Fatalf("records %s", dump(recs))
+	}
+	if !reflect.DeepEqual(recs[0].Host, first) {
+		t.Fatalf("host = %+v, want %+v", recs[0].Host, first)
+	}
+	if v, ok := recs[0].Host.Temp(0); !ok || v != 45 {
+		t.Fatal("temp 0")
+	}
+	if _, ok := recs[0].Host.Temp(1); ok {
+		t.Fatal("missing temp has value")
+	}
+	if v, ok := recs[0].Host.MHz(2); !ok || v != 0 {
+		t.Fatal("zero clock")
+	}
+	if _, ok := recs[0].Host.MHz(9); ok {
+		t.Fatal("clock beyond length")
+	}
+	if recs[1].Host.CPUTemp != nil || recs[1].Host.LogicalMHz != nil || recs[2].Host.CPUTemp != nil {
+		t.Fatalf("all missing or wrong length = %+v / %+v", recs[1].Host, recs[2].Host)
+	}
+
+	// 兩組欄位以 packed 編碼寫於既有欄位之後, 沒有數值的項目寫 0 並列出索引.
+	body := sampleBody(t, &Record{Kind: KindSample, Time: 1, Host: HostValues{
+		LogicalUtil: []int32{7}, CPUTemp: []int32{-1, 60}, LogicalMHz: []int32{300}, Has: 1 << HostTasks}})
+	want := appendBytesField(nil, sampleLogicalUtil, []byte{7})
+	want = appendVarintField(want, 19, 0)
+	want = appendBytesField(want, sampleCPUTemp, []byte{0, 60})
+	want = appendBytesField(want, sampleCPUTempMissing, []byte{0})
+	want = appendBytesField(want, sampleLogicalMHz, protowire.AppendVarint(nil, 300))
+	if !bytes.Equal(body, want) {
+		t.Fatalf("sample bytes % x, want % x", body, want)
+	}
+	// 讀取端接受逐一編碼.
+	var unpacked []byte
+	unpacked = appendVarintField(unpacked, sampleCPUTemp, 0)
+	unpacked = appendVarintField(unpacked, sampleCPUTemp, 70)
+	unpacked = appendVarintField(unpacked, sampleCPUTempMissing, 0)
+	unpacked = appendVarintField(unpacked, sampleLogicalMHz, 2000)
+	unpacked = appendVarintField(unpacked, sampleLogicalMHzMissing, 5)
+	var rec Record
+	if err := decodeSample(unpacked, nil, &rec); err != nil || !reflect.DeepEqual(rec.Host.CPUTemp, []int32{-1, 70}) ||
+		!reflect.DeepEqual(rec.Host.LogicalMHz, []int32{2000}) || rec.Host.LogicalUtil != nil {
+		t.Fatalf("unpacked = %+v %v", rec.Host, err)
+	}
+}
+
 func cpuProcs(elems ...string) []json.RawMessage {
 	out := []json.RawMessage{}
 	for _, e := range elems {

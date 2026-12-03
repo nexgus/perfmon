@@ -1,8 +1,23 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import type { Appearance, Curve, Language, SizeUnits } from "../api/types";
-import { allCurves, assignCurveColors, curveColor } from "../chart/gpuSeries";
+import { allCurves, curveColor } from "../chart/gpuSeries";
+import { allCPUCurves, allMemoryCurves, allSystemCurves, cpuCurveColor, memoryCurveColor, systemCurveColor } from "../chart/hostSeries";
 import { useT } from "../i18n";
-import { choicesStore, defaultCurves, setAppearance, setCurves, setLanguage, setCardsPerRow, setSizeUnits, settingsStore, useCardsPerRow, useSizeUnits } from "../state/app";
+import {
+  defaultCurves,
+  setAppearance,
+  setCPUCurves,
+  setCurves,
+  setLanguage,
+  setCardsPerRow,
+  setMemoryCurves,
+  setSizeUnits,
+  setSystemCurves,
+  settingsStore,
+  useCardsPerRow,
+  useHostCurves,
+  useSizeUnits,
+} from "../state/app";
 import { useStore } from "../state/store";
 
 const appearances: Appearance[] = ["system", "light", "dark"];
@@ -10,13 +25,55 @@ const languages: Language[] = ["en", "zh-TW"];
 const sizeUnitsList: SizeUnits[] = ["binary", "decimal"];
 const cardsPerRowList: number[] = Array.from({ length: 12 }, (_, i) => i + 1);
 
-// defaultMaxExtra 為尚未取得可選值時的加選曲線上限.
-const defaultMaxExtra = 5;
+// CurveItem 為曲線清單的一項, 依序為勾選框, 色塊與曲線名稱. 每條曲線的顏色固定, 色塊因此不論勾選
+// 與否皆為該曲線的顏色, 勾選狀態由勾選框表示.
+function CurveItem({
+  id,
+  name,
+  color,
+  checked,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  name: string;
+  color: string | null;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <div className="curves-item">
+      <input id={id} type="checkbox" className="check" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span className="curves-swatch" style={{ background: `var(${color ?? "--border-strong"})` }} />
+      <label htmlFor={id}>{name}</label>
+    </div>
+  );
+}
 
-// isExtra 判斷曲線是否為加選曲線, 即使用率與記憶體佔比以外的曲線.
-const isExtra = (c: Curve) => c !== "util" && c !== "mem";
+// CurveGroup 為曲線一項的一組, 佔一個橫列: 左側為小卡的名稱, 右側為橫向排列, 放不下時換行的勾選
+// 清單.
+function CurveGroup({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={id} className="curves-group">
+      <div id={id} className="curves-group-title">
+        {title}
+      </div>
+      <div className="curves-list">
+        {children}
+      </div>
+    </div>
+  );
+}
 
-// SettingsPage 為設定頁面, 含外觀, 語言, 容量單位, 每列張數與曲線五項, 選擇後立即生效並記住.
+// toggled 回傳把 c 加入 (on 為真, 排在最後, 即依勾選的先後) 或移出 list 後的清單.
+function toggled<T>(list: T[], c: T, on: boolean): T[] {
+  return on ? [...list.filter((x) => x !== c), c] : list.filter((x) => x !== c);
+}
+
+// SettingsPage 為設定頁面, 含外觀, 語言, 容量單位, 每列張數與曲線五項, 選擇後立即生效並記住. 曲線
+// 一項依裝置小卡的預設順序分為系統, CPU, 主記憶體與 GPU 四組.
 export function SettingsPage() {
   const t = useT();
   const appearance = useStore(settingsStore, (s) => s?.appearance) ?? "system";
@@ -29,12 +86,7 @@ export function SettingsPage() {
   const cardsID = useId();
   const curvesID = useId();
   const curves = useStore(settingsStore, (s) => s?.curves) ?? defaultCurves;
-  const maxExtra = useStore(choicesStore, (c) => c?.max_extra_curves) ?? defaultMaxExtra;
-  const extraCount = curves.filter(isExtra).length;
-  assignCurveColors(curves);
-  const toggleCurve = (c: Curve, on: boolean) => {
-    void setCurves(on ? [...curves, c] : curves.filter((x) => x !== c));
-  };
+  const hostCurves = useHostCurves();
   return (
     <main className="main">
       <div className="toolbar">
@@ -62,7 +114,6 @@ export function SettingsPage() {
               <label htmlFor={langID} className="settings-title">
                 {t("settings.language")}
               </label>
-              <div className="settings-hint">{t("settings.languageHint")}</div>
             </div>
             <select
               id={langID}
@@ -113,32 +164,65 @@ export function SettingsPage() {
               ))}
             </select>
           </div>
-          <div className="settings-row top">
+          <div className="settings-row top curves-row">
             <div className="settings-text">
               <div id={curvesID} className="settings-title">
                 {t("monitor.curves")}
               </div>
               <div className="settings-hint">{t("settings.curvesHint")}</div>
             </div>
-            <div role="group" aria-labelledby={curvesID} className="curves-list">
-              {allCurves.map((c) => {
-                const checked = curves.includes(c);
-                const id = `curve-${c}`;
-                return (
-                  <div key={c} className="curves-item">
-                    <input
-                      id={id}
-                      type="checkbox"
-                      className="check"
+            <div role="group" aria-labelledby={curvesID} className="curves-groups">
+              <CurveGroup title={t("settings.curvesSystem")}>
+                {allSystemCurves.map((c) => (
+                  <CurveItem
+                    key={c}
+                    id={`curve-system-${c}`}
+                    name={t(`curveSys.${c}`)}
+                    color={systemCurveColor[c]}
+                    checked={hostCurves.system.includes(c)}
+                    onChange={(on) => void setSystemCurves(toggled(hostCurves.system, c, on))}
+                  />
+                ))}
+              </CurveGroup>
+              <CurveGroup title={t("settings.curvesCpu")}>
+                {allCPUCurves.map((c) => (
+                  <CurveItem
+                    key={c}
+                    id={`curve-cpu-${c}`}
+                    name={t(`curveCpu.${c}`)}
+                    color={cpuCurveColor[c]}
+                    checked={hostCurves.cpu.includes(c)}
+                    onChange={(on) => void setCPUCurves(toggled(hostCurves.cpu, c, on))}
+                  />
+                ))}
+              </CurveGroup>
+              <CurveGroup title={t("settings.curvesMemory")}>
+                {allMemoryCurves.map((c) => (
+                  <CurveItem
+                    key={c}
+                    id={`curve-memory-${c}`}
+                    name={t(`curveMem.${c}`)}
+                    color={memoryCurveColor[c]}
+                    checked={hostCurves.memory.includes(c)}
+                    onChange={(on) => void setMemoryCurves(toggled(hostCurves.memory, c, on))}
+                  />
+                ))}
+              </CurveGroup>
+              <CurveGroup title={t("settings.curvesGpu")}>
+                {allCurves.map((c) => {
+                  const checked = curves.includes(c);
+                  return (
+                    <CurveItem
+                      key={c}
+                      id={`curve-gpu-${c}`}
+                      name={t(`curve.${c}`)}
+                      color={curveColor[c]}
                       checked={checked}
-                      disabled={!checked && isExtra(c) && extraCount >= maxExtra}
-                      onChange={(e) => toggleCurve(c, e.target.checked)}
+                      onChange={(on) => void setCurves(toggled<Curve>(curves, c, on))}
                     />
-                    <span className="curves-swatch" style={{ background: checked ? `var(${curveColor(c) ?? "--text-3"})` : "transparent" }} />
-                    <label htmlFor={id}>{t(`curve.${c}`)}</label>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </CurveGroup>
             </div>
           </div>
         </div>

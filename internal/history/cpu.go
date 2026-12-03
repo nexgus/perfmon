@@ -23,10 +23,23 @@ func LogicalUtil(prevBusy, prevTotal, curBusy, curTotal uint64) (v int, ok bool)
 // 邏輯 CPU 於 util 的索引. 沒有使用率者不計入, 全部沒有時 ok 為假. 監看畫面與歷史畫面皆以
 // 此函數計算, 使同一時刻在兩個畫面的數值相同.
 func CPUUtil(util []int32, logical []int) (v int, ok bool) {
+	return logicalMean(util, logical)
+}
+
+// CPUClock 回傳實體 CPU 的時脈, 為其各邏輯 CPU 時脈 (MHz) 的平均, 四捨五入為整數 (docs/perfmon-design.md
+// 6.2 的 "CPU 小卡"). mhz 為依 recording.Topology.Logical 排列的時脈 (負數表示沒有時脈), logical 的
+// 意義同 CPUUtil. 沒有時脈者不計入, 全部沒有時 ok 為假. 曲線, 讀數與最大值皆以此函數計算.
+func CPUClock(mhz []int32, logical []int) (v int, ok bool) {
+	return logicalMean(mhz, logical)
+}
+
+// logicalMean 回傳 vals 中 logical 所列索引的非負數值的平均, 四捨五入為整數; 沒有任何非負數值
+// 時 ok 為假.
+func logicalMean(vals []int32, logical []int) (v int, ok bool) {
 	sum, n := int64(0), 0
 	for _, i := range logical {
-		if i >= 0 && i < len(util) && util[i] >= 0 {
-			sum += int64(util[i])
+		if i >= 0 && i < len(vals) && vals[i] >= 0 {
+			sum += int64(vals[i])
 			n++
 		}
 	}
@@ -34,6 +47,23 @@ func CPUUtil(util []int32, logical []int) (v int, ok bool) {
 		return 0, false
 	}
 	return int(math.Round(float64(sum) / float64(n))), true
+}
+
+// load1 回傳 1 分鐘平均負載的原值, 為記錄檔所存的乘以 100 的整數除以 100; 沒有數值時 ok 為假.
+// 曲線, 讀數與最大值皆以此函數換算.
+func load1(h *recording.HostValues) (v float64, ok bool) {
+	x, ok := h.Value(recording.HostLoad1)
+	return float64(x) / 100, ok
+}
+
+// swapPercent 回傳 swap 的佔比 (見 RAMPercent); 用量或總量沒有數值, 或總量為 0 時 ok 為假.
+func swapPercent(h *recording.HostValues) (v int, ok bool) {
+	used, okU := h.Value(recording.HostSwapUsed)
+	total, okT := h.Value(recording.HostSwapTotal)
+	if !okU || !okT {
+		return 0, false
+	}
+	return RAMPercent(used, total)
 }
 
 // ProcCPUUtil 回傳程序的 CPU 使用率百分比, 為兩次取樣之間累計 CPU 時間 (毫秒) 的差值除以兩次
@@ -73,6 +103,9 @@ type CPUReading struct {
 	// Logical 為各邏輯 CPU 的使用率, 順序與 devices 訊息該實體 CPU 的 logical_cpus 相同,
 	// 沒有使用率者為 null.
 	Logical []*int `json:"logical"`
+	// Temp 為封裝溫度 (攝氏度), Clock 為時脈 (MHz, 見 CPUClock); 沒有數值時自物件中省略.
+	Temp  *int `json:"temp,omitempty"`
+	Clock *int `json:"clock,omitempty"`
 }
 
 // MemoryReading 為記憶體與 swap 某一筆取樣的讀數, 用量與總量的單位為位元組; 取不到的數值為
@@ -132,6 +165,13 @@ func NewHostReading(topo recording.Topology, h *recording.HostValues) HostReadin
 				x := int(v)
 				cr.Logical[k] = &x
 			}
+		}
+		if v, ok := h.Temp(i); ok {
+			x := int(v)
+			cr.Temp = &x
+		}
+		if v, ok := CPUClock(h.LogicalMHz, c.Logical); ok {
+			cr.Clock = &v
 		}
 		r.CPUs[i] = cr
 	}

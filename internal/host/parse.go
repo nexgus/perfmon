@@ -241,3 +241,13 @@ func parseProcStat(b []byte) (st procStat, ok bool) {
 	}
 	return st, true
 }
+
+// parseMilliCelsius 解析 hwmon temp<k>_input 的內容, 其單位為千分之一攝氏度, 回傳四捨五入後
+// 的整數攝氏度.
+func parseMilliCelsius(b []byte) (v int, ok bool) {
+	m, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return int(math.Round(float64(m) / 1000)), true
+}

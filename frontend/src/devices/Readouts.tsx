@@ -2,6 +2,7 @@
 import { memo, useState, type MouseEvent } from "react";
 import type { CPU, CPUReading, Curve, Device, LiveGPU, MemoryReading, SizeUnits, SystemReading } from "../api/types";
 import { curveColor } from "../chart/gpuSeries";
+import { cpuCurveColor, memoryCurveColor, systemCurveColor } from "../chart/hostSeries";
 import { FloatTip } from "../components/FloatTip";
 import { memGiga, memGigaKey } from "../format";
 import { useT, type Translator } from "../i18n";
@@ -107,11 +108,11 @@ function Meter({
   );
 }
 
-// TextLine 為沒有橫條的一行讀數, 標籤靠左, 數值靠右.
-function TextLine({ label, text, na }: { label: string; text: string | null; na?: boolean }) {
+// TextLine 為沒有橫條的一行讀數, 標籤靠左, 數值靠右. swatch 的意義同 Label.
+function TextLine({ label, text, na, swatch }: { label: string; text: string | null; na?: boolean; swatch?: string | null }) {
   return (
     <div className="readout-line">
-      <Label text={label} />
+      <Label text={label} swatch={swatch} />
       <Value text={text} na={na} />
     </div>
   );
@@ -135,8 +136,8 @@ export const GpuReadouts = memo(function GpuReadouts({ device, gpu, drawn }: { d
       : device.power_max_w
         ? t("value.pair", { used: power, total: t("unit.watt", { value: device.power_max_w }) })
         : t("unit.watt", { value: power });
-  const sw = (c: Curve) => (drawn.has(c) ? curveColor(c) : null);
-  const bar = (c: Curve) => (drawn.has(c) ? (curveColor(c) ?? "--text-3") : "--text-3");
+  const sw = (c: Curve) => (drawn.has(c) ? curveColor[c] : null);
+  const bar = (c: Curve) => (drawn.has(c) ? curveColor[c] : "--text-3");
   const small: [string, string | null, Curve][] = [
     [t("readout.temp"), temp === null ? null : t("unit.celsius", { value: temp }), "temp"],
     [t("readout.fan"), fan === null ? null : t("unit.percent", { value: fan }), "fan"],
@@ -152,7 +153,7 @@ export const GpuReadouts = memo(function GpuReadouts({ device, gpu, drawn }: { d
         <div className="meter-pairs">
           {util}
           <Meter label={t("readout.smUtil")} swatch={sw("sm_util")} pct={v(gpu?.sm_util)} color={bar("sm_util")} />
-          <Meter label={t("readout.smOcc")} swatch={sw("sm_occupancy")} pct={v(gpu?.sm_occupancy)} color={bar("sm_occupancy")} />
+          <Meter label={t("readout.smOcc")} swatch={null} pct={v(gpu?.sm_occupancy)} color="--text-3" />
           <Meter label={t("readout.tensor")} swatch={sw("tensor_util")} pct={v(gpu?.tensor_util)} color={bar("tensor_util")} />
         </div>
       ) : (
@@ -207,21 +208,22 @@ export const SysReadouts = memo(function SysReadouts({
   drawn: ReadonlySet<string>;
 }) {
   const t = useT();
-  const sw = (key: string, color: string) => (drawn.has(key) ? color : null);
+  const c = systemCurveColor;
+  const sw = (key: keyof typeof systemCurveColor) => (drawn.has(key) ? c[key] : null);
   const tasks = v(system?.tasks);
   return (
     <>
-      <Meter label={t("readout.pressureCpu")} swatch={sw("pressure_cpu", "--curve-1")} pct={v(system?.pressure_cpu)} color="--curve-1" />
-      <Meter label={t("readout.pressureIo")} swatch={sw("pressure_io", "--curve-3")} pct={v(system?.pressure_io)} color="--curve-3" />
-      <Meter label={t("readout.pressureMemory")} swatch={sw("pressure_memory", "--curve-2")} pct={v(system?.pressure_memory)} color="--curve-2" />
-      <TextLine label={t("readout.loadAvg")} text={loadText(load, t)} />
+      <Meter label={t("readout.pressureCpu")} swatch={sw("pressure_cpu")} pct={v(system?.pressure_cpu)} color={c.pressure_cpu} />
+      <Meter label={t("readout.pressureIo")} swatch={sw("pressure_io")} pct={v(system?.pressure_io)} color={c.pressure_io} />
+      <Meter label={t("readout.pressureMemory")} swatch={sw("pressure_memory")} pct={v(system?.pressure_memory)} color={c.pressure_memory} />
+      <TextLine label={t("readout.loadAvg")} text={loadText(load, t)} swatch={sw("load")} />
       <div className="readout-small">
         <span className="readout-cell">
           <Label text={t("readout.uptime")} />
           <Value text={uptimeText(system?.uptime)} />
         </span>
         <span className="readout-cell">
-          <Label text={t("readout.tasks")} />
+          <Label text={t("readout.tasks")} swatch={sw("tasks")} />
           <Value text={tasks === null ? null : String(tasks)} />
         </span>
       </div>
@@ -307,7 +309,7 @@ export const MemReadouts = memo(function MemReadouts({ memory, drawn }: { memory
     <>
       <Meter
         label={t("readout.ram")}
-        swatch={drawn.has("ram") ? "--curve-2" : null}
+        swatch={drawn.has("ram") ? memoryCurveColor.ram : null}
         usage={{ text: m ? memText(v(m.used), m.total, units, t) : null }}
         pct={ramPercent(m)}
         color="--curve-2"
@@ -319,9 +321,10 @@ export const MemReadouts = memo(function MemReadouts({ memory, drawn }: { memory
       ) : (
         <Meter
           label={t("readout.swap")}
+          swatch={drawn.has("swap") ? memoryCurveColor.swap : null}
           usage={{ text: m ? memText(v(m.swap_used), m.swap_total, units, t) : null }}
           pct={m ? swapPercent(m) : null}
-          color="--curve-2"
+          color={drawn.has("swap") ? memoryCurveColor.swap : "--curve-2"}
         />
       )}
     </>
@@ -347,7 +350,7 @@ interface Hover {
 export interface CpuReadoutsProps {
   cpu: CPU;
   reading: CPUReading | undefined;
-  // picks 為已加入曲線圖的邏輯 CPU, max 為至多可加入的數目. onToggle 點選小格時呼叫.
+  // picks 為畫在曲線圖上的邏輯 CPU, max 為邏輯 CPU 上限. onToggle 點選小格時呼叫.
   picks: LogicalPick[];
   max: number;
   onToggle: (id: number) => void;
@@ -355,7 +358,8 @@ export interface CpuReadoutsProps {
   drawn: ReadonlySet<string>;
 }
 
-// CpuReadouts 為 CPU 小卡的讀數: UTIL 與邏輯 CPU 小格. 小格依全域編號排列, 有核心類型時
+// CpuReadouts 為 CPU 小卡的讀數: UTIL, TEMP 與邏輯 CPU 小格; TEMP 只於該實體 CPU 有溫度來源時列出,
+// 寫法與 GPU 小卡的 TEMP 相同. 小格依全域編號排列, 有核心類型時
 // 分為效能核心與節能核心兩段, 每段之上為標籤列. 滑鼠停在小格上時顯示自行繪製的提示框, 內容
 // 隨每次取樣更新; 點選小格加入或移除該邏輯 CPU 的曲線.
 export const CpuReadouts = memo(function CpuReadouts({ cpu, reading, picks, max, onToggle, drawn }: CpuReadoutsProps) {
@@ -374,6 +378,7 @@ export const CpuReadouts = memo(function CpuReadouts({ cpu, reading, picks, max,
     : [{ label: t("readout.logicalCpus"), ids: [...cpu.logical_cpus].sort((a, b) => a - b) }];
   const pickOf = (id: number) => picks.find((p) => p.id === id);
   const full = picks.length >= max;
+  const temp = v(reading?.temp);
 
   const onMove = (e: MouseEvent<HTMLElement>) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-lcpu]");
@@ -400,7 +405,14 @@ export const CpuReadouts = memo(function CpuReadouts({ cpu, reading, picks, max,
 
   return (
     <>
-      <Meter label={t("readout.util")} swatch={drawn.has("util") ? "--curve-1" : null} pct={v(reading?.util)} color="--curve-1" />
+      <Meter label={t("readout.util")} swatch={drawn.has("util") ? cpuCurveColor.util : null} pct={v(reading?.util)} color={cpuCurveColor.util} />
+      {cpu.temp && (
+        <TextLine
+          label={t("readout.temp")}
+          text={temp === null ? null : t("unit.celsius", { value: temp })}
+          swatch={drawn.has("temp") ? cpuCurveColor.temp : null}
+        />
+      )}
       <div className="lcpu-area" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
         {sections.map((s) => (
           <div key={s.label} className="lcpu-section">
