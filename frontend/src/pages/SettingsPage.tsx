@@ -25,7 +25,7 @@ import { useStore } from "../state/store";
 const appearances: Appearance[] = ["system", "light", "dark"];
 const languages: Language[] = ["en", "zh-TW"];
 const sizeUnitsList: SizeUnits[] = ["binary", "decimal"];
-const cardsPerRowList: number[] = Array.from({ length: 12 }, (_, i) => i + 1);
+const cardsPerRowList: number[] = Array.from({ length: 6 }, (_, i) => i + 1);
 
 // CurveItem 為曲線清單的一項, 依序為勾選框, 色塊與曲線名稱. 每條曲線的顏色固定, 色塊因此不論勾選
 // 與否皆為該曲線的顏色, 勾選狀態由勾選框表示.
@@ -164,7 +164,7 @@ export function SettingsPage() {
               <option value={0}>{t("cardsPerRow.auto")}</option>
               {cardsPerRowList.map((n) => (
                 <option key={n} value={n}>
-                  {t("cardsPerRow.n", { n })}
+                  {n === 1 ? t("cardsPerRow.one") : t("cardsPerRow.n", { n })}
                 </option>
               ))}
             </select>

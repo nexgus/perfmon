@@ -378,7 +378,7 @@ func validSizeUnits(v SizeUnits) bool {
 }
 
 // MaxCardsPerRow 為每列張數的上限.
-const MaxCardsPerRow = 12
+const MaxCardsPerRow = 6
 
 // validCardsPerRow 判斷每列張數是否合法, 0 表示自動.
 func validCardsPerRow(n int) bool {
