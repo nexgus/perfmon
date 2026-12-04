@@ -602,7 +602,7 @@ export interface SettingsData {
   language: Language;
   // size_units 為記憶體與檔案大小的單位制, binary 為 1024 進位, decimal 為 1000 進位.
   size_units: SizeUnits;
-  // cards_per_row 為裝置區每列的小卡張數, 0 為自動, 1 至 6 為張數.
+  // cards_per_row 為裝置區每列的小卡張數, 1 至 6; 後端未附此成員或為 0 (舊版的自動) 時視為 6.
   cards_per_row: number;
   // monitor_span_ms 為監看畫面的顯示範圍長度 (毫秒).
   monitor_span_ms: number;
@@ -617,6 +617,8 @@ export interface SettingsData {
   charts_hidden: boolean;
   // readout_bars 為裝置小卡有固定上限的讀數下方是否顯示細長條; 後端未附此成員時視為 true.
   readout_bars: boolean;
+  // line_width 為裝置曲線圖的曲線線寬 (CSS 像素, 1.5 至 4, 間隔 0.5); 後端未附此成員時視為 1.5.
+  line_width: number;
   // sidebar_collapsed 為側欄是否收合為窄條.
   sidebar_collapsed: boolean;
   // hidden_devices 與 logical_cpu_curves 以主機識別字串為鍵, 為隱藏的裝置與已加入曲線圖的
@@ -757,6 +759,7 @@ export interface Backend {
   setScaleCurve(kind: ScaleKind, curve: string): Promise<void>;
   setChartsHidden(hidden: boolean): Promise<void>;
   setReadoutBars(on: boolean): Promise<void>;
+  setLineWidth(w: number): Promise<void>;
   setSidebarCollapsed(collapsed: boolean): Promise<void>;
   // setHiddenDevices 與 setLogicalCPUCurves 以整份內容取代該主機的記錄.
   setHiddenDevices(hostID: string, hidden: HiddenDevices): Promise<void>;

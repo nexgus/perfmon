@@ -6,6 +6,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import { onThemeChange } from "../theme";
 import { formatClock, formatClockShort } from "../format";
 import { isMac } from "../platform";
+import { useLineWidth } from "../state/app";
 import { useStore, type Store } from "../state/store";
 import type { SharedHover } from "./hoverStore";
 import { PinIcon, ScaleIcon } from "../components/Icons";
@@ -204,21 +205,23 @@ interface Hover {
 
 // 重疊的曲線輪流上色時, 每個色段沿橫軸的長度 (CSS 像素); 不隨縮放或顯示範圍改變.
 const OVERLAP_STRIPE = 10;
-// 曲線線寬 (CSS 像素), 亦為判定兩條曲線於畫面上重疊的垂直距離門檻.
+// 曲線線寬的基準值 (CSS 像素), 孤立點圓點的半徑以所用線寬相對於此值的比例縮放. 實際線寬取自設定, 亦為判定兩條曲線於畫面上重疊的垂直距離門檻.
 const LINE_WIDTH = 1.5;
 // 重疊判定以位元遮罩記錄同組成員, 曲線數超過此值時不進行輪流上色, 也不凸顯.
 const MAX_OVERLAP_SERIES = 16;
-// 凸顯的曲線的線寬, 以及其餘曲線改為淡色時的不透明度 (淡色帶另乘以此值).
-const HIGHLIGHT_WIDTH = 2.5;
+// 凸顯的曲線的線寬為所選線寬加上此值, 以及其餘曲線改為淡色時的不透明度 (淡色帶另乘以此值).
+const HIGHLIGHT_EXTRA = 1;
 const FADED_ALPHA = 0.3;
 // 滑鼠與曲線的垂直距離 (像素) 超過此值時, 由曲線找名稱不凸顯該曲線.
 const HIGHLIGHT_PX = 8;
-// 繪圖區上下各保留的距離 (像素), 使位於 0 與 100 的曲線不被 canvas 的邊緣裁切.
+// 繪圖區上下各保留的最小距離 (像素); 實際距離不小於凸顯線寬的一半, 使位於 0 與 100 的曲線不被 canvas 的邊緣裁切.
 const PLOT_PAD = 1.5;
 
 // yScale 回傳把 0 至 100 的值換算為繪圖區縱座標的函數, 繪製與滑鼠的距離判定共用.
-function yScale(height: number): (v: number) => number {
-  return (v) => PLOT_PAD + (1 - v / 100) * (height - 2 * PLOT_PAD);
+// lineWidth 為所選的曲線線寬.
+function yScale(height: number, lineWidth: number): (v: number) => number {
+  const pad = Math.max(PLOT_PAD, (lineWidth + HIGHLIGHT_EXTRA) / 2);
+  return (v) => pad + (1 - v / 100) * (height - 2 * pad);
 }
 
 function isBreak(breaks: Set<number>, i: number): boolean {
@@ -238,6 +241,7 @@ function overlapMasks(
   n: number,
   breaks: Set<number>,
   yOf: (v: number) => number,
+  lineWidth: number,
 ): Uint16Array | null {
   const m = series.length;
   if (m < 2 || m > MAX_OVERLAP_SERIES || n < 2) {
@@ -273,8 +277,8 @@ function overlapMasks(
     for (let j = 1; j <= c; j++) {
       const joined =
         j < c &&
-        Math.abs(ys[act[j]][i] - ys[act[j - 1]][i]) < LINE_WIDTH &&
-        Math.abs(ys[act[j]][i + 1] - ys[act[j - 1]][i + 1]) < LINE_WIDTH;
+        Math.abs(ys[act[j]][i] - ys[act[j - 1]][i]) < lineWidth &&
+        Math.abs(ys[act[j]][i + 1] - ys[act[j - 1]][i + 1]) < lineWidth;
       if (joined) {
         continue;
       }
@@ -345,6 +349,7 @@ function draw(
   marks: ChartMarks | null | undefined,
   overlap: Uint16Array | null,
   hl: number,
+  lineWidth: number,
 ): void {
   const dpr = window.devicePixelRatio || 1;
   const w = Math.max(1, Math.round(width * dpr));
@@ -361,7 +366,7 @@ function draw(
   ctx.clearRect(0, 0, width, height);
   const span = Math.max(1, to - from);
   const xOf = (t: number) => ((t - from) / span) * width;
-  const yOf = yScale(height);
+  const yOf = yScale(height, lineWidth);
 
   ctx.strokeStyle = cssVar(canvas, "--grid");
   ctx.lineWidth = 1;
@@ -428,10 +433,10 @@ function draw(
   // 多條凸顯的曲線重疊時因此仍各自看得到.
   const passes =
     hl === 0
-      ? [{ mask: -1, alpha: 1, lineWidth: LINE_WIDTH }]
+      ? [{ mask: -1, alpha: 1, lineWidth }]
       : [
-          { mask: ~hl, alpha: FADED_ALPHA, lineWidth: LINE_WIDTH },
-          { mask: hl, alpha: 1, lineWidth: HIGHLIGHT_WIDTH },
+          { mask: ~hl, alpha: FADED_ALPHA, lineWidth },
+          { mask: hl, alpha: 1, lineWidth: lineWidth + HIGHLIGHT_EXTRA },
         ];
   for (const pass of passes) {
     series.forEach((s, sk) => {
@@ -1055,10 +1060,13 @@ function ChartImpl({
 
   useEffect(() => onThemeChange(() => setTheme((n) => n + 1)), []);
 
+  const lineWidth = useLineWidth();
+
   // 重疊判定供繪製與由曲線找名稱共用, 兩者因此一致.
   const overlap = useMemo(
-    () => (data && height > 0 ? overlapMasks(series, data.times.length, new Set(data.breaks), yScale(height)) : null),
-    [data, series, height],
+    () =>
+      data && height > 0 ? overlapMasks(series, data.times.length, new Set(data.breaks), yScale(height, lineWidth), lineWidth) : null,
+    [data, series, height, lineWidth],
   );
 
   // 由名稱找曲線時, 該曲線在本張圖且有畫出 (顯示範圍內有值) 才凸顯.
@@ -1298,17 +1306,17 @@ function ChartImpl({
   const pointed = useMemo(
     () =>
       !busy && hover && hover.i >= 0 && hover.y !== null && data && height > 0
-        ? nearestCurves(series, overlap, data.times.length, hover.i, hover.y, yScale(height))
+        ? nearestCurves(series, overlap, data.times.length, hover.i, hover.y, yScale(height, lineWidth))
         : 0,
-    [busy, hover, data, series, overlap, height],
+    [busy, hover, data, series, overlap, height, lineWidth],
   );
   const hl = busy ? 0 : hover ? pointed : nameMask;
   useEffect(() => {
     const c = canvasRef.current;
     if (c && width > 0 && height > 0) {
-      draw(c, width, height, from, to, data, series, marks, overlap, hl);
+      draw(c, width, height, from, to, data, series, marks, overlap, hl, lineWidth);
     }
-  }, [width, height, from, to, data, series, marks, theme, overlap, hl]);
+  }, [width, height, from, to, data, series, marks, theme, overlap, hl, lineWidth]);
 
   // 游標下方的時刻標籤位於時間軸上, 以游標為中心, 限制於繪圖區內; 與其重疊的刻度文字不顯示.
   // 滑鼠所指的曲線依所畫曲線的順序列於時刻之後, 列到放得下為止, 其餘以 "+N" 表示條數; 至少列出一個

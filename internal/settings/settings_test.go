@@ -36,7 +36,7 @@ func TestDefaults(t *testing.T) {
 	if d.SizeUnits != SizeUnitsBinary {
 		t.Errorf("size units = %v", d.SizeUnits)
 	}
-	if d.CardsPerRow != 0 {
+	if d.CardsPerRow != MaxCardsPerRow {
 		t.Errorf("cards per row = %d", d.CardsPerRow)
 	}
 	if d.MonitorSpanMS != 300000 {
@@ -303,13 +303,13 @@ func TestSetterRanges(t *testing.T) {
 	if err := s.SetSizeUnits("si"); err == nil {
 		t.Error("bad size units accepted")
 	}
-	for _, n := range []int{-1, MaxCardsPerRow + 1} {
+	for _, n := range []int{-1, 0, MaxCardsPerRow + 1} {
 		if err := s.SetCardsPerRow(n); err == nil {
 			t.Errorf("bad cards per row %d accepted", n)
 		}
 	}
-	if err := s.SetCardsPerRow(0); err != nil {
-		t.Errorf("auto cards per row rejected: %v", err)
+	if err := s.SetCardsPerRow(1); err != nil {
+		t.Errorf("cards per row 1 rejected: %v", err)
 	}
 	if err := s.SetCurves([]Curve{CurveUtil, CurveUtil}); err == nil {
 		t.Error("duplicate curve accepted")
@@ -406,7 +406,7 @@ func TestLoadOutOfRangeAndInvalid(t *testing.T) {
 	if d.Appearance != AppearanceSystem || d.Language != LanguageEnglish || d.SizeUnits != SizeUnitsBinary {
 		t.Errorf("enums not defaulted: %v %v %v", d.Appearance, d.Language, d.SizeUnits)
 	}
-	if d.CardsPerRow != 0 {
+	if d.CardsPerRow != MaxCardsPerRow {
 		t.Errorf("out-of-range cards per row not defaulted: %d", d.CardsPerRow)
 	}
 	if d.MonitorSpanMS != DefaultSpanMS {
@@ -562,7 +562,7 @@ func TestLoadPartialAndWrongTypes(t *testing.T) {
 	if d.Language != LanguageTraditionalChinese {
 		t.Errorf("valid member lost: %v", d.Language)
 	}
-	if d.Appearance != AppearanceSystem || d.SizeUnits != SizeUnitsBinary || len(d.Hosts) != 0 || d.CardsPerRow != 0 {
+	if d.Appearance != AppearanceSystem || d.SizeUnits != SizeUnitsBinary || len(d.Hosts) != 0 || d.CardsPerRow != MaxCardsPerRow {
 		t.Errorf("wrong-typed members should fall back: %+v", d)
 	}
 	if d.Curves == nil || len(d.Curves) != 0 {
@@ -1195,5 +1195,65 @@ func TestReadoutBars(t *testing.T) {
 	}
 	if string(top["readout_bars"]) != "true" {
 		t.Errorf("readout_bars = %s", top["readout_bars"])
+	}
+}
+
+func TestLineWidth(t *testing.T) {
+	if got := mustOpen(t, t.TempDir()).Snapshot().LineWidth; got != 1.5 {
+		t.Errorf("default line width = %v", got)
+	}
+
+	dir := t.TempDir()
+	writeFile(t, dir, `{"version": 1, "language": "zh-TW"}`)
+	if got := mustOpen(t, dir).Snapshot().LineWidth; got != 1.5 {
+		t.Errorf("missing key read as %v", got)
+	}
+
+	for _, bad := range []string{"0", "1", "1.7", "4.5", "-2", "2.25"} {
+		dir = t.TempDir()
+		writeFile(t, dir, `{"version": 1, "line_width": `+bad+`}`)
+		if got := mustOpen(t, dir).Snapshot().LineWidth; got != 1.5 {
+			t.Errorf("line_width %s read as %v", bad, got)
+		}
+	}
+
+	dir = t.TempDir()
+	writeFile(t, dir, `{"version": 1, "line_width": 3.5}`)
+	s := mustOpen(t, dir)
+	if got := s.Snapshot().LineWidth; got != 3.5 {
+		t.Fatalf("line width not read: %v", got)
+	}
+	if err := s.SetChartsHidden(true); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustOpen(t, dir).Snapshot().LineWidth; got != 3.5 {
+		t.Errorf("line width lost after save: %v", got)
+	}
+
+	dir = t.TempDir()
+	s = mustOpen(t, dir)
+	for _, w := range []float64{1.5, 2, 2.5, 3, 3.5, 4} {
+		if err := s.SetLineWidth(w); err != nil {
+			t.Fatalf("SetLineWidth(%v): %v", w, err)
+		}
+		if got := mustOpen(t, dir).Snapshot().LineWidth; got != w {
+			t.Errorf("line width %v persisted as %v", w, got)
+		}
+	}
+	raw, _ := os.ReadFile(s.Path())
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatal(err)
+	}
+	if string(top["line_width"]) != "4" {
+		t.Errorf("line_width = %s", top["line_width"])
+	}
+	for _, bad := range []float64{0, 1, 1.25, 1.7, 4.5, 5, -2} {
+		if err := s.SetLineWidth(bad); err == nil {
+			t.Errorf("bad line width %v accepted", bad)
+		}
+	}
+	if got := mustOpen(t, dir).Snapshot().LineWidth; got != 4 {
+		t.Errorf("line width changed by rejected values: %v", got)
 	}
 }

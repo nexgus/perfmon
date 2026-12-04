@@ -7,6 +7,7 @@ package settings
 import (
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -377,12 +378,29 @@ func validSizeUnits(v SizeUnits) bool {
 	return v == SizeUnitsBinary || v == SizeUnitsDecimal
 }
 
-// MaxCardsPerRow 為每列張數的上限.
+// 曲線線寬 (CSS 像素) 的下限, 上限, 間隔與預設值.
+const (
+	MinLineWidth     = 1.5
+	MaxLineWidth     = 4.0
+	LineWidthStep    = 0.5
+	DefaultLineWidth = 1.5
+)
+
+// validLineWidth 判斷曲線線寬是否在範圍內且位於間隔上.
+func validLineWidth(w float64) bool {
+	if w < MinLineWidth || w > MaxLineWidth {
+		return false
+	}
+	steps := (w - MinLineWidth) / LineWidthStep
+	return steps == math.Trunc(steps)
+}
+
+// MaxCardsPerRow 為每列張數的上限, 亦為預設值.
 const MaxCardsPerRow = 6
 
-// validCardsPerRow 判斷每列張數是否合法, 0 表示自動.
+// validCardsPerRow 判斷每列張數是否合法.
 func validCardsPerRow(n int) bool {
-	return n >= 0 && n <= MaxCardsPerRow
+	return n >= 1 && n <= MaxCardsPerRow
 }
 
 func validCurve(v Curve) bool {
@@ -473,7 +491,7 @@ type Data struct {
 	Language   Language   `json:"language"`
 	// SizeUnits 為記憶體與檔案大小的顯示單位制.
 	SizeUnits SizeUnits `json:"size_units"`
-	// CardsPerRow 為裝置區每列的小卡張數, 0 表示自動, 1 至 MaxCardsPerRow 為張數.
+	// CardsPerRow 為裝置區每列的小卡張數, 1 至 MaxCardsPerRow, 預設為 MaxCardsPerRow; 設定檔沒有此成員或值不合法 (含舊版存的 0) 時亦為預設值.
 	CardsPerRow int `json:"cards_per_row"`
 
 	// MonitorSpanMS 為監看畫面的顯示範圍長度, 所有主機共用, 單位為毫秒.
@@ -495,6 +513,10 @@ type Data struct {
 
 	// ReadoutBars 為真時, 裝置小卡有固定上限的讀數下方顯示細長條 (見規格 6.2 的 "裝置區"), 預設為真; 設定檔沒有此成員時亦為真.
 	ReadoutBars bool `json:"readout_bars"`
+
+	// LineWidth 為裝置曲線圖的曲線線寬 (CSS 像素), 合法值為 MinLineWidth 至 MaxLineWidth, 間隔 LineWidthStep, 預設為 DefaultLineWidth;
+	// 設定檔沒有此成員或值不合法時亦為預設值.
+	LineWidth float64 `json:"line_width"`
 
 	// SidebarCollapsed 為側欄是否收合為窄條.
 	SidebarCollapsed bool `json:"sidebar_collapsed"`
@@ -536,8 +558,10 @@ func Default() Data {
 		Appearance:       AppearanceSystem,
 		Language:         LanguageEnglish,
 		SizeUnits:        SizeUnitsBinary,
+		CardsPerRow:      MaxCardsPerRow,
 		MonitorSpanMS:    DefaultSpanMS,
 		ReadoutBars:      true,
+		LineWidth:        DefaultLineWidth,
 		Curves:           DefaultCurves(),
 		SystemCurves:     DefaultSystemCurves(),
 		CPUCurves:        DefaultCPUCurves(),
@@ -624,6 +648,9 @@ func (d *Data) sanitize() {
 	}
 	if !validCardsPerRow(d.CardsPerRow) {
 		d.CardsPerRow = def.CardsPerRow
+	}
+	if !validLineWidth(d.LineWidth) {
+		d.LineWidth = def.LineWidth
 	}
 	d.MonitorSpanMS = clampInt(d.MonitorSpanMS, MinSpanMS, MaxMonitorSpanMS)
 

@@ -384,10 +384,10 @@ func (s *Store) SetSizeUnits(v SizeUnits) error {
 	return s.update(func(d *Data) error { d.SizeUnits = v; return nil })
 }
 
-// SetCardsPerRow 設定裝置區每列的小卡張數, 0 表示自動, 1 至 MaxCardsPerRow 為張數.
+// SetCardsPerRow 設定裝置區每列的小卡張數, 合法值為 1 至 MaxCardsPerRow.
 func (s *Store) SetCardsPerRow(n int) error {
 	if !validCardsPerRow(n) {
-		return invalid("cards per row %d out of range 0-%d", n, MaxCardsPerRow)
+		return invalid("cards per row %d out of range 1-%d", n, MaxCardsPerRow)
 	}
 	return s.update(func(d *Data) error { d.CardsPerRow = n; return nil })
 }
@@ -483,6 +483,14 @@ func (s *Store) SetChartsHidden(hidden bool) error {
 // SetReadoutBars 設定裝置小卡有固定上限的讀數下方是否顯示細長條, 所有主機與歷史畫面共用.
 func (s *Store) SetReadoutBars(on bool) error {
 	return s.update(func(d *Data) error { d.ReadoutBars = on; return nil })
+}
+
+// SetLineWidth 設定裝置曲線圖的曲線線寬 (CSS 像素), 所有主機與歷史畫面共用; 不在合法範圍或間隔上時回傳錯誤.
+func (s *Store) SetLineWidth(w float64) error {
+	if !validLineWidth(w) {
+		return invalid("line width %v out of range %v-%v step %v", w, MinLineWidth, MaxLineWidth, LineWidthStep)
+	}
+	return s.update(func(d *Data) error { d.LineWidth = w; return nil })
 }
 
 // HiddenDevices 回傳指定主機隱藏的裝置.

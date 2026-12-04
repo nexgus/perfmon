@@ -241,7 +241,7 @@ const settings: SettingsData = {
   appearance: (params.get("theme") as SettingsData["appearance"]) ?? "system",
   language: (params.get("lang") as SettingsData["language"]) ?? "en",
   size_units: params.get("units") === "decimal" ? "decimal" : "binary",
-  cards_per_row: Number(params.get("cards") ?? 0),
+  cards_per_row: Number(params.get("cards") ?? 6),
   monitor_span_ms: Number(params.get("span") ?? 300_000),
   curves: (params.get("curves")?.split(",") as SettingsData["curves"]) ?? ["util", "mem"],
   // syscurves, cpucurves 與 memcurves 為系統, CPU 與記憶體小卡所畫的曲線, 以逗號分隔; 空字串表示不畫.
@@ -258,6 +258,7 @@ const settings: SettingsData = {
   charts_hidden: params.get("charts") === "0",
   // bars=0 為讀數不顯示細長條, 預設顯示.
   readout_bars: params.get("bars") !== "0",
+  line_width: 1.5,
   sidebar_collapsed: params.get("sidebar") === "0",
   hidden_devices: params.get("hide") ? { "sweetener@10.90.20.55": hiddenParam(params.get("hide")!) } : {},
   logical_cpu_curves: params.get("logical") ? { "sweetener@10.90.20.55": params.get("logical")!.split(",").map(Number) } : {},
@@ -1256,6 +1257,9 @@ export const backend: Backend = {
   },
   async setReadoutBars(on) {
     settings.readout_bars = on;
+  },
+  async setLineWidth(w) {
+    settings.line_width = w;
   },
   async setSidebarCollapsed(collapsed) {
     settings.sidebar_collapsed = collapsed;

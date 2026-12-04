@@ -416,7 +416,10 @@ export async function setSizeUnits(v: SizeUnits): Promise<void> {
   }
 }
 
-// setCardsPerRow 設定裝置區每列的小卡張數 (0 為自動), 寫入失敗時還原.
+// 每列小卡張數的預設值, 亦為上限.
+export const defaultCardsPerRow = 6;
+
+// setCardsPerRow 設定裝置區每列的小卡張數 (1 至 6), 寫入失敗時還原.
 export async function setCardsPerRow(n: number): Promise<void> {
   const old = settingsStore.get()?.cards_per_row;
   patchSettings({ cards_per_row: n });
@@ -430,9 +433,10 @@ export async function setCardsPerRow(n: number): Promise<void> {
   }
 }
 
-// useCardsPerRow 回傳裝置區每列的小卡張數, 0 為自動; 設定尚未載入時回傳 0.
+// useCardsPerRow 回傳裝置區每列的小卡張數; 設定尚未載入, 後端未附此成員或為 0 時回傳預設值.
 export function useCardsPerRow(): number {
-  return useStore(settingsStore, (s) => s?.cards_per_row) ?? 0;
+  const n = useStore(settingsStore, (s) => s?.cards_per_row) ?? 0;
+  return n >= 1 ? n : defaultCardsPerRow;
 }
 
 // useSizeUnits 回傳目前的容量單位制; 設定變更時使用它的元件重新繪製.
@@ -526,6 +530,22 @@ export function setReadoutBars(on: boolean): Promise<void> {
 // useReadoutBars 回傳裝置小卡的讀數是否顯示細長條; 設定尚未載入或後端未附此成員時為 true, 與預設值相同.
 export function useReadoutBars(): boolean {
   return useStore(settingsStore, (s) => s?.readout_bars) !== false;
+}
+
+// 曲線線寬 (CSS 像素) 的下限, 上限, 間隔與預設值, 與後端的合法值一致.
+export const minLineWidth = 1.5;
+export const maxLineWidth = 4;
+export const lineWidthStep = 0.5;
+export const defaultLineWidth = 1.5;
+
+// setLineWidth 設定裝置曲線圖的曲線線寬; 所有主機與歷史畫面共用.
+export function setLineWidth(w: number): Promise<void> {
+  return saveSetting("line_width", w, () => backend.setLineWidth(w));
+}
+
+// useLineWidth 回傳曲線線寬; 設定尚未載入或後端未附此成員時為預設值.
+export function useLineWidth(): number {
+  return useStore(settingsStore, (s) => s?.line_width) ?? defaultLineWidth;
 }
 
 // setSidebarCollapsed 切換側欄是否收合為窄條.

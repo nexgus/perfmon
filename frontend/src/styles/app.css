@@ -611,6 +611,11 @@ button:disabled {
   border-bottom: 0;
 }
 
+/* 曲線一項的恢復預設值按鍵位於標題欄的說明之下, 表示其作用於整個曲線一項, 而非最後一組. */
+.curves-reset {
+  margin-top: 8px;
+}
+
 .curves-item {
   display: flex;
   align-items: center;
@@ -2727,9 +2732,12 @@ button.chart-legend-scale-icon:focus-visible {
   justify-self: stretch;
 }
 
-/* 卡片較窄時, 曲線一項的選項移至標題與說明之下, 使用整個卡片的寬度, 勾選清單不致每行只放得下兩項. */
+/* 卡片較窄時, 曲線一項的選項移至標題與說明之下, 使用整個卡片的寬度, 勾選清單不致每行只放得下兩項.
+   滑桿一列 (滑桿, 目前選擇的文字與恢復預設值按鍵) 較其他選項寬, 同樣移至標題與說明之下, 不致超出
+   卡片. */
 @container settings (max-width: 680px) {
-  .settings-row.curves-row {
+  .settings-row.curves-row,
+  .settings-row.slider-item {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 10px;
   }
@@ -2763,6 +2771,34 @@ button.chart-legend-scale-icon:focus-visible {
 
 .settings-select {
   width: 160px;
+}
+
+/* 設定頁面的滑桿: 長度固定, 右側為目前選擇的文字與恢復預設值按鍵. 文字區的寬度取所有選項文字中
+   最長者 (未選的文字疊在同一格內且不可見), 選擇改變時其後的按鍵不移動. */
+.slider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.slider {
+  width: 200px;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.slider-value {
+  display: inline-grid;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.slider-value > span {
+  grid-area: 1 / 1;
+}
+
+.slider-value-hidden {
+  visibility: hidden;
 }
 
 /* 上傳通知視窗. */

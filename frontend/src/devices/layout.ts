@@ -57,13 +57,11 @@ export function perRow(width: number, min: number): number {
   return Math.max(1, Math.floor((width + DEV_GAP) / (min + DEV_GAP)));
 }
 
-// columns 回傳網格每列的張數. setting 為設定頁面的每列張數, 0 為自動; min 為小卡的最小寬度,
-// shown 為顯示中小卡的張數. 自動時取放得下的張數與顯示中張數的較小者, 只有一列時小卡因此撐滿
-// 該列. 設定為 N 張時取 N 與放得下的張數的較小者, 小卡寬度一律為一列的該數分之一, 顯示中的小卡
-// 較少時右側留下空位.
-export function columns(setting: number, width: number, min: number, shown: number): number {
-  const fit = perRow(width, min);
-  return Math.max(1, Math.min(setting > 0 ? setting : shown, fit));
+// columns 回傳網格每列的張數. setting 為設定頁面的每列張數 (1 至 6), min 為小卡的最小寬度. 取所選
+// 張數與放得下的張數的較小者, 小卡寬度一律為一列的該數分之一; 顯示中的小卡較少時右側留下空位, 不
+// 把小卡撐滿, 因為設定是幾張, 畫面就是幾欄.
+export function columns(setting: number, width: number, min: number): number {
+  return Math.max(1, Math.min(setting, perRow(width, min)));
 }
 
 // rank 回傳裝置於預設順序中的排序依據: 系統, 各實體 CPU, 記憶體, 各 GPU, 實體 CPU 與 GPU 各依

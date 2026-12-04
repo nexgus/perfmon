@@ -732,7 +732,7 @@ export function DeviceArea(p: DeviceAreaProps) {
   // 拖曳期間沿用開始時的格子. 游標位於裝置區之內時, 畫面為被拖曳的小卡放在放開後位置的排列,
   // 該小卡為虛線框的空格; 否則為拖曳前的排列.
   const grid = drag?.started ? drag.grid : null;
-  const k = grid ? grid.k : zoom ? 1 : columns(setting, width, p.compact ? COMPACT_CARD_MIN : DEV_CARD_MIN, shownKeys.length);
+  const k = grid ? grid.k : zoom ? 1 : columns(setting, width, p.compact ? COMPACT_CARD_MIN : DEV_CARD_MIN);
   const to = drag?.started ? drag.to : null;
   const moving = drag && to !== null ? drag.key : null;
   const placed = drag && to !== null ? placeAt(shownKeys, drag.key, to) : shownKeys;

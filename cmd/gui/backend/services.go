@@ -157,7 +157,7 @@ func (s *SettingsService) SetSizeUnits(v settings.SizeUnits) error {
 	return toErr(s.b.store.SetSizeUnits(v))
 }
 
-// SetCardsPerRow 變更裝置區每列的小卡張數, 0 表示自動.
+// SetCardsPerRow 變更裝置區每列的小卡張數 (1 至 6).
 func (s *SettingsService) SetCardsPerRow(n int) error {
 	return toErr(s.b.store.SetCardsPerRow(n))
 }
@@ -226,6 +226,11 @@ func (s *SettingsService) SetChartsHidden(hidden bool) error {
 // SetReadoutBars 變更裝置小卡有固定上限的讀數下方是否顯示細長條, 所有主機與歷史畫面共用.
 func (s *SettingsService) SetReadoutBars(on bool) error {
 	return toErr(s.b.store.SetReadoutBars(on))
+}
+
+// SetLineWidth 變更裝置曲線圖的曲線線寬 (CSS 像素, 1.5 至 4, 間隔 0.5), 所有主機與歷史畫面共用.
+func (s *SettingsService) SetLineWidth(w float64) error {
+	return toErr(s.b.store.SetLineWidth(w))
 }
 
 // SetHiddenDevices 記住主機 (以 HostStatus.id 指定) 隱藏的裝置, 取代原有的內容. cpus 為
