@@ -1300,7 +1300,8 @@ export const backend: Backend = {
       build_date: "2026-11-05T10:42:17+08:00",
       go_version: "go1.26.0",
       os_name: windows ? "Windows 11 Pro" : "macOS",
-      os_version: windows ? "2009 (Build: 26100)" : "15.6",
+      os_version: windows ? "25H2" : "15.6",
+      os_build: windows ? "26200.9457" : "",
       platform: windows ? "windows/amd64" : "darwin/arm64",
       webview2_version: windows ? "142.0.3595.53" : "",
     };

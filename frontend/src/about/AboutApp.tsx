@@ -31,12 +31,21 @@ function formatBuilt(s: string): string {
   return Number.isNaN(ms) ? s : formatDateTime(ms * 1000);
 }
 
+// osText 組成作業系統一列的文字, 例如 Windows 11 Pro 25H2 (OS Build 26200.9457); Windows 以外沒有組建號.
+function osText(info: AboutInfo, t: Translator): string {
+  const version =
+    info.os_build && info.os_version
+      ? t("about.osVersionBuild", { version: info.os_version, build: info.os_build })
+      : info.os_version;
+  return [info.os_name, version].filter(Boolean).join(" ");
+}
+
 function infoRows(info: AboutInfo, t: Translator): [string, string][] {
   const rows: [string, string][] = [
     [t("about.version"), info.version],
     [t("about.built"), formatBuilt(info.build_date)],
     [t("about.go"), info.go_version],
-    [t("about.os"), [info.os_name, info.os_version].filter(Boolean).join(" ") || t("about.unknown")],
+    [t("about.os"), osText(info, t) || t("about.unknown")],
     [t("about.platform"), info.platform],
     [t("about.webview"), webViewVersion()],
   ];

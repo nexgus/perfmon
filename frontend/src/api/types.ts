@@ -655,7 +655,7 @@ export interface ServiceError {
 }
 
 // AboutInfo 為關於分頁所顯示的程式資訊. build_date 為 ISO 8601 格式或 unknown;
-// webview2_version 只於 Windows 有值, WebView 本身的版本由前端自 user agent 取得.
+// os_build 與 webview2_version 只於 Windows 有值, WebView 本身的版本由前端自 user agent 取得.
 export interface AboutInfo {
   name: string;
   version: string;
@@ -663,6 +663,7 @@ export interface AboutInfo {
   go_version: string;
   os_name: string;
   os_version: string;
+  os_build: string;
   platform: string;
   webview2_version: string;
 }

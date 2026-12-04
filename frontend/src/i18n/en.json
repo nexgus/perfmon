@@ -382,6 +382,7 @@
   "about.built": "Built",
   "about.go": "Go",
   "about.os": "OS",
+  "about.osVersionBuild": "{version} (OS Build {build})",
   "about.platform": "Platform",
   "about.webview": "WebView",
   "about.webview2": "WebView2 Runtime",

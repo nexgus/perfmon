@@ -272,9 +272,12 @@ type AboutInfo struct {
 	// BuildDate 為建置時間, ISO 8601 格式; 未經建置腳本時為 unknown.
 	BuildDate string `json:"build_date"`
 	GoVersion string `json:"go_version"`
-	// OSName 與 OSVersion 為作業系統的名稱與版本.
+	// OSName 與 OSVersion 為作業系統的名稱與版本. Windows 的 OSVersion 為功能更新版本,
+	// 例如 25H2.
 	OSName    string `json:"os_name"`
 	OSVersion string `json:"os_version"`
+	// OSBuild 為 Windows 的完整組建號, 例如 26200.9457; 其他平台與取不到時為空字串.
+	OSBuild string `json:"os_build"`
 	// Platform 為 <GOOS>/<GOARCH>, 例如 darwin/arm64.
 	Platform string `json:"platform"`
 	// WebView2Version 為 Windows 的 WebView2 執行期版本, 其他平台與取不到時為空字串.
@@ -300,6 +303,14 @@ func (AppService) About() AboutInfo {
 		if v, ok := env.PlatformInfo["WebView2"].(string); ok {
 			info.WebView2Version = v
 		}
+	}
+	// Wails 於 Windows 取用的登錄值已過時, 會把 Windows 11 報為 Windows 10 2009, 因此自行取得.
+	if runtime.GOOS == "windows" {
+		name, displayVersion, build := windowsOSInfo()
+		if name != "" {
+			info.OSName = name
+		}
+		info.OSVersion, info.OSBuild = displayVersion, build
 	}
 	return info
 }

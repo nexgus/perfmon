@@ -355,6 +355,7 @@
   "about.built": "建置時間",
   "about.go": "Go",
   "about.os": "作業系統",
+  "about.osVersionBuild": "{version}（OS 組建 {build}）",
   "about.platform": "平台",
   "about.webview": "WebView",
   "about.webview2": "WebView2 執行期",
