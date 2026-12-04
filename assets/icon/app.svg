@@ -1,31 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Remote System Monitor 應用程式圖示 (macOS Dock 與 .app, Windows 執行檔, 視窗與安裝包, 關於
-  視窗) 的母版. 藍色圓角方磚上一隻白色章魚, 觸手與 tray.svg 相同, 眼睛位於臉部,
-  以方磚色鏤空; tray.svg 為了小尺寸另行加大圓頂並把眼睛移入圓頂, 兩者頭部不同. 繪製順序即疊圖順序, 後畫者蓋在前者之上. 衍生圖檔由同目錄的
+  視窗) 的母版. 藍色圓角方磚上一台白色螢幕, 螢幕外框為空心, 內部透出方磚的藍色; 螢幕內左側
+  為提示符號 ">", 自其尖端向右延伸一條帶有一個波形的折線. 監看中的動畫影格由 generate.sh
+  以本檔為底, 只替換折線的路徑產生, 故折線的路徑須維持為下方的寫法. 衍生圖檔由同目錄的
   generate.sh 產生.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 64 64">
   <rect x="6.25" y="6.25" width="51.5" height="51.5" rx="11.6" fill="#1d5fd1"/>
-  <g transform="translate(32 32.5) scale(0.74) translate(-32 -31)">
+  <g transform="translate(32 32) scale(0.74) translate(-32 -32)">
+    <rect x="4" y="7" width="56" height="40" rx="6" fill="none" stroke="#fff" stroke-width="5"/>
     <g fill="#fff">
-      <ellipse cx="32" cy="12.5" rx="12.5" ry="10.5"/>
-      <ellipse cx="32" cy="21.5" rx="9.5" ry="4"/>
-      <ellipse cx="32" cy="28.5" rx="12.5" ry="8.8"/>
+      <rect x="28" y="47" width="8" height="7"/>
+      <rect x="17" y="52" width="30" height="5" rx="2.5"/>
     </g>
-    <g fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round">
-      <path d="M21,30.5 C17,26.5 11,25 7.5,27.5 C4,30 4,34.5 7,35.5 C9,36 10.5,34.5 10,33"/>
-      <path d="M23.5,35 C19,38.5 13.5,40 11,43.5 C8.5,47 9.5,51.5 13,51.5 C15,51.5 16,49.5 14.5,48"/>
-      <path d="M27.5,36 C27,41 24,45 22.5,49 C21,53 21.5,57.5 25,58 C27,58.2 28,56 26.5,54.8"/>
-      <g transform="translate(64 0) scale(-1 1)">
-        <path d="M21,30.5 C17,26.5 11,25 7.5,27.5 C4,30 4,34.5 7,35.5 C9,36 10.5,34.5 10,33"/>
-        <path d="M23.5,35 C19,38.5 13.5,40 11,43.5 C8.5,47 9.5,51.5 13,51.5 C15,51.5 16,49.5 14.5,48"/>
-        <path d="M27.5,36 C27,41 24,45 22.5,49 C21,53 21.5,57.5 25,58 C27,58.2 28,56 26.5,54.8"/>
-      </g>
-    </g>
-    <g fill="#1d5fd1">
-      <path d="M22,25 Q28.5,24.2 30.8,31.8 Q23.8,33.2 22,25 Z"/>
-      <path d="M42,25 Q35.5,24.2 33.2,31.8 Q40.2,33.2 42,25 Z"/>
+    <g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M13,17 L20,26 L13,35"/>
+      <path d="M20,26 L25,26 L30,16 L36,37 L41,26 L51,26"/>
     </g>
   </g>
 </svg>

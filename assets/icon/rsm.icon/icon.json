@@ -16,8 +16,8 @@
     {
       "layers" : [
         {
-          "image-name" : "octopus-layer.png",
-          "name" : "octopus-layer"
+          "image-name" : "screen-layer.png",
+          "name" : "screen-layer"
         }
       ],
       "shadow" : {

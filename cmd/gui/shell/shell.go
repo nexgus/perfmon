@@ -1,5 +1,5 @@
-// Package shell 管理本機 GUI 的主視窗, 關於視窗, 主選單與匣圖示, 並負責結束程式前的
-// 確認與主視窗大小與位置的記憶. 規格見 docs/rsm-design.md 的 6.1 與 6.2.
+// Package shell 管理本機 GUI 的主視窗, 關於視窗, 主選單與監看中的應用程式圖示動畫, 並負責
+// 結束程式前的確認與主視窗大小與位置的記憶. 規格見 docs/rsm-design.md 的 6.1 與 6.2.
 package shell
 
 import (
@@ -38,7 +38,7 @@ const (
 	TabLicenses = "licenses"
 )
 
-// Shell 為主視窗, 關於視窗, 主選單與匣圖示的管理者. 以 New 建立, 把 ShouldQuit 傳入
+// Shell 為主視窗, 關於視窗, 主選單與應用程式圖示動畫的管理者. 以 New 建立, 把 ShouldQuit 傳入
 // application.Options, 再於 application.New 之後呼叫 Attach.
 type Shell struct {
 	b   *backend.Backend
@@ -47,14 +47,12 @@ type Shell struct {
 
 	main  atomic.Pointer[application.WebviewWindow]
 	lang  atomic.Value // settings.Language
-	tray  *application.SystemTray
-	trayM sync.Mutex
-	// monitoring 為匣圖示目前是否處於眨眼狀態, blink 為進行中的眨眼循環, 非監看中時為
-	// nil; reconnecting 為提示文字目前是否為重新連線中的說明. 三者皆由 trayM 保護.
-	monitoring   bool
-	reconnecting bool
-	blink        *blinker
-	kick         chan struct{}
+	iconM sync.Mutex
+	// monitoring 為應用程式圖示目前是否處於監看中動畫, anim 為進行中的動畫, 非監看中時
+	// 為 nil. 兩者皆由 iconM 保護.
+	monitoring bool
+	anim       *animator
+	kick       chan struct{}
 
 	// aboutM 保護 about, 並使關於視窗同一時間只有一個. 持有 aboutM 期間可呼叫 Wails,
 	// 主執行緒上的程式不取用 aboutM.
@@ -76,7 +74,7 @@ func New(b *backend.Backend, log *slog.Logger) *Shell {
 	s := &Shell{b: b, log: log, kick: make(chan struct{}, 1)}
 	s.lang.Store(b.Store().Snapshot().Language)
 	b.SetShell(s)
-	b.OnHostsChanged(s.kickTray)
+	b.OnHostsChanged(s.kickIcon)
 	return s
 }
 
@@ -84,25 +82,24 @@ func (s *Shell) language() settings.Language { return s.lang.Load().(settings.La
 
 func (s *Shell) text(key string) string { return i18n.Text(string(s.language()), key) }
 
-// Attach 於 application.New 之後, app.Run 之前呼叫, 建立主選單與匣圖示, 並於程式
-// 啟動後開啟主視窗.
+// Attach 於 application.New 之後, app.Run 之前呼叫, 建立主選單, 並於程式啟動後開啟主視窗
+// 及開始依主機狀態切換應用程式圖示的動畫.
 func (s *Shell) Attach(app *application.App) {
 	s.app = app
 	if runtime.GOOS == "darwin" {
 		app.Menu.Set(s.appMenu())
 	}
-	s.setupTray()
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		s.openMain()
-		go s.trayLoop()
-		s.kickTray()
+		go s.iconLoop()
+		s.kickIcon()
 	})
 }
 
 // ShouldQuit 為 application.Options 的 ShouldQuit, 於任何方式要求結束程式時呼叫 (關閉
-// 主視窗, 選單的 "Quit Remote System Monitor" 與 "Exit", 匣圖示選單的 "結束", macOS 的 Cmd+Q 與
-// Dock 選單). 有主機連線中或重新連線中而使用者尚未確認時, 要求主視窗顯示結束確認
-// 視窗並回傳 false; 否則回傳 true, 程式隨即結束. 可能於主執行緒呼叫.
+// 主視窗, 選單的 "Quit Remote System Monitor" 與 "Exit", macOS 的 Cmd+Q 與 Dock 選單).
+// 有主機連線中或重新連線中而使用者尚未確認時, 要求主視窗顯示結束確認視窗並回傳 false;
+// 否則回傳 true, 程式隨即結束. 可能於主執行緒呼叫.
 func (s *Shell) ShouldQuit() bool {
 	if s.quitting.Load() {
 		return true
@@ -139,8 +136,8 @@ func (s *Shell) ConfirmQuit() {
 	s.Quit()
 }
 
-// UIChanged 實作 backend.Shell. 語言變更時重建主選單與匣圖示選單, 並更新關於視窗的
-// 標題; 外觀由各視窗的前端自行套用.
+// UIChanged 實作 backend.Shell. 語言變更時重建主選單, 並更新關於視窗的標題; 外觀由各
+// 視窗的前端自行套用.
 func (s *Shell) UIChanged(ui backend.UISettings) {
 	if ui.Language == s.language() {
 		return
@@ -157,7 +154,6 @@ func (s *Shell) UIChanged(ui backend.UISettings) {
 			w.SetMenu(s.windowMenu())
 		}
 	}
-	s.updateTrayText()
 	s.aboutM.Lock()
 	if s.about != nil {
 		s.about.SetTitle(s.text("menu.about"))
@@ -203,10 +199,6 @@ func (s *Shell) openMain() {
 		e.Cancel()
 		s.Quit()
 	})
-	// 最小化時隱藏視窗, 只留匣圖示; 連線與取樣不受影響.
-	w.OnWindowEvent(events.Common.WindowMinimise, func(*application.WindowEvent) {
-		w.Hide()
-	})
 	w.OnWindowEvent(events.Common.WindowDidMove, func(*application.WindowEvent) { s.scheduleSave() })
 	w.OnWindowEvent(events.Common.WindowDidResize, func(*application.WindowEvent) { s.scheduleSave() })
 	s.main.Store(w)
@@ -236,7 +228,7 @@ func (s *Shell) screens() []screenArea {
 	}
 }
 
-// ShowMain 顯示主視窗並移至最前, 視窗最小化或隱藏於匣圖示時一併還原.
+// ShowMain 顯示主視窗並移至最前, 視窗最小化時一併還原.
 func (s *Shell) ShowMain() {
 	w := s.main.Load()
 	if w == nil {
@@ -335,43 +327,32 @@ func (s *Shell) writeWindowBounds() {
 	}
 }
 
-// kickTray 要求重新判斷匣圖示與提示文字; 主機狀態改變時由 backend 呼叫, 立即返回.
-func (s *Shell) kickTray() {
+// kickIcon 要求重新判斷應用程式圖示是否播放監看中動畫; 主機狀態改變時由 backend 呼叫,
+// 立即返回.
+func (s *Shell) kickIcon() {
 	select {
 	case s.kick <- struct{}{}:
 	default:
 	}
 }
 
-func (s *Shell) trayLoop() {
+func (s *Shell) iconLoop() {
 	ctx := s.app.Context()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.kick:
-			hosts := s.b.Hosts()
-			s.updateTrayIcon(anyMonitoring(hosts), anyReconnecting(hosts))
+			s.updateAppIcon(anyMonitoring(s.b.Hosts()))
 		}
 	}
 }
 
-// anyMonitoring 回報是否有主機處於連線中狀態 (正在監看), 為真時匣圖示眨眼. 重新連線中
-// 的主機不算監看中.
+// anyMonitoring 回報是否有主機處於連線中狀態 (正在監看), 為真時應用程式圖示播放監看中
+// 動畫. 重新連線中的主機不算監看中.
 func anyMonitoring(hosts []monitor.HostStatus) bool {
 	for _, h := range hosts {
 		if h.State == monitor.StateConnected {
-			return true
-		}
-	}
-	return false
-}
-
-// anyReconnecting 回報是否有主機處於重新連線中狀態, 為真時匣圖示的提示文字改為重新
-// 連線中的說明.
-func anyReconnecting(hosts []monitor.HostStatus) bool {
-	for _, h := range hosts {
-		if h.State == monitor.StateReconnecting {
 			return true
 		}
 	}

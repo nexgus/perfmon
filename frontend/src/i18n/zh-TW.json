@@ -395,10 +395,6 @@
   "menu.bringAllToFront": "將此程式所有視窗移至最前",
   "menu.help": "說明",
   "menu.licenses": "第三方授權",
-  "tray.show": "顯示視窗",
-  "tray.quit": "結束",
-  "tray.tooltip": "Remote System Monitor",
-  "tray.tooltipReconnecting": "Remote System Monitor（有主機重新連線中）",
   "proc.nGpus": "{count} 張 GPU",
   "proc.nCpus": "{count} 顆 CPU"
 }

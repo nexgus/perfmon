@@ -87,21 +87,12 @@ func (s *Shell) windowMenu() *application.Menu {
 	)
 }
 
-// trayMenu 為匣圖示的選單.
-func (s *Shell) trayMenu() *application.Menu {
-	return application.NewMenuFromItems(
-		s.item("tray.show", s.ShowMain),
-		s.item("tray.quit", s.Quit),
-	)
-}
-
-// menuKeys 為主選單與匣圖示選單所用的語言資源鍵, 供測試確認兩個資源檔皆有定義.
+// menuKeys 為主選單所用的語言資源鍵, 供測試確認兩個資源檔皆有定義.
 var menuKeys = []string{
 	"menu.about", "menu.settingsMac", "menu.services", "menu.hide", "menu.hideOthers",
 	"menu.showAll", "menu.quitMac", "menu.edit", "menu.undo", "menu.redo", "menu.cut",
 	"menu.copy", "menu.paste", "menu.pasteAndMatchStyle", "menu.delete", "menu.selectAll",
 	"menu.speech", "menu.startSpeaking", "menu.stopSpeaking", "menu.window", "menu.minimize",
 	"menu.zoom", "menu.bringAllToFront", "menu.help", "menu.licenses", "menu.file",
-	"menu.settings", "menu.exit", "tray.show", "tray.quit", "tray.tooltip",
-	"tray.tooltipReconnecting",
+	"menu.settings", "menu.exit",
 }

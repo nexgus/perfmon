@@ -49,13 +49,13 @@ type Backend struct {
 	dataDir string
 	store   *settings.Store
 	monitor *monitor.Manager
-	// shell 為主視窗, 選單與匣圖示的管理者, 由 SetShell 設定; 未設定時相關方法不做事.
+	// shell 為主視窗, 選單與應用程式圖示的管理者, 由 SetShell 設定; 未設定時相關方法不做事.
 	shell atomic.Pointer[Shell]
 	// hostsChanged 於任一主機的狀態改變時呼叫, 由 OnHostsChanged 設定.
 	hostsChanged atomic.Pointer[func()]
 }
 
-// Shell 為主視窗, 選單與匣圖示的管理者所提供的操作.
+// Shell 為主視窗, 選單與應用程式圖示的管理者所提供的操作.
 type Shell interface {
 	// ConfirmQuit 於使用者在結束確認視窗按下 "結束" 後呼叫, 不再確認即結束程式.
 	ConfirmQuit()
@@ -138,7 +138,7 @@ func (b *Backend) notify(name string, data any) {
 	}
 }
 
-// SetShell 設定主視窗, 選單與匣圖示的管理者.
+// SetShell 設定主視窗, 選單與應用程式圖示的管理者.
 func (b *Backend) SetShell(s Shell) {
 	b.shell.Store(&s)
 }

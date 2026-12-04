@@ -118,6 +118,13 @@ if ! printf '%s\n' "$VER" | grep -Eqx "${NUM}\.${NUM}\.${NUM}(-(alpha|beta|rc)\.
     exit 1
 fi
 
+# 前端的版號須與 VERSION 相同.
+FRONTEND_VER=$(node -p 'require("./frontend/package.json").version')
+if [ "$FRONTEND_VER" != "$VER" ]; then
+    echo "Error: version \"$FRONTEND_VER\" in frontend/package.json differs from VERSION \"$VER\" in $VERSION_FILE." >&2
+    exit 1
+fi
+
 # Commit hash 取最後一次改動產品路徑的 commit 的前 7 個字元, 產品路徑有未提交的
 # 修改 (含未追蹤的檔案) 時加上 -dirty; 產品路徑清單見 scripts/product_commit.sh.
 # 不在 git 儲存庫內或沒有任何 commit 改動過產品路徑時為 unknown.

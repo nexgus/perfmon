@@ -74,7 +74,7 @@ func TestNeedsQuitConfirm(t *testing.T) {
 	}
 }
 
-func TestAnyReconnecting(t *testing.T) {
+func TestAnyMonitoring(t *testing.T) {
 	host := func(st monitor.State) monitor.HostStatus { return monitor.HostStatus{State: st} }
 	tests := []struct {
 		name  string
@@ -82,13 +82,13 @@ func TestAnyReconnecting(t *testing.T) {
 		want  bool
 	}{
 		{"no hosts", nil, false},
-		{"connected and disconnected", []monitor.HostStatus{host(monitor.StateConnected), host(monitor.StateDisconnected)}, false},
-		{"connecting", []monitor.HostStatus{host(monitor.StateConnecting)}, false},
-		{"one reconnecting", []monitor.HostStatus{host(monitor.StateConnected), host(monitor.StateReconnecting)}, true},
+		{"connecting and disconnected", []monitor.HostStatus{host(monitor.StateConnecting), host(monitor.StateDisconnected)}, false},
+		{"reconnecting only", []monitor.HostStatus{host(monitor.StateReconnecting)}, false},
+		{"one connected", []monitor.HostStatus{host(monitor.StateReconnecting), host(monitor.StateConnected)}, true},
 	}
 	for _, tc := range tests {
-		if got := anyReconnecting(tc.hosts); got != tc.want {
-			t.Errorf("%s: anyReconnecting = %v, want %v", tc.name, got, tc.want)
+		if got := anyMonitoring(tc.hosts); got != tc.want {
+			t.Errorf("%s: anyMonitoring = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
@@ -104,7 +104,7 @@ func TestMenuKeysInBothLanguages(t *testing.T) {
 	if got := i18n.Text("zh-TW", "menu.about"); got != "關於 Remote System Monitor" {
 		t.Errorf(`Text("zh-TW", "menu.about") = %q`, got)
 	}
-	if got := i18n.Text("xx", "tray.quit"); got != "Quit" {
+	if got := i18n.Text("xx", "menu.exit"); got != "Exit" {
 		t.Errorf("unknown language should fall back to English, got %q", got)
 	}
 }

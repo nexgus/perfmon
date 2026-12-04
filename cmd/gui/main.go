@@ -71,8 +71,8 @@ func main() {
 		// 處理直接結束.
 		DisableDefaultSignalHandler: true,
 		Mac: application.MacOptions{
-			// 主視窗隱藏於選單列時關閉關於視窗不得結束程式; 關閉主視窗即結束程式
-			// 由 shell 處理.
+			// 最後一個視窗關閉時不由 macOS 自動結束程式; 關閉主視窗即結束程式 (含
+			// 結束前的確認) 由 shell 處理.
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 	})

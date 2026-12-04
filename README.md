@@ -1,4 +1,4 @@
-# Remote System Monitor
+# <img src="docs/images/icon.png" width="40" height="40" align="absmiddle" alt="Remote System Monitor icon, animated as while a host is being monitored"> Remote System Monitor
 
 Remote System Monitor is a desktop GUI application for Windows and macOS that monitors the CPUs, memory, and GPUs of remote Linux hosts over SSH. It shows utilization, memory, temperature, power draw, and per-process usage in real time, in a layout similar to `nvtop`.
 
@@ -17,7 +17,7 @@ Remote System Monitor is a desktop GUI application for Windows and macOS that mo
 - **History.** The history view opens a recording. You can drag on a chart to zoom in to a time range, and click a chart to pin a time and see the processes at that time. A summary card shows the maximum of each value over the whole recording, and a click on a maximum jumps to the time it occurred.
 - **Gaps are marked.** A chart does not join the line across a period without data. The period is shaded, and its tooltip gives the reason, such as a disconnection.
 - **Automatic reconnection.** After an unexpected disconnection, the application reconnects without a dialog and continues the same recording.
-- **Runs in the background.** Minimizing the window hides it to the Windows system tray or the macOS menu bar. Monitoring and recording continue.
+- **Runs in the background.** Monitoring and recording continue while the window is minimized. While any host is being monitored, the application icon in the macOS Dock or the Windows taskbar is animated.
 - **Uses `~/.ssh/config`.** A host name from `~/.ssh/config` fills in the port and key file in the host form.
 - **Light and dark appearance, English and Traditional Chinese.** Both are set on the Settings page and take effect immediately.
 - **Non-intrusive.** The application does not change any system setting on the remote host.

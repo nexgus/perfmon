@@ -1,5 +1,5 @@
-// Package i18n 讓 Go 端讀取前端的語言資源檔 (en.json 與 zh-TW.json), 使主選單與
-// 匣圖示選單的文字與前端共用同一份資源, 不另行維護.
+// Package i18n 讓 Go 端讀取前端的語言資源檔 (en.json 與 zh-TW.json), 使主選單的文字與
+// 前端共用同一份資源, 不另行維護.
 package i18n
 
 import (

@@ -1,59 +1,50 @@
-// Package icon 內嵌應用程式圖示與系統匣圖示的眨眼影格. 圖檔由同目錄的 generate.sh
-// 自圖示母版產生, 母版更動後以 bash assets/icon/generate.sh 重新產生並一併提交.
+// Package icon 內嵌應用程式圖示與監看中動畫的影格. 圖檔由同目錄的 generate.sh 自圖示
+// 母版產生, 母版更動後以 bash assets/icon/generate.sh 重新產生並一併提交.
 package icon
 
-import _ "embed"
+import (
+	"embed"
+	"fmt"
+	"time"
+)
 
 // App 為應用程式圖示的 1024 x 1024 點陣圖, 保留透明的外緣.
 //
 //go:embed app-1024.png
 var App []byte
 
-// macOS 選單列的範本圖示 (黑色加 alpha), 編號 0 為睜眼, 3 為閉眼.
-var (
-	//go:embed tray-mac-0.png
-	mac0 []byte
-	//go:embed tray-mac-1.png
-	mac1 []byte
-	//go:embed tray-mac-2.png
-	mac2 []byte
-	//go:embed tray-mac-3.png
-	mac3 []byte
+// WinApp 為 Windows 執行檔使用的應用程式圖示 (rsm.ico), 含 16 至 256 像素七種尺寸, 用於
+// 監看中動畫停止後恢復視窗圖示.
+//
+//go:embed rsm.ico
+var WinApp []byte
+
+// 監看中動畫的影格數與每格的顯示時間, 影格數須與 generate.sh 的 ANIM_FRAMES 一致.
+const (
+	AnimFrameCount    = 20
+	AnimFrameInterval = 70 * time.Millisecond
 )
 
-// Windows 系統匣的淺色模式圖示. 每個 .ico 含 16, 20, 24, 32, 48 像素五種尺寸, Wails
-// 依系統的小圖示尺寸挑選其中一張.
-var (
-	//go:embed tray-win-light-0.ico
-	winLight0 []byte
-	//go:embed tray-win-light-1.ico
-	winLight1 []byte
-	//go:embed tray-win-light-2.ico
-	winLight2 []byte
-	//go:embed tray-win-light-3.ico
-	winLight3 []byte
-)
+//go:embed anim-mac-*.png anim-win-*.ico
+var animFS embed.FS
 
-// Windows 系統匣的深色模式圖示.
-var (
-	//go:embed tray-win-dark-0.ico
-	winDark0 []byte
-	//go:embed tray-win-dark-1.ico
-	winDark1 []byte
-	//go:embed tray-win-dark-2.ico
-	winDark2 []byte
-	//go:embed tray-win-dark-3.ico
-	winDark3 []byte
-)
+// MacAnimFrames 為監看中動畫的 macOS Dock 圖示影格, 每格為 512 x 512 的 PNG, 構圖與 App
+// 相同; 索引為影格編號.
+var MacAnimFrames = loadFrames("anim-mac-%02d.png")
 
-// FrameCount 為眨眼影格的種類數.
-const FrameCount = 4
+// WinAnimFrames 為監看中動畫的 Windows 視窗圖示影格, 每格為含 16, 20, 24, 32, 40, 48, 64
+// 像素七種尺寸的 .ico; 索引為影格編號.
+var WinAnimFrames = loadFrames("anim-win-%02d.ico")
 
-// MacFrames 為 macOS 選單列範本圖示的四個眨眼影格, 索引為影格編號.
-var MacFrames = [FrameCount][]byte{mac0, mac1, mac2, mac3}
-
-// WinLightFrames 為 Windows 淺色模式圖示的四個眨眼影格, 索引為影格編號.
-var WinLightFrames = [FrameCount][]byte{winLight0, winLight1, winLight2, winLight3}
-
-// WinDarkFrames 為 Windows 深色模式圖示的四個眨眼影格, 索引為影格編號.
-var WinDarkFrames = [FrameCount][]byte{winDark0, winDark1, winDark2, winDark3}
+// loadFrames 依檔名格式讀出全部影格. 影格缺少屬於建置錯誤, 直接 panic.
+func loadFrames(format string) [AnimFrameCount][]byte {
+	var frames [AnimFrameCount][]byte
+	for i := range frames {
+		b, err := animFS.ReadFile(fmt.Sprintf(format, i))
+		if err != nil {
+			panic(err)
+		}
+		frames[i] = b
+	}
+	return frames
+}
