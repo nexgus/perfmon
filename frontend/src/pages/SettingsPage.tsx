@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId } from "react";
 import type { Appearance, Language, SizeUnits } from "../api/types";
 import { CloseIcon } from "../components/Icons";
 import { useT } from "../i18n";
@@ -34,9 +34,9 @@ const lineWidthSteps: number[] = Array.from(
   (_, i) => minLineWidth + i * lineWidthStep,
 );
 
-// Slider 為離散的滑桿, 右側緊接目前選擇的文字, 再其後為恢復預設值按鍵. 文字區的寬度取 sizers
-// (本頁所有滑桿的選項文字) 中最長者, 選擇改變時其後的按鍵不移動, 各滑桿的恢復預設值按鍵也因此
-// 上下對齊. 拖動時每跨過一格即呼叫 onChange.
+// Slider 為離散的滑桿, 長度隨面板寬度伸縮, 右側緊接目前選擇的文字, 再其後為恢復預設值按鍵. 文字區
+// 的寬度取 sizers (本面板所有滑桿的選項文字) 中最長者, 選擇改變時其後的按鍵不移動, 各滑桿的恢復預設值
+// 按鍵也因此上下對齊. 拖動時每跨過一格即呼叫 onChange.
 function Slider({
   labelledBy,
   texts,
@@ -88,8 +88,11 @@ function Slider({
   );
 }
 
-// SettingsPage 為設定頁面, 含外觀, 語言, 容量單位, 每列張數, 讀數長條與曲線粗細六項, 選擇後
-// 立即生效並記住. 各項依作用範圍由大到小排列; 讀數長條與曲線粗細皆只作用於裝置小卡的一部分,
+// SettingsPage 為設定面板, 寬 400 像素, 位於主區域右側, 由頂端延伸到底部, 疊在底層的畫面之上.
+// 含外觀, 語言, 容量單位, 每列張數, 讀數長條與曲線粗細六項, 選擇後立即生效並記住; 每項的標題與說明
+// 在上, 選項在下. 底層的畫面照常操作, 調整每列張數等設定時即可看到實際結果. 按 Esc 關閉面板, 但曲線圖
+// 選取時段時 (該處已 preventDefault), 拖曳小卡時與有對話框開啟時不關閉; 其餘依 Esc 關閉一層的處理
+// (清除固定時刻, 關閉裝置清單與曲線清單) 在面板開啟時皆讓位, 面板關閉後再按 Esc 才輪到它們. 各項依作用範圍由大到小排列; 讀數長條與曲線粗細皆只作用於裝置小卡的一部分,
 // 讀數位於曲線圖之上, 讀數長條因此排在曲線粗細之前. 曲線的勾選位於監看畫面與歷史畫面工具列的曲線按鍵.
 // 每列張數與曲線粗細以滑桿調整, 另有恢復預設值按鍵, 理由為滑桿不易剛好停在預設值; 外觀, 容量單位與
 // 讀數長條按一下即可選回預設值, 語言沒有預設值, 因此不設此按鍵.
@@ -111,6 +114,22 @@ export function SettingsPage() {
   const cardsTexts = cardsPerRowSteps.map((n) => (n === 1 ? t("cardsPerRow.one") : t("cardsPerRow.n", { n })));
   const widthTexts = lineWidthSteps.map((w) => t("lineWidth.value", { w: w.toFixed(1) }));
   const sliderSizers = [...cardsTexts, ...widthTexts];
+
+  // 以冒泡階段監聽, 使擷取階段已處理 Esc 的曲線圖選取與小卡拖曳先行取消並 preventDefault. 關閉面板後
+  // 以 stopImmediatePropagation 使其餘監聽者看不到這次 Esc, 一次 Esc 因此只關閉一層.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      closeSettings();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   return (
     <main className="main settings-overlay">
       <div className="toolbar">
@@ -170,7 +189,7 @@ export function SettingsPage() {
               ))}
             </div>
           </div>
-          <div className="settings-row slider-item">
+          <div className="settings-row">
             <div className="settings-text">
               <div id={cardsID} className="settings-title">
                 {t("settings.cardsPerRow")}
@@ -203,7 +222,7 @@ export function SettingsPage() {
               ))}
             </div>
           </div>
-          <div className="settings-row slider-item">
+          <div className="settings-row">
             <div className="settings-text">
               <div id={widthID} className="settings-title">
                 {t("settings.lineWidth")}

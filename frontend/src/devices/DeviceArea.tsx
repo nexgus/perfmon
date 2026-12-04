@@ -38,6 +38,7 @@ import {
   type Readings,
 } from "./model";
 import { CurvesButton } from "./CurvesMenu";
+import { revealCardAfterLayout } from "./reveal";
 import { Bar, CpuReadouts, GpuReadouts, MemReadouts, ramPercent, SysReadouts, UptimeReadout } from "./Readouts";
 
 // DeviceChartProps 為同一畫面所有曲線圖共用的參數, 意義見 Chart 的同名參數.
@@ -66,7 +67,7 @@ export interface DeviceAreaProps {
   hostID: string;
   devices: Devices;
   readings: Readings;
-  // compact 為真時為精簡狀態. fill 為真 (程序卡片收合) 時裝置區延伸至內容區底部.
+  // compact 為真時為精簡狀態. fill 為真 (程序卡片收合) 時裝置區延伸至上部捲動區底部.
   compact: boolean;
   fill: boolean;
   chart: DeviceChartProps;
@@ -333,7 +334,9 @@ function CompactCard({ deviceKey, label, items, placeholder, onGrab }: CompactCa
 }
 
 // DeviceList 為裝置清單: 依 SYSTEM, CPU, MEMORY, GPU 四組列出主機的全部裝置, 勾選代表顯示, 勾選
-// 或取消勾選立即生效. 最大高度為按鍵下方至視窗底端並保留間距, 超出時只有中間的裝置列捲動.
+// 或取消勾選立即生效. 勾選一個被隱藏的裝置後, 上部捲動區捲動至該裝置的小卡完整可見; 按 "Show All
+// Devices" 後捲動至依排列順序第一張新出現的小卡 (見 revealCard); 取消勾選時不捲動, 清單維持開啟.
+// 最大高度為按鍵下方至視窗底端並保留間距, 超出時只有中間的裝置列捲動.
 function DeviceList({ hostID, list, onClose, anchor }: { hostID: string; list: DeviceInfo[]; onClose: () => void; anchor: HTMLElement | null }) {
   const t = useT();
   const hidden = useHidden(hostID);
@@ -393,7 +396,11 @@ function DeviceList({ hostID, list, onClose, anchor }: { hostID: string; list: D
           type="button"
           className="btn btn-sm"
           disabled={!anyHidden}
-          onClick={() => void setHiddenDevices(hostID, { system: false, cpus: [], memory: false, gpus: [] })}
+          onClick={() => {
+            const shown = list.filter((d) => isHidden(hidden, d)).map((d) => d.key);
+            void setHiddenDevices(hostID, { system: false, cpus: [], memory: false, gpus: [] });
+            revealCardAfterLayout(shown);
+          }}
         >
           {t("devices.showAll")}
         </button>
@@ -413,7 +420,12 @@ function DeviceList({ hostID, list, onClose, anchor }: { hostID: string; list: D
                     type="checkbox"
                     className="check"
                     checked={shown}
-                    onChange={(e) => void setHiddenDevices(hostID, withHidden(hidden, d, !e.target.checked))}
+                    onChange={(e) => {
+                      void setHiddenDevices(hostID, withHidden(hidden, d, !e.target.checked));
+                      if (e.target.checked) {
+                        revealCardAfterLayout([d.key]);
+                      }
+                    }}
                   />
                   <span className="gpu-badge">{deviceLabel(d, t)}</span>
                   <span className="devlist-name ellipsis" title={name}>
@@ -986,8 +998,8 @@ export function DeviceArea(p: DeviceAreaProps) {
   };
 
   // 裝置區的高度: 一般為各列的總高度, 程序卡片取得其下其餘的高度. 程序卡片收合時裝置區延伸至
-  // 內容區底部, 收合的程序卡片因此位於內容區底部; 小卡不隨之拉高, 多出的高度留在最後一列下方.
-  // 放大時裝置區取得內容區的全部高度, 放大的小卡的曲線圖取得其餘的高度 (見 .device-rows.zoomed).
+  // 上部捲動區底部, 收合的程序卡片因此位於內容區底部; 小卡不隨之拉高, 多出的高度留在最後一列下方.
+  // 放大時裝置區取得上部捲動區的全部高度, 放大的小卡的曲線圖取得其餘的高度 (見 .device-rows.zoomed).
   const areaStyle: CSSProperties = { flex: p.fill || zoom !== null ? "1 0 auto" : "none" };
   const rowStyle: CSSProperties = { gridTemplateColumns: columnsTemplate, columnGap: DEV_GAP };
 

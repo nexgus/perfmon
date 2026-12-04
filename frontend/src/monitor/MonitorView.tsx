@@ -140,7 +140,7 @@ export function MonitorView() {
           </div>
         </>
       )}
-      <div className="content">
+      <div className="content split">
         {tabs.length === 0 && <div className="empty-note">{t("monitor.noTabs")}</div>}
         {current && <HostContent key={current.id} host={current} zoom={zoom} />}
       </div>

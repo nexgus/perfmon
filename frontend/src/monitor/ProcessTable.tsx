@@ -324,7 +324,10 @@ const wheelLine = 16;
 // "N CPUs" 標籤 (無提示框), 沒有實體 CPU 資料時不列 CPU 部分. DEVICE 欄的 GPU 部分, 一張
 // 為該張的標籤, 兩張以上為 "N GPUs" 標籤. 使用兩張以上 GPU 的程序, "N GPUs" 標籤與 GPU 組的
 // UTIL 與 MEM 兩格皆有虛線底線, 滑鼠停留時以自行繪製的提示框列出各 GPU 的用量. 表格內容區
-// 隨卡片伸縮, 最小為 5.5 列高, 列數超出時於卡片內上下捲動. 指令超出欄寬時只有指令欄左右捲動,
+// 隨卡片伸縮, 最小為 5.5 列高, 列數超出時於卡片內上下捲動; 置頂的列與表頭同在內容區上方的置頂區,
+// 不隨清單捲動, 置頂區的高度至多為內容區高度減去 2 列, 超過時置頂區自己捲動, 置頂區最後一列的下緣
+// 以強調色細線與清單區隔. 置頂區與清單為兩個表格, 欄寬由 grown 保持相同, 指令欄的水平捲動同時作用於
+// 兩者. 點選一列切換置頂時, 清單的捲動位置由程式保持 (見 keepListScroll). 指令超出欄寬時只有指令欄左右捲動,
 // 各列共用同一個捲動位置, 捲軸位於指令欄的正下方. 標題列的最右端為放大按鍵. zoom 存在時此卡片
 // 為放大的卡片: 一律展開而不改變所記住的收合狀態, 標題沒有收合箭頭, 點選沒有作用; 標題列最左端
 // 為來源標示, 放大按鍵改為還原按鍵, 其左側為時間控制項. 監看畫面與歷史畫面共用.
@@ -365,12 +368,36 @@ export const ProcessTable = memo(function ProcessTable({
 
   // 按下滑鼠時的位置; 放開時位移超過 dragSlop 像素視為拖曳反白文字, 不切換置頂.
   const downRef = useRef<{ x: number; y: number } | null>(null);
+  // 置頂與取消置頂會使清單增減一列, 置頂區的高度亦隨之改變, 清單的捲動位置由程式明確保持: 點選時記下
+  // 清單可視範圍內第一列其他的列 (不含被點選的列) 與其距清單上緣的距離, 重新繪製後以同一列為準把
+  // 捲動位置調回, 該列因此留在原處; 不依賴瀏覽器引擎對內容增減的預設處理 (各引擎的結果不同).
+  const listRef = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef<{ key: string; offset: number; pins: PinnedProc[] } | null>(null);
+  const keepListScroll = (clicked: string) => {
+    const list = listRef.current;
+    anchorRef.current = null;
+    if (!list) {
+      return;
+    }
+    const top = list.getBoundingClientRect().top + list.clientTop;
+    const bottom = top + list.clientHeight;
+    for (const tr of list.querySelectorAll<HTMLElement>("tr.row[data-row]")) {
+      const r = tr.getBoundingClientRect();
+      if (tr.dataset.row !== clicked && r.bottom > top && r.top < bottom) {
+        anchorRef.current = { key: tr.dataset.row as string, offset: r.top - top, pins };
+        break;
+      }
+    }
+    // 點選沒有造成置頂改變時 (不會重新繪製), 不留下過時的記錄.
+    requestAnimationFrame(() => (anchorRef.current = null));
+  };
   const onRowClick = (p: Row, e: MouseEvent<HTMLTableRowElement>) => {
     const down = downRef.current;
     downRef.current = null;
     if (down && e.detail > 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) > dragSlop) {
       return;
     }
+    keepListScroll(p.key);
     setPinned(hostID, { pid: p.pid, start_time: p.start_time, user: p.user, cmd: p.cmd, gpus: p.gpus.map((g) => g.gpu) }, !p.pinned);
   };
 
@@ -398,7 +425,22 @@ export const ProcessTable = memo(function ProcessTable({
   }, []);
   useLayoutEffect(hitTest);
 
-  const scrollRef = useRef<HTMLDivElement>(null);
+  // 置頂改變後的第一次繪製, 依 keepListScroll 的記錄把清單的捲動位置調回.
+  useLayoutEffect(() => {
+    const a = anchorRef.current;
+    const list = listRef.current;
+    if (!a || !list || a.pins === pins) {
+      return;
+    }
+    anchorRef.current = null;
+    const row = Array.from(list.querySelectorAll<HTMLElement>("tr.row[data-row]")).find((tr) => tr.dataset.row === a.key);
+    if (row) {
+      const top = list.getBoundingClientRect().top + list.clientTop;
+      list.scrollTop += row.getBoundingClientRect().top - top - a.offset;
+    }
+  });
+
+  const bodyRef = useRef<HTMLDivElement>(null);
   const cmdHeadRef = useRef<HTMLTableCellElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const collapsedRef = useRef(collapsed);
@@ -410,7 +452,7 @@ export const ProcessTable = memo(function ProcessTable({
   // (最後一次交給 setGeo 的值) 相同時不更新狀態, 理由同 tipRef.
   const geoRef = useRef(geo);
   const measure = useCallback(() => {
-    const scroll = scrollRef.current;
+    const scroll = bodyRef.current;
     const th = cmdHeadRef.current;
     if (!scroll || !th) {
       return;
@@ -438,7 +480,7 @@ export const ProcessTable = memo(function ProcessTable({
   useLayoutEffect(measure);
 
   useEffect(() => {
-    const scroll = scrollRef.current;
+    const scroll = bodyRef.current;
     const th = cmdHeadRef.current;
     if (collapsed || !scroll || !th) {
       return;
@@ -480,7 +522,8 @@ export const ProcessTable = memo(function ProcessTable({
   const x = Math.min(scrollX, range);
 
   // 指令欄以外各欄的寬度只增不減: grown 為各欄出現過的最大內容寬度 (像素), 由欄位名稱下方不佔高度
-  // 的保留元素 (.col-reserve) 撐住, 數值變化或程序增減時各欄因此不縮窄. 每次繪製後量測各欄, 較記住
+  // 的保留元素 (.col-reserve) 撐住, 數值變化或程序增減時各欄因此不縮窄. 置頂區與清單是兩個表格, 兩者的欄位名稱列 (清單的為隱形複本) 皆
+  // 帶保留元素並皆被量測, 任一表格的內容較寬即撐開兩者的同一欄, 欄寬因此對齊. 每次繪製後量測各欄, 較記住
   // 的寬度寬時更新; 量得的值與 grownRef (最後一次交給 setGrown 的值) 比較, 理由同 tipRef. 主機,
   // 語言, 容量單位改變或字型載入完成時重新計算.
   const widthToken = `${hostID}|${t.lang}|${units}|${fontEpoch}`;
@@ -488,7 +531,7 @@ export const ProcessTable = memo(function ProcessTable({
   const grownRef = useRef(grown);
   const grownW = grown.token === widthToken ? grown.w : noGrown;
   useLayoutEffect(() => {
-    const scroll = scrollRef.current;
+    const scroll = bodyRef.current;
     if (!scroll) {
       return;
     }
@@ -529,7 +572,7 @@ export const ProcessTable = memo(function ProcessTable({
 
   // 於表格上以觸控板水平捲動或 Shift 加滾輪時捲動指令欄; 上下方向的滾輪維持原行為.
   useEffect(() => {
-    const scroll = scrollRef.current;
+    const scroll = bodyRef.current;
     if (collapsed || !scroll) {
       return;
     }
@@ -662,12 +705,158 @@ export const ProcessTable = memo(function ProcessTable({
   const tipRow = tip ? shown.find((r) => r.key === tip.key && r.gpus.length > 1) : undefined;
   const pct = (v: number | null) => (v === null ? "-" : t("unit.percent", { value: v }));
   const gib = (v: number | null) => (v === null ? t("value.na") : t(memGigaKey(units), { value: memGiga(v, units) }));
+  // 置頂的列固定於表頭下方 (與表頭同在置頂區), 其餘的列在其下的清單中捲動. 清單的表頭是與置頂區
+  // 表頭相同的隱形複本, 高度為 0, 只用來使兩個表格的欄寬相同 (見 grown).
+  const pinnedRows = shown.filter((r) => r.pinned);
+  const listRows = shown.filter((r) => !r.pinned);
+  const colRow = (
+    <tr className="col-row">
+      <th scope="col" className="col-pin">
+        {t("proc.pin")}
+      </th>
+      {columns.map((c) => {
+        const on = sort.column === c.id;
+        const cls = [c.num ? "num" : "", c.className ?? ""].filter(Boolean).join(" ");
+        return (
+          <th
+            key={c.id}
+            ref={c.id === "command" ? cmdHeadRef : undefined}
+            scope="col"
+            className={cls || undefined}
+            data-col={c.id === "command" ? undefined : c.id}
+            aria-sort={on ? (sort.order === "asc" ? "ascending" : "descending") : undefined}
+          >
+            <button
+              type="button"
+              className={`sort-btn${on ? " on" : ""}`}
+              aria-label={c.group ? `${t(c.group === "cpu" ? "proc.groupCpu" : "proc.groupGpu")} ${t(c.label)}` : undefined}
+              onClick={() =>
+                void setProcessSort(hostID, {
+                  column: c.id,
+                  order: on && sort.order === "asc" ? "desc" : "asc",
+                })
+              }
+            >
+              {t(c.label)}
+              <SortIcon up={on && sort.order === "asc"} />
+            </button>
+            {c.id !== "command" && (
+              <span
+                className="col-reserve"
+                aria-hidden="true"
+                style={{
+                  width: reserve[c.id] ? `${reserve[c.id]}ch` : undefined,
+                  minWidth: grownW[c.id] ? `${grownW[c.id]}px` : undefined,
+                }}
+              />
+            )}
+          </th>
+        );
+      })}
+    </tr>
+  );
+  // 清單表頭的隱形複本: 欄位名稱與保留元素同置頂區的表頭, 不可操作, 不佔高度.
+  const ghostRow = (
+    <tr className="col-row">
+      <th scope="col" className="col-pin">
+        <div className="th-clip">{t("proc.pin")}</div>
+      </th>
+      {columns.map((c) => {
+        const cls = [c.num ? "num" : "", c.className ?? ""].filter(Boolean).join(" ");
+        return (
+          <th key={c.id} scope="col" className={cls || undefined} data-col={c.id === "command" ? undefined : c.id}>
+            <div className="th-clip">
+              <span className="sort-btn">
+                {t(c.label)}
+                <SortIcon up={false} />
+              </span>
+            </div>
+            {c.id !== "command" && (
+              <span
+                className="col-reserve"
+                aria-hidden="true"
+                style={{
+                  width: reserve[c.id] ? `${reserve[c.id]}ch` : undefined,
+                  minWidth: grownW[c.id] ? `${grownW[c.id]}px` : undefined,
+                }}
+              />
+            )}
+          </th>
+        );
+      })}
+    </tr>
+  );
+  // renderRow 回傳 shown 中第 i 列 p 的表格列.
+  const renderRow = (p: Row, i: number) => {
+    const cls = ["row", p.pinned ? "pinned" : "", p.missing ? "missing" : ""].filter(Boolean).join(" ");
+    // 只出現於 GPU 程序列表的程序沒有 CPU 組的資料, 兩欄皆顯示 "-".
+    const gpuOnly = p.start_time === null;
+    const noGPU = p.gpus.length === 0;
+    const multiGPU = p.gpus.length > 1;
+    return (
+      <tr
+        key={p.key}
+        className={cls}
+        data-row={p.key}
+        onMouseDown={(e) => {
+          downRef.current = { x: e.clientX, y: e.clientY };
+        }}
+        onClick={(e) => onRowClick(p, e)}
+      >
+        <td className="pin">
+          <input type="checkbox" className="check" checked={p.pinned} aria-label={t("proc.pin")} onChange={noop} />
+        </td>
+        <td className="num">{p.pid}</td>
+        <td>
+          <span className="user" title={p.user}>
+            {p.user}
+          </span>
+        </td>
+        <td>
+          <span className="dev-cell">
+            {cpuPart}
+            {p.gpus.length === 1 && <span className="gpu-badge">{t("monitor.gpu", { id: p.gpus[0].gpu })}</span>}
+            {p.gpus.length > 1 && (
+              <span className={p.missing ? "ncount" : "ncount ngpus"} data-ngpus={p.missing ? undefined : p.key}>
+                {t("proc.nGpus", { count: p.gpus.length })}
+              </span>
+            )}
+          </span>
+        </td>
+        {p.missing ? (
+          <td colSpan={usageColumns.length} className="not-running">
+            {missingText ?? t("monitor.processExited")}
+          </td>
+        ) : (
+          <>
+            <td className={`num${gpuOnly || p.cpu_util === null ? " na" : ""}`}>{gpuOnly ? "-" : usage(p.cpu_util, false)}</td>
+            <td className={`num${gpuOnly || p.cpu_mem === null ? " na" : ""}`}>{gpuOnly ? "-" : usage(p.cpu_mem, true)}</td>
+            <td
+              className={`num grp-start${!noGPU && p.gpu_util === null ? " na" : ""}${multiGPU ? " multi-gpu" : ""}`}
+              data-ngpus={multiGPU ? p.key : undefined}
+            >
+              {noGPU ? "" : usage(p.gpu_util, false)}
+            </td>
+            <td
+              className={`num${!noGPU && p.gpu_mem === null ? " na" : ""}${multiGPU ? " multi-gpu" : ""}`}
+              data-ngpus={multiGPU ? p.key : undefined}
+            >
+              {noGPU ? "" : usage(p.gpu_mem, true)}
+            </td>
+          </>
+        )}
+        <td className="cmd" title={p.cmd}>
+          {clip && geo ? clipCommand(clip.ms[i], geo.inner, x, clip.ell) : p.cmd}
+        </td>
+      </tr>
+    );
+  };
   return (
     <section className={zoom ? "card procs card-zoomed" : "card procs"}>
       {head}
       <div
-        className="procs-scroll"
-        ref={scrollRef}
+        className="procs-body"
+        ref={bodyRef}
         onMouseMove={(e) => {
           pointerRef.current = { x: e.clientX, y: e.clientY };
           hitTest();
@@ -676,153 +865,45 @@ export const ProcessTable = memo(function ProcessTable({
           pointerRef.current = null;
           hitTest();
         }}
-        onScroll={hitTest}
       >
-        <table className="procs-table">
-          <thead>
-            <tr className="grp-row">
-              <th className="col-pin" aria-hidden="true" />
-              <th aria-hidden="true" />
-              <th aria-hidden="true" />
-              <th aria-hidden="true" />
-              <th scope="colgroup" colSpan={2} className="grp-name">
-                {t("proc.groupCpu")}
-              </th>
-              <th scope="colgroup" colSpan={2} className="grp-name grp-start">
-                {t("proc.groupGpu")}
-              </th>
-              <th aria-hidden="true" />
-            </tr>
-            <tr className="col-row">
-              <th scope="col" className="col-pin">
-                {t("proc.pin")}
-              </th>
-              {columns.map((c) => {
-                const on = sort.column === c.id;
-                const cls = [c.num ? "num" : "", c.className ?? ""].filter(Boolean).join(" ");
-                return (
-                  <th
-                    key={c.id}
-                    ref={c.id === "command" ? cmdHeadRef : undefined}
-                    scope="col"
-                    className={cls || undefined}
-                    data-col={c.id === "command" ? undefined : c.id}
-                    aria-sort={on ? (sort.order === "asc" ? "ascending" : "descending") : undefined}
-                  >
-                    <button
-                      type="button"
-                      className={`sort-btn${on ? " on" : ""}`}
-                      aria-label={c.group ? `${t(c.group === "cpu" ? "proc.groupCpu" : "proc.groupGpu")} ${t(c.label)}` : undefined}
-                      onClick={() =>
-                        void setProcessSort(hostID, {
-                          column: c.id,
-                          order: on && sort.order === "asc" ? "desc" : "asc",
-                        })
-                      }
-                    >
-                      {t(c.label)}
-                      <SortIcon up={on && sort.order === "asc"} />
-                    </button>
-                    {c.id !== "command" && (
-                      <span
-                        className="col-reserve"
-                        aria-hidden="true"
-                        style={{
-                          width: reserve[c.id] ? `${reserve[c.id]}ch` : undefined,
-                          minWidth: grownW[c.id] ? `${grownW[c.id]}px` : undefined,
-                        }}
-                      />
-                    )}
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {shown.length === 0 && (
-              <tr>
-                <td colSpan={cols} className="procs-empty">
-                  {procs.length === 0 && pins.length === 0
-                    ? (emptyText ?? t("monitor.noProcesses"))
-                    : t("proc.noMatch")}
-                </td>
+        <div className={pinnedRows.length > 0 ? "procs-top has-pins" : "procs-top"} onScroll={hitTest}>
+          <table className="procs-table">
+            <thead>
+              <tr className="grp-row">
+                <th className="col-pin" aria-hidden="true" />
+                <th aria-hidden="true" />
+                <th aria-hidden="true" />
+                <th aria-hidden="true" />
+                <th scope="colgroup" colSpan={2} className="grp-name">
+                  {t("proc.groupCpu")}
+                </th>
+                <th scope="colgroup" colSpan={2} className="grp-name grp-start">
+                  {t("proc.groupGpu")}
+                </th>
+                <th aria-hidden="true" />
               </tr>
-            )}
-            {shown.map((p, i) => {
-              const cls = ["row", p.pinned ? "pinned" : "", p.missing ? "missing" : ""].filter(Boolean).join(" ");
-              // 只出現於 GPU 程序列表的程序沒有 CPU 組的資料, 兩欄皆顯示 "-".
-              const gpuOnly = p.start_time === null;
-              const noGPU = p.gpus.length === 0;
-              const multiGPU = p.gpus.length > 1;
-              return (
-                <tr
-                  key={p.key}
-                  className={cls}
-                  onMouseDown={(e) => {
-                    downRef.current = { x: e.clientX, y: e.clientY };
-                  }}
-                  onClick={(e) => onRowClick(p, e)}
-                >
-                  <td className="pin">
-                    <input
-                      type="checkbox"
-                      className="check"
-                      checked={p.pinned}
-                      aria-label={t("proc.pin")}
-                      onChange={noop}
-                    />
-                  </td>
-                  <td className="num">{p.pid}</td>
-                  <td>
-                    <span className="user" title={p.user}>
-                      {p.user}
-                    </span>
-                  </td>
-                  <td>
-                    <span className="dev-cell">
-                      {cpuPart}
-                      {p.gpus.length === 1 && <span className="gpu-badge">{t("monitor.gpu", { id: p.gpus[0].gpu })}</span>}
-                      {p.gpus.length > 1 && (
-                        <span className={p.missing ? "ncount" : "ncount ngpus"} data-ngpus={p.missing ? undefined : p.key}>
-                          {t("proc.nGpus", { count: p.gpus.length })}
-                        </span>
-                      )}
-                    </span>
-                  </td>
-                  {p.missing ? (
-                    <td colSpan={usageColumns.length} className="not-running">
-                      {missingText ?? t("monitor.processExited")}
-                    </td>
-                  ) : (
-                    <>
-                      <td className={`num${gpuOnly || p.cpu_util === null ? " na" : ""}`}>
-                        {gpuOnly ? "-" : usage(p.cpu_util, false)}
-                      </td>
-                      <td className={`num${gpuOnly || p.cpu_mem === null ? " na" : ""}`}>
-                        {gpuOnly ? "-" : usage(p.cpu_mem, true)}
-                      </td>
-                      <td
-                        className={`num grp-start${!noGPU && p.gpu_util === null ? " na" : ""}${multiGPU ? " multi-gpu" : ""}`}
-                        data-ngpus={multiGPU ? p.key : undefined}
-                      >
-                        {noGPU ? "" : usage(p.gpu_util, false)}
-                      </td>
-                      <td
-                        className={`num${!noGPU && p.gpu_mem === null ? " na" : ""}${multiGPU ? " multi-gpu" : ""}`}
-                        data-ngpus={multiGPU ? p.key : undefined}
-                      >
-                        {noGPU ? "" : usage(p.gpu_mem, true)}
-                      </td>
-                    </>
-                  )}
-                  <td className="cmd" title={p.cmd}>
-                    {clip && geo ? clipCommand(clip.ms[i], geo.inner, x, clip.ell) : p.cmd}
+              {colRow}
+            </thead>
+            <tbody>{pinnedRows.map((p, i) => renderRow(p, i))}</tbody>
+          </table>
+        </div>
+        <div className="procs-list" ref={listRef} onScroll={hitTest}>
+          <table className="procs-table">
+            <thead className="ghost" aria-hidden="true" {...({ inert: "" } as object)}>
+              {ghostRow}
+            </thead>
+            <tbody>
+              {shown.length === 0 && (
+                <tr>
+                  <td colSpan={cols} className="procs-empty">
+                    {procs.length === 0 && pins.length === 0 ? (emptyText ?? t("monitor.noProcesses")) : t("proc.noMatch")}
                   </td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              )}
+              {listRows.map((p, i) => renderRow(p, pinnedRows.length + i))}
+            </tbody>
+          </table>
+        </div>
       </div>
       {tipRow && tip && (
         <FloatTip x={tip.x} y={tip.y}>

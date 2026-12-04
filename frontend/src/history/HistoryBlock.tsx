@@ -132,7 +132,8 @@ export interface HistoryBlockProps {
   zoom?: Zoom | null;
 }
 
-// HistoryBlock 為歷史畫面中記錄檔的內容: 最大值卡片, 裝置區與程序卡片. 讀數與程序卡片顯示
+// HistoryBlock 為歷史畫面中記錄檔的內容: 最大值卡片, 裝置區與程序卡片. 最大值卡片與裝置區位於
+// 上部捲動區, 自己上下捲動; 程序卡片固定於內容區底部, 不隨上部捲動 (版面見 .content.split). 讀數與程序卡片顯示
 // 滑鼠在曲線圖上所指的時刻; 滑鼠不在曲線圖上時, 有固定時刻則顯示固定時刻, 否則顯示顯示
 // 範圍右緣的時刻. 固定時刻的讀數為當筆取樣的實際數值, 不取曲線查詢的平均值. 其餘時刻的
 // 所有讀數 (含精簡狀態), 取曲線查詢於所指像素的平均值: 曲線查詢另附讀數用的序列, 涵蓋 GPU 的
@@ -318,32 +319,34 @@ export const HistoryBlock = memo(function HistoryBlock({
   // 放大時只顯示放大的卡片.
   return (
     <>
-      {!zoom && (
-        <MaximaCard
-          devices={shown}
-          allHidden={list.length > 0 && shown.length === 0}
-          maxima={maxima}
-          sel={selHidden ? null : maxSel}
-          collapsed={maximaCollapsed}
-          onToggle={onToggleMaxima}
-          onPick={onMaxPick}
-          timeText={timeText}
-        />
-      )}
       {(!zoom || zoom.card === "device") && (
-        <DeviceArea
-          hostID={info.host}
-          devices={devices}
-          readings={readings}
-          compact={compact}
-          fill={procsCollapsed}
-          chart={chart}
-          series={series}
-          marks={marks}
-          logical={shownLogical}
-          onWidth={widthFor}
-          zoom={zoom?.card === "device" ? zoom : null}
-        />
+        <div className={procsCollapsed || zoom ? "upper fill" : "upper"}>
+          {!zoom && (
+            <MaximaCard
+              devices={shown}
+              allHidden={list.length > 0 && shown.length === 0}
+              maxima={maxima}
+              sel={selHidden ? null : maxSel}
+              collapsed={maximaCollapsed}
+              onToggle={onToggleMaxima}
+              onPick={onMaxPick}
+              timeText={timeText}
+            />
+          )}
+          <DeviceArea
+            hostID={info.host}
+            devices={devices}
+            readings={readings}
+            compact={compact}
+            fill={procsCollapsed}
+            chart={chart}
+            series={series}
+            marks={marks}
+            logical={shownLogical}
+            onWidth={widthFor}
+            zoom={zoom?.card === "device" ? zoom : null}
+          />
+        </div>
       )}
       {(!zoom || zoom.card === "procs") && (
         <ProcessTable

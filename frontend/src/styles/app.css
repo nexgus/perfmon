@@ -283,7 +283,9 @@ button:disabled {
   flex: none;
 }
 
-/* 主區域: 底層的畫面與覆蓋其上的設定頁面. 底層的畫面照常排版, 設定頁面以不透明背景絕對定位蓋住. */
+/* 主區域: 底層的畫面與疊在其右側的設定面板. 底層的畫面照常排版, 版面寬度不因面板而改變, 面板
+   以不透明背景絕對定位, 由主區域頂端延伸到底部, 蓋住工具列右側; 左側有邊框與陰影. 層級高於工具列
+   的下拉清單, 低於對話框. */
 .main-stack {
   position: relative;
   flex: 1 1 auto;
@@ -299,9 +301,16 @@ button:disabled {
 
 .settings-overlay {
   position: absolute;
-  inset: 0;
-  background: var(--bg);
-  z-index: 5;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 400px;
+  max-width: 100%;
+  box-sizing: border-box;
+  background: var(--surface);
+  border-left: 1px solid var(--border-strong);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+  z-index: 60;
 }
 
 .toolbar-close {
@@ -320,6 +329,30 @@ button:disabled {
   flex-direction: column;
   gap: 10px;
   padding: 12px 14px;
+}
+
+/* 監看畫面與歷史畫面的內容區分為上下兩部分, 內容區本身不捲動. 上部 (.upper) 為最大值卡片與裝置區,
+   自己上下捲動, 捲軸靠內容區右緣, 範圍只在上部; 下部為程序卡片, 固定於內容區底部. 程序卡片展開時
+   取得上部內容以外的其餘高度, 最小高度為其表格內容區的最小高度 (見 .procs-body), 視窗較矮時由上部
+   讓出高度 (可小到任意高度, 仍可捲動); 收合時 (.upper.fill) 上部取得其餘高度, 裝置區隨之延伸. 上部以
+   負邊界延伸至內容區的上緣與左右緣, 內距使卡片與內容區的其他部分對齊. */
+.content.split {
+  overflow: hidden;
+}
+
+.upper {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: -12px -14px 0;
+  padding: 12px 14px 0;
+  overflow-y: auto;
+}
+
+.upper.fill {
+  flex: 1 1 auto;
 }
 
 .empty-note {
@@ -1972,14 +2005,38 @@ button.chart-legend-scale-icon:focus-visible {
   color: var(--text-2);
 }
 
-/* 表格內容區隨卡片伸縮, 最小為 5.5 列高 (另加欄位名稱列), 程序超出時於此區上下捲動.
-   基準高度為 0, 卡片高度因此只取決於內容區的剩餘高度, 不隨程序數量改變. 右側永遠
-   預留捲軸的寬度, 捲軸出現時欄位不移動. 指令欄的水平捲軸位於此區之下, 不計入 5.5 列. */
-.procs-scroll {
+/* 表格內容區隨卡片伸縮, 最小為 5.5 列高 (另加欄位名稱列), 程序超出時於此區內上下捲動. 基準高度為
+   0, 卡片高度因此只取決於內容區的剩餘高度, 不隨程序數量改變. 內容區由上而下分為置頂區 (表頭與置頂
+   的列) 與清單 (其餘的列). 置頂區依內容的高度, 至多為內容區高度減去 2 列 (清單至少保留 2 列),
+   超過時置頂區自己捲動, 表頭固定於其頂端; 清單取得其餘高度並自己捲動. 置頂區有置頂的列時, 底緣
+   以強調色細線與清單區隔. 兩區右側永遠預留捲軸的寬度, 捲軸出現時欄位不移動. 指令欄的水平捲軸位於
+   內容區之下, 不計入 5.5 列. */
+.procs-body {
   --procs-row: 25px;
   --procs-group: 18px;
   flex: 1 1 0;
+  min-width: 0;
   min-height: calc(var(--procs-group) + var(--procs-row) * 6.5);
+  display: flex;
+  flex-direction: column;
+}
+
+.procs-top {
+  flex: 0 1 auto;
+  min-height: calc(var(--procs-group) + var(--procs-row));
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.procs-top.has-pins {
+  border-bottom: 1px solid var(--accent);
+}
+
+.procs-list {
+  flex: 1 1 0;
+  min-height: calc(var(--procs-row) * 2);
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
@@ -2024,6 +2081,25 @@ button.chart-legend-scale-icon:focus-visible {
 .procs-table th.grp-name {
   text-align: center;
   font-family: var(--font-sans);
+}
+
+/* 清單的表頭複本 (見 ProcessTable): 高度為 0, 不可見, 只參與欄寬的計算; 內容裝在高度為 0 而不裁切
+   寬度計算的容器內. */
+.procs-table thead.ghost {
+  visibility: hidden;
+}
+
+.procs-table thead.ghost th {
+  position: static;
+  height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.th-clip {
+  height: 0;
+  overflow: hidden;
 }
 
 /* CPU 組與 GPU 組之間的直線, 自上層表頭貫穿至表格底端. */
@@ -2846,38 +2922,24 @@ button.chart-legend-scale-icon:focus-visible {
   clip-path: inset(50%);
 }
 
-/* 設定頁面. */
+/* 設定面板. 各設定項上下排列, 標題與說明在上, 選項在下; 面板內容高於面板時由內容區上下捲動. */
 .settings-card {
-  container: settings / inline-size;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
   /* 視窗較矮時卡片維持內容高度, 由內容區上下捲動, 不被壓縮而裁去下方的設定項. */
   flex-shrink: 0;
 }
 
-/* 標題與說明位於固定寬度的左欄, 選項緊接於其右並靠左對齊, 視線不必橫越整個畫面. */
+.settings-overlay > .content {
+  padding: 0;
+  gap: 0;
+}
+
 .settings-row {
-  display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
-  align-items: center;
-  column-gap: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
   padding: 14px 16px;
   border-top: 1px solid var(--border);
-}
-
-.settings-row > :last-child {
-  justify-self: start;
-}
-
-/* 卡片較窄時, 滑桿一列 (滑桿, 目前選擇的文字與恢復預設值按鍵) 較其他選項寬, 移至標題與說明之下,
-   不致超出卡片. */
-@container settings (max-width: 680px) {
-  .settings-row.slider-item {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 10px;
-  }
 }
 
 .settings-row:first-child {
@@ -2905,21 +2967,23 @@ button.chart-legend-scale-icon:focus-visible {
   width: 160px;
 }
 
-/* 設定頁面的滑桿: 長度固定, 右側為目前選擇的文字與恢復預設值按鍵. 文字區的寬度取所有選項文字中
-   最長者 (未選的文字疊在同一格內且不可見), 選擇改變時其後的按鍵不移動. */
+/* 設定面板的滑桿: 隨面板寬度伸縮, 右側為目前選擇的文字與恢復預設值按鍵. 文字區的寬度取所有選項文字中
+   最長者 (未選的文字疊在同一格內且不可見), 選擇改變時其後的按鍵不移動, 兩個滑桿的按鍵因此上下對齊. */
 .slider-row {
+  align-self: stretch;
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
 .slider {
-  width: 200px;
-  flex: none;
+  flex: 1 1 0;
+  min-width: 60px;
   accent-color: var(--accent);
 }
 
 .slider-value {
+  flex: none;
   display: inline-grid;
   font-size: 12px;
   white-space: nowrap;
@@ -2931,6 +2995,10 @@ button.chart-legend-scale-icon:focus-visible {
 
 .slider-value-hidden {
   visibility: hidden;
+}
+
+.slider-row .btn {
+  flex: none;
 }
 
 /* 上傳通知視窗. */

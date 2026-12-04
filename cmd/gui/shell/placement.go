@@ -22,9 +22,8 @@ const (
 	minVisibleHeight = 16
 )
 
-// mainMinWidth 為主視窗外框的最小寬度. 設定頁面最寬的一列 (繁體中文的容量單位) 須內容
-// 寬度約 792 才能使選項位於說明的右側而說明不被擠壓; 另預留 Windows 視窗邊框, 以及
-// WKWebView 與 WebView2 字型寬度的差異.
+// mainMinWidth 為主視窗外框的最小寬度. 側欄展開時, 監看畫面與歷史畫面每列須至少放得下
+// 一張裝置小卡; 另預留 Windows 視窗邊框, 以及 WKWebView 與 WebView2 字型寬度的差異.
 const mainMinWidth = 840
 
 // overlap 回傳兩矩形重疊部分的寬與高, 不重疊時為 0.

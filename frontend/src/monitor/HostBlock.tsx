@@ -57,7 +57,8 @@ export interface HostBlockProps {
   zoom?: Zoom | null;
 }
 
-// HostBlock 為監看畫面中一台主機的內容: 裝置區與程序卡片. 重新連線中的主機照常顯示斷線前
+// HostBlock 為監看畫面中一台主機的內容: 裝置區與程序卡片. 裝置區位於上部捲動區, 自己上下捲動;
+// 程序卡片固定於內容區底部, 不隨上部捲動 (版面見 .content.split). 重新連線中的主機照常顯示斷線前
 // 的讀數與曲線. 讀數 (含圖例的數值) 於滑鼠位於任一張曲線圖上時顯示滑鼠所指時刻的數值, 取值
 // 方式與歷史畫面相同: 另以與曲線相同的像素範圍查詢讀數序列, 取所指像素的平均值; 查得之前,
 // 滑鼠不在曲線圖上, 以及滑鼠指在本次連線第一筆取樣之前的空白處時顯示最新一筆取樣. 程序卡片
@@ -187,19 +188,21 @@ export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
   return (
     <>
       {(!zoom || zoom.card === "device") && (
-        <DeviceArea
-          hostID={host.id}
-          devices={devices}
-          readings={readings}
-          compact={p.compact}
-          fill={p.procsCollapsed}
-          chart={chart}
-          series={series}
-          marks={null}
-          logical={shownLogical}
-          onWidth={widthFor}
-          zoom={zoom?.card === "device" ? zoom : null}
-        />
+        <div className={p.procsCollapsed || zoom ? "upper fill" : "upper"}>
+          <DeviceArea
+            hostID={host.id}
+            devices={devices}
+            readings={readings}
+            compact={p.compact}
+            fill={p.procsCollapsed}
+            chart={chart}
+            series={series}
+            marks={null}
+            logical={shownLogical}
+            onWidth={widthFor}
+            zoom={zoom?.card === "device" ? zoom : null}
+          />
+        </div>
       )}
       {(!zoom || zoom.card === "procs") && (
         <ProcessTable

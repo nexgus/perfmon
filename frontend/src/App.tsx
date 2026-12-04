@@ -17,7 +17,7 @@ import { uiStore } from "./state/app";
 import { useStore } from "./state/store";
 
 // App 為主視窗: 左側為固定側欄, 右側為主區域, 主區域依側欄的選擇顯示監看畫面,
-// 記錄檔清單或歷史畫面, 設定頁面開啟時覆蓋於其上.
+// 記錄檔清單或歷史畫面, 設定面板開啟時疊在其右側. 底層的畫面不加遮罩, 版面寬度不變, 照常操作.
 export default function App() {
   const page = useStore(uiStore, (u) => u.page);
   const settingsOpen = useStore(uiStore, (u) => u.settingsOpen);
@@ -31,7 +31,7 @@ export default function App() {
     <div className="app">
       <Sidebar onAdd={onAdd} onEdit={onEdit} onDelete={onDelete} />
       <div className="main-stack">
-        <div className="main-base" {...(settingsOpen ? ({ inert: "" } as object) : {})}>
+        <div className="main-base">
           {page === "monitor" && <MonitorView />}
           {page === "recordings" && <RecordingsPage />}
           {page === "history" && <HistoryView />}

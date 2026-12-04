@@ -26,6 +26,7 @@ import { useMaximized, zoomShown, type Zoom } from "../state/maximize";
 import { useStore } from "../state/store";
 import { DeviceControls } from "../devices/DeviceControls";
 import { deviceList, isHidden, useHidden } from "../devices/model";
+import { revealCard } from "../devices/reveal";
 import { HistoryBlock } from "./HistoryBlock";
 import { HistoryTitle } from "./HistoryTitle";
 import { findMax, maxSelInfo } from "./MaximaCard";
@@ -62,31 +63,6 @@ function useInfo(path: string | null): Loaded | null {
   return loaded;
 }
 
-// revealCard 以平滑捲動使內容區 content 捲動最小的量, 讓裝置 key 的小卡 (精簡狀態下為其精簡小卡)
-// 完整出現在可視範圍內: 已完整可見時不捲動; 小卡高於可視範圍時對齊小卡頂端. 小卡的位置以 DOM
-// 量測, 不假設其排列.
-function revealCard(content: HTMLElement, key: DeviceKey): void {
-  const card = Array.from(content.querySelectorAll<HTMLElement>(".card[data-key]")).find(
-    (el) => el.dataset.key === key && !el.classList.contains("dev-placeholder"),
-  );
-  if (!card) {
-    return;
-  }
-  const area = content.getBoundingClientRect();
-  const box = card.getBoundingClientRect();
-  const viewTop = area.top + content.clientTop;
-  const viewBottom = viewTop + content.clientHeight;
-  let delta = 0;
-  if (box.height > content.clientHeight || box.top < viewTop) {
-    delta = box.top - viewTop;
-  } else if (box.bottom > viewBottom) {
-    delta = box.bottom - viewBottom;
-  }
-  if (Math.abs(delta) >= 1) {
-    content.scrollBy({ top: delta, behavior: "smooth" });
-  }
-}
-
 function baseName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
@@ -96,7 +72,7 @@ function baseName(path: string): string {
 // 切換出現處的按鍵與序號 (見 PinTag). 其下為開啟中記錄檔的最大值卡片, 裝置區與程序卡片. 該主機
 // 放大的卡片在畫面上時, 不顯示工具列, 內容區只有該卡片; 卡片的標題列最左端為與工具列相同的標題,
 // 固定時刻的標籤移至其標題列的放大按鍵左側. 最大值卡片沒有放大按鍵. 點選最大值卡片的數值或切換
-// 出現處後, 內容區捲動至目標裝置小卡完整可見 (見 revealCard).
+// 出現處後, 上部捲動至目標裝置小卡完整可見 (見 revealCard).
 // 顯示範圍的長度與位置由每張曲線圖上方的顯示範圍指示器 (見 RangeBar), 曲線圖上的橫向滾動, 平移,
 // 縮放與選取時段調整. 捲動範圍為該記錄檔的開始時刻到結束時刻.
 export function HistoryView() {
@@ -322,7 +298,6 @@ export function HistoryView() {
   // pickMax 為最大值卡片的點選: 選取該格並固定至所選出現處的時刻 t. 顯示範圍的長度不變,
   // 平移至 t 位於正中央, 超出捲動範圍時停在邊界; 處於顯示全部狀態時不平移. 平移前停止
   // 慣性捲動.
-  const contentRef = useRef<HTMLDivElement>(null);
   const pendingReveal = useRef<DeviceKey | null>(null);
   const zoomed = useRef(false);
   const [revealTick, setRevealTick] = useState(0);
@@ -353,9 +328,8 @@ export function HistoryView() {
       return;
     }
     const id = requestAnimationFrame(() => {
-      const content = contentRef.current;
-      if (content && !zoomed.current) {
-        revealCard(content, key);
+      if (!zoomed.current) {
+        revealCard([key]);
       }
     });
     return () => cancelAnimationFrame(id);
@@ -414,7 +388,7 @@ export function HistoryView() {
           </div>
         </>
       )}
-      <div className="content" ref={contentRef}>
+      <div className="content split">
         {loaded === null && <div className="empty-note">{t("history.loading")}</div>}
         {loaded && "error" in loaded && (
           <div className="card card-note">
