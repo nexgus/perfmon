@@ -162,8 +162,8 @@ bash build.sh --all --release
 | `rsm-<版本>-windows-amd64.exe` | Windows 版 GUI. | 兩者皆產生 |
 | `rsm` | 指向本次建置的 macOS 版 GUI 的符號連結 (symbolic link). | 兩者皆產生 |
 | `rsm-<版本>-darwin-arm64.app` | macOS 的應用程式. | 僅 `bash build.sh --all` |
-| `rsm-<版本>-darwin-arm64.pkg` | macOS 的安裝檔, 把應用程式安裝至 "應用程式" 資料夾. | 僅 `bash build.sh --all` |
-| `rsm-<版本>-windows-amd64.msi` | Windows 的安裝檔. | 僅 `bash build.sh --all` |
+| `RemoteSystemMonitor-<版本>-darwin-arm64.pkg` | macOS 的安裝檔, 把應用程式安裝至 "應用程式" 資料夾. | 僅 `bash build.sh --all` |
+| `RemoteSystemMonitor-<版本>-windows-amd64.msi` | Windows 的安裝檔. | 僅 `bash build.sh --all` |
 
 再次建置時, 腳本會先把 `bin/` 內的舊產出依版本搬到 `bin/archive/<版本>/`, 再產生新的產出.
 

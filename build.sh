@@ -23,8 +23,8 @@
 #   rsm-<完整版本>-darwin-arm64
 #   rsm-<完整版本>-windows-amd64.exe
 #   rsm-<完整版本>-darwin-arm64.app    (--all)
-#   rsm-<完整版本>-darwin-arm64.pkg    (--all)
-#   rsm-<完整版本>-windows-amd64.msi   (--all)
+#   RemoteSystemMonitor-<完整版本>-darwin-arm64.pkg    (--all)
+#   RemoteSystemMonitor-<完整版本>-windows-amd64.msi   (--all)
 #   上列 GUI 執行檔與安裝包為發行版的檔名; 除錯版例如
 #   rsm-<完整版本>-debug-darwin-arm64.
 #   rsm                                   指向本次 darwin 執行檔的符號連結
@@ -140,8 +140,8 @@ CLI_OUT="rsysmon-${FULLVER}-linux-amd64.bin"
 MAC_OUT="rsm-${FULLVER}${DEBUG_SUFFIX}-darwin-arm64"
 WIN_OUT="rsm-${FULLVER}${DEBUG_SUFFIX}-windows-amd64.exe"
 APP_OUT="rsm-${FULLVER}${DEBUG_SUFFIX}-darwin-arm64.app"
-PKG_OUT="rsm-${FULLVER}${DEBUG_SUFFIX}-darwin-arm64.pkg"
-MSI_OUT="rsm-${FULLVER}${DEBUG_SUFFIX}-windows-amd64.msi"
+PKG_OUT="RemoteSystemMonitor-${FULLVER}${DEBUG_SUFFIX}-darwin-arm64.pkg"
+MSI_OUT="RemoteSystemMonitor-${FULLVER}${DEBUG_SUFFIX}-windows-amd64.msi"
 
 WORK_DIR=$(mktemp -d -t rsm-build)
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -175,8 +175,9 @@ function ensure_npm_deps {
 }
 
 # archive_old_outputs 將 bin/ 內的舊產出依檔名中的版本段搬至
-# bin/archive/<版本>/, 同名者覆蓋. 涵蓋 rsm-*, rsysmon-* 與更名前遺留的 perfmon-*,
-# 不符合這些樣式的項目原地保留, 版本段無法解析者歸入 bin/archive/unknown/.
+# bin/archive/<版本>/, 同名者覆蓋. 涵蓋 rsm-*, RemoteSystemMonitor-*, rsysmon-* 與
+# 更名前遺留的 perfmon-*, 不符合這些樣式的項目原地保留, 版本段無法解析者歸入
+# bin/archive/unknown/.
 function archive_old_outputs {
     mkdir -p "$OUT_DIR/archive"
     local f base ver
@@ -184,10 +185,10 @@ function archive_old_outputs {
         base=$(basename "$f")
         case "$base" in
             archive) continue ;;
-            rsm-*|rsysmon-*|perfmon-*) ;;
+            rsm-*|RemoteSystemMonitor-*|rsysmon-*|perfmon-*) ;;
             *) continue ;;
         esac
-        ver=$(printf '%s\n' "$base" | sed -E -n 's/^(rsm|rsysmon|perfmon)-([0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?(\+([0-9a-f]{7}|unknown)(-dirty)?)?)-.*/\2/p')
+        ver=$(printf '%s\n' "$base" | sed -E -n 's/^(rsm|RemoteSystemMonitor|rsysmon|perfmon)-([0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?(\+([0-9a-f]{7}|unknown)(-dirty)?)?)-.*/\2/p')
         if [ -z "$ver" ]; then
             ver=unknown
         fi

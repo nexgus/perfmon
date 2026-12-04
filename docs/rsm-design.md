@@ -997,8 +997,8 @@ darkMediaQuery.addEventListener("change", (event: MediaQueryListEvent) => {
 
 ### 8.5 產出與歸檔
 
-- 產出放 `bin/` (不入版控), 檔名帶完整版本, 例如 `rsm-<完整版本>-windows-amd64.msi`, `rsm-<完整版本>-darwin-arm64.pkg` 與 `rsysmon-<完整版本>-linux-amd64.bin`.
-- 建置前把 `bin/` 內舊版產出依版本段歸檔至 `bin/archive/<版本>/`, 涵蓋 `rsm-*`, `rsysmon-*` 與更名前遺留的 `perfmon-*`.
+- 產出放 `bin/` (不入版控), 檔名帶完整版本, 例如 `RemoteSystemMonitor-<完整版本>-windows-amd64.msi`, `RemoteSystemMonitor-<完整版本>-darwin-arm64.pkg` 與 `rsysmon-<完整版本>-linux-amd64.bin`.
+- 建置前把 `bin/` 內舊版產出依版本段歸檔至 `bin/archive/<版本>/`, 涵蓋 `rsm-*`, `RemoteSystemMonitor-*`, `rsysmon-*` 與更名前遺留的 `perfmon-*`.
 - 每次建置於 `bin/` 建立名為 `rsm` 的符號連結, 以相對路徑指向該次建置的 macOS 執行檔, 供直接執行最新的建置. 此連結不隨舊產出歸檔, 由下次建置取代.
 
 ### 8.6 第三方授權清單
@@ -1028,7 +1028,7 @@ darkMediaQuery.addEventListener("change", (event: MediaQueryListEvent) => {
 - 版本取自 8.2 的 `VERSION` 常數. 發布腳本可傳入版本, 傳入的版本須與該常數相同. 只發布正式版本 x.y.z, 帶 stage 的版本一律中止.
 - Release 的 tag 名稱為版本本身, 不加 `v`, 指向 8.2 所述最後一次改動產品路徑的 commit, 不一定是 HEAD.
 - 以下任一情形中止發布: 產品路徑有未提交的修改; 該 commit 尚未 push 至 `origin/main`; `bin/` 內找不到以該 commit 建置的 .msi 或 .pkg; 找不到 release note.
-- 上傳的 asset 只有 .msi 與 .pkg, 檔名去掉 commit hash, 例如 `rsm-0.1.0-windows-amd64.msi` 與 `rsm-0.1.0-darwin-arm64.pkg`.
+- 上傳的 asset 只有 .msi 與 .pkg, 檔名去掉 commit hash, 例如 `RemoteSystemMonitor-0.1.0-windows-amd64.msi` 與 `RemoteSystemMonitor-0.1.0-darwin-arm64.pkg`.
 - Release note 存於 `docs/releases/<版本>.md`, 以英文撰寫. 開發期的 release note 可命名為 `<版本>-rc.md`; 正式檔不存在而開發期檔存在時, 發布腳本於全部檢查通過後將其更名為正式檔名並 commit, 只提交該檔, 不 push.
 
 ## 9. 測試環境
