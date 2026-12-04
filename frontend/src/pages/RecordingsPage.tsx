@@ -473,7 +473,7 @@ export function RecordingsPage() {
                   muted={f.active}
                   label={rangeText(f, t)}
                   note={f.active ? t("recordings.active") : f.has_data ? undefined : t("recordings.noData")}
-                  duration={f.has_data ? formatDuration(f.end - f.start, t) : undefined}
+                  duration={f.has_data ? formatDuration(f.end - f.start) : undefined}
                   size={formatSize(f.size, units, t)}
                   onOpen={() => openFile(f.path)}
                   openText={t("recordings.open")}

@@ -9,6 +9,7 @@ import { isMac } from "../platform";
 import { useLineWidth } from "../state/app";
 import { useStore, type Store } from "../state/store";
 import type { SharedHover } from "./hoverStore";
+import { RangeBar, type ChartRange } from "./RangeBar";
 import { PinIcon, ScaleIcon } from "../components/Icons";
 
 export interface ChartSeries {
@@ -89,8 +90,10 @@ export interface ChartProps {
   // 的時刻. 兩者皆省略時 (監看畫面) 不啟用.
   pinned?: number | null;
   onPin?: (t: number) => void;
-  // edge 於歷史畫面傳入, 啟用邊緣提示, 邊緣自動捲動與橫向滾動; 省略時 (監看畫面) 不啟用.
+  // edge 於歷史畫面傳入, 啟用橫向捲動, 平移與選取時段; 省略時 (監看畫面) 不啟用.
   edge?: ChartEdge;
+  // range 於歷史畫面傳入, 於繪圖區上方加一列顯示範圍指示器 (見 RangeBar); 省略時 (監看畫面) 不加.
+  range?: ChartRange;
   // onZoom 回報繪圖區上按住 Ctrl (macOS 另可按住 ⌘) 的滾輪或觸控板捏合. factor 為顯示範圍
   // 長度的倍數, 大於 1 為加長; at 為游標位置佔繪圖區寬度的比例. 省略時不攔截這些操作.
   onZoom?: (factor: number, at: number) => void;
@@ -106,27 +109,18 @@ export interface ChartProps {
   highlight?: string | null;
 }
 
-// ChartEdge 為曲線圖的橫向捲動介面. canLeft 與 canRight 表示該側還有資料可捲動.
-// active 為正在自動捲動的方向 (-1 往較早, 1 往較晚, 0 為未捲動). onEdge 於游標在邊緣區
-// 停留夠久時回報方向, 離開邊緣區時回報 0. onPan 回報橫向滾動的位移, 單位為繪圖區寬度
-// 的倍數, 正值往較晚的時間.
-// scrollable 表示捲動範圍長於顯示範圍, 才能按住 Shift 拖曳平移. flinging 表示慣性捲動
-// 進行中. onHold 回報按住滑鼠 (平移, 選取或尚未超過門檻) 的開始與結束. onStop 停止慣性
-// 捲動, 回傳先前是否正在滑動. onDrag 將顯示範圍左緣設為指定時刻 (Unix 微秒, 超出範圍時
-// 限制於捲動範圍內). onFling 於平移放開時回報起始速度 (手的水平速度, 像素/秒) 與繪圖區
-// 寬度.
+// ChartEdge 為曲線圖的橫向捲動介面. scrollable 表示捲動範圍長於顯示範圍, 才能以橫向滾動
+// 捲動與按住 Shift 拖曳平移. onPan 回報橫向滾動的位移, 單位為繪圖區寬度的倍數, 正值往較晚
+// 的時間. flinging 表示慣性捲動進行中. onStop 停止慣性捲動, 回傳先前是否正在滑動. onDrag
+// 將顯示範圍左緣設為指定時刻 (Unix 微秒, 超出範圍時限制於捲動範圍內). onFling 於平移放開時
+// 回報起始速度 (手的水平速度, 像素/秒) 與繪圖區寬度.
 // 未按住 Shift 的拖曳為選取時段: fitRange 把拖曳所涵蓋的起訖時刻換算為放開後實際的顯示
 // 範圍 (短於下限時擴展, 並限制於捲動範圍內). onSelecting 回報選取的開始與結束 (含取消).
 // onRange 於放開時以 fitRange 的結果回報新的顯示範圍. rangeLabel 回傳選取區標籤的文字.
 export interface ChartEdge {
-  canLeft: boolean;
-  canRight: boolean;
-  active: number;
   scrollable: boolean;
   flinging: boolean;
-  onEdge: (dir: number) => void;
   onPan: (frac: number) => void;
-  onHold: (held: boolean) => void;
   onStop: () => boolean;
   onDrag: (left: number) => void;
   onFling: (vx: number, width: number) => void;
@@ -147,8 +141,6 @@ export const CURSOR_SNAP_PX = 8;
 const TICK_STEPS = [
   1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800,
 ];
-const EDGE_ZONE = 24;
-const EDGE_DWELL_MS = 300;
 // 按下後移動超過此距離 (像素) 才視為拖曳.
 const DRAG_THRESHOLD = 4;
 // 放開前取樣速度的時間窗 (毫秒), 與低於此速度 (像素/秒) 不滑動的門檻.
@@ -746,6 +738,7 @@ function ChartImpl({
   pinned,
   onPin,
   edge,
+  range,
   onZoom,
   marks,
   rightAxis,
@@ -767,9 +760,6 @@ function ChartImpl({
   zoomRef.current = onZoom;
   const widthRef = useRef(0);
   widthRef.current = width;
-  const zone = useRef(0);
-  const reported = useRef(false);
-  const dwell = useRef<number | undefined>(undefined);
   const fromRef = useRef(from);
   fromRef.current = from;
   const toRef = useRef(to);
@@ -829,17 +819,6 @@ function ChartImpl({
     hoverStore.update((h) => (h.select?.src === id ? { ...h, select: null } : h));
   }, [hoverStore, id]);
 
-  // 清除邊緣區的停留計時, 並在已回報捲動時回報停止.
-  const resetZone = useCallback(() => {
-    window.clearTimeout(dwell.current);
-    dwell.current = undefined;
-    zone.current = 0;
-    if (reported.current) {
-      reported.current = false;
-      edgeRef.current?.onEdge(0);
-    }
-  }, []);
-
   // 結束按住的手勢. commit 為真表示放開滑鼠: 平移依放開前的速度啟動慣性捲動, 選取以
   // 所選時段為新的顯示範圍. 取消, Esc, 失去焦點與失去 pointer capture 時兩者皆不進行.
   const finishGesture = useCallback(
@@ -854,7 +833,6 @@ function ChartImpl({
         el.releasePointerCapture(g.pointerId);
       }
       setHeld(null);
-      edgeRef.current?.onHold(false);
       if (g.select) {
         if (g.selecting) {
           const r = selRange.current;
@@ -886,18 +864,12 @@ function ChartImpl({
     [endSelect],
   );
 
-  // 卸載與視窗失去焦點時停止邊緣捲動, 並結束按住的手勢.
+  // 視窗失去焦點時結束按住的手勢.
   useEffect(() => {
-    const onBlur = () => {
-      resetZone();
-      finishGesture(false);
-    };
+    const onBlur = () => finishGesture(false);
     window.addEventListener("blur", onBlur);
-    return () => {
-      window.removeEventListener("blur", onBlur);
-      resetZone();
-    };
-  }, [resetZone, finishGesture]);
+    return () => window.removeEventListener("blur", onBlur);
+  }, [finishGesture]);
 
   // 選取進行中按 Esc 取消選取. 以擷取階段監聽並 preventDefault, 歷史畫面據此不清除固定
   // 時刻.
@@ -973,7 +945,7 @@ function ChartImpl({
         return;
       }
       const ed = edgeRef.current;
-      if (!ed || (!ed.canLeft && !ed.canRight)) {
+      if (!ed || !ed.scrollable) {
         return;
       }
       let d = e.deltaX;
@@ -1127,32 +1099,6 @@ function ChartImpl({
     // 只在顯示範圍改變時回報.
   }, [from, to]);
 
-  // 依游標位置判斷是否進入或離開邊緣區. 按住與慣性捲動期間不判斷.
-  const checkZone = useCallback(
-    (x: number) => {
-      const z = x <= EDGE_ZONE ? -1 : x >= widthRef.current - EDGE_ZONE ? 1 : 0;
-      if (z !== zone.current) {
-        resetZone();
-        zone.current = z;
-        if (z !== 0) {
-          dwell.current = window.setTimeout(() => {
-            dwell.current = undefined;
-            reported.current = true;
-            edgeRef.current?.onEdge(z);
-          }, EDGE_DWELL_MS);
-        }
-      }
-    },
-    [resetZone],
-  );
-
-  // 按住與慣性捲動結束後, 游標仍在邊緣區則重新計時.
-  useEffect(() => {
-    if (hasEdge && held === null && !flinging && pointer.current !== null) {
-      checkZone(pointer.current);
-    }
-  }, [hasEdge, held, flinging, checkZone]);
-
   const onMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = Math.min(Math.max(0, e.clientX - rect.left), rect.width);
@@ -1160,9 +1106,6 @@ function ChartImpl({
     pointerY.current = e.clientY - rect.top - e.currentTarget.clientTop;
     if (edge) {
       setShift(e.shiftKey);
-    }
-    if (edge && !gesture.current?.captured && !edge.flinging) {
-      checkZone(x);
     }
     setHover(describe(x, true));
     publish(from + (x / Math.max(1, width)) * (to - from));
@@ -1193,9 +1136,7 @@ function ChartImpl({
     };
     if (captured) {
       e.currentTarget.setPointerCapture(e.pointerId);
-      resetZone();
       setHeld(select ? "select" : "pan");
-      edge.onHold(true);
     }
   };
   // updateSelect 依游標的水平位置更新選取區; 位置限制於繪圖區內, 上下位置不影響.
@@ -1262,7 +1203,6 @@ function ChartImpl({
     onPin(from + (x / Math.max(1, width)) * (to - from));
   };
   const onLeave = () => {
-    resetZone();
     pointer.current = null;
     pointerY.current = null;
     setHover(null);
@@ -1368,8 +1308,16 @@ function ChartImpl({
   // 該曲線的顏色顯示.
   const scaleSeries = scaleKey ? series.find((s) => s.key === scaleKey && s.scale) : undefined;
 
+  // 有顯示範圍指示器時, 指示器佔第一列, 沒有右側刻度欄時另加一欄與縱軸刻度欄同寬的右側欄放置
+  // 放大按鍵, 見 .chart.ranged.
+  let chartClass = rightAxis ? "chart" : "chart no-right";
+  if (range) {
+    chartClass += " ranged";
+  }
+
   return (
-    <div className={rightAxis ? "chart" : "chart no-right"}>
+    <div className={chartClass}>
+      {range && <RangeBar from={from} to={to} range={range} />}
       <div className="chart-yaxis">
         <span>100</span>
         <span>50</span>
@@ -1389,16 +1337,6 @@ function ChartImpl({
       >
         <canvas ref={canvasRef} role="img" aria-label={ariaLabel} />
         {pinX !== null && <div className="chart-pin" style={{ left: pinX }} />}
-        {edge?.canLeft && (
-          <div className="chart-edge chart-edge-left" aria-hidden="true">
-            <span className={edge.active < 0 ? "chart-edge-arrow active" : "chart-edge-arrow"}>‹</span>
-          </div>
-        )}
-        {edge?.canRight && (
-          <div className="chart-edge chart-edge-right" aria-hidden="true">
-            <span className={edge.active > 0 ? "chart-edge-arrow active" : "chart-edge-arrow"}>›</span>
-          </div>
-        )}
         {selX0 !== null && selX1 !== null && selX1 > selX0 && (
           <div className="chart-select" style={{ left: selX0, width: selX1 - selX0 }} />
         )}

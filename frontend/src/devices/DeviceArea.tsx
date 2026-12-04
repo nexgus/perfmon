@@ -4,6 +4,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Curve, Devices, ScaleKind } from "../api/types";
 import { Chart, ChartLegend, type ChartData, type ChartEdge, type ChartLegendExtra, type ChartMarks, type ChartSeries } from "../chart/Chart";
+import type { ChartRange } from "../chart/RangeBar";
 import type { SharedHover } from "../chart/hoverStore";
 import { scaleOwner } from "../chart/scale";
 import { EyeIcon, EyeOffIcon, GripIcon } from "../components/Icons";
@@ -48,6 +49,7 @@ export interface DeviceChartProps {
   pinned?: number | null;
   onPin?: (t: number) => void;
   edge?: ChartEdge;
+  range?: ChartRange;
   onZoom?: (factor: number, at: number) => void;
 }
 
@@ -218,11 +220,15 @@ const DeviceCard = memo(function DeviceCard(p: DeviceCardProps) {
     return () => {
       ro.disconnect();
       cancelAnimationFrame(frame);
-      top.style.removeProperty("--readout-scale");
+      card.style.removeProperty("--readout-scale");
     };
   }, [zoomed, legendKey]);
   return (
-    <section ref={cardRef} className={p.placeholder ? "card dev-card dev-placeholder" : "card dev-card"} data-key={p.device.key}>
+    <section
+      ref={cardRef}
+      className={`card dev-card${c.range ? " ranged" : ""}${p.placeholder ? " dev-placeholder" : ""}`}
+      data-key={p.device.key}
+    >
       <div ref={topRef} className="dev-top" onMouseOver={onNameOver} onMouseLeave={() => setNamed(null)}>
         <div className={zoom ? "dev-head zoomed" : "dev-head"} onPointerDown={zoom ? undefined : (e) => p.onGrab(p.device.key, e)}>
           {zoom ? (
@@ -278,6 +284,7 @@ const DeviceCard = memo(function DeviceCard(p: DeviceCardProps) {
           pinned={c.pinned}
           onPin={c.onPin}
           edge={c.edge}
+          range={c.range}
           onZoom={c.onZoom}
           marks={own?.marks}
           rightAxis={p.rightAxis}
@@ -579,7 +586,7 @@ const CHART_SHARE = 3 / 5;
 const READOUT_REF_HEIGHT = 575;
 const READOUT_SCALE_MAX = 2.5;
 
-// fitReadouts 設定放大的裝置小卡的讀數放大倍率 (上段的 --readout-scale, 見 .dev-top). 倍率依小卡
+// fitReadouts 設定放大的裝置小卡的讀數放大倍率 (小卡的 --readout-scale, 見 .dev-top). 倍率依小卡
 // 的高度而定 (見 READOUT_REF_HEIGHT). 讀數放大後須放得下小卡的寬度, 倍率因此不大於小卡內容寬度與
 // 最小寬度 (DEV_CARD_MIN) 的小卡內容寬度之比 (記憶體小卡另以 RAM 分項排成一行所需的寬度為下限,
 // 見下述). 讀數與圖例的高度隨倍率等比例增加, 倍率因此另以曲線圖不小於小卡總高度的 CHART_SHARE
@@ -599,7 +606,7 @@ function fitReadouts(card: HTMLElement, top: HTMLElement): void {
   const saved = rows ? [rows.style.getPropertyValue("--top-h"), rows.style.getPropertyValue("--chart-track")] : null;
   rows?.style.setProperty("--top-h", "0px");
   rows?.style.setProperty("--chart-track", "0px");
-  top.style.setProperty("--readout-scale", "1");
+  card.style.setProperty("--readout-scale", "1");
   const height = card.getBoundingClientRect().height;
   if (rows && saved) {
     rows.style.setProperty("--top-h", saved[0]);
@@ -622,7 +629,7 @@ function fitReadouts(card: HTMLElement, top: HTMLElement): void {
   const room = height * (1 - CHART_SHARE) - ends - rowGap - (head?.getBoundingClientRect().height ?? 0) - gap;
   // scaledAt 設定倍率並回傳讀數與圖例 (上段中標題列以外的各項) 的高度總和.
   const scaledAt = (s: number) => {
-    top.style.setProperty("--readout-scale", String(s));
+    card.style.setProperty("--readout-scale", String(s));
     return items.filter((el) => el !== head).reduce((h, el) => h + el.getBoundingClientRect().height, 0);
   };
   const max = Math.max(1, Math.min(READOUT_SCALE_MAX, byWidth, height / READOUT_REF_HEIGHT));
@@ -646,7 +653,7 @@ function fitReadouts(card: HTMLElement, top: HTMLElement): void {
       hi = mid;
     }
   }
-  top.style.setProperty("--readout-scale", String(lo));
+  card.style.setProperty("--readout-scale", String(lo));
 }
 
 // syncCardSize 設定裝置區中所有裝置小卡共用的上段高度 (--top-h) 與曲線圖所在列軌道的高度

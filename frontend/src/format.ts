@@ -71,25 +71,16 @@ export function formatSize(bytes: number, units: SizeUnits, t: Translator): stri
   return t(keys.mega, { value: (bytes / b ** 2).toFixed(1) });
 }
 
-// formatDuration 把微秒的長度格式化為 "N min", "H h M min" 或 "D d H h"; 不足 1 小時
-// 只列分鐘, 達 48 小時改列天與小時.
-export function formatDuration(us: number, t: Translator): string {
-  const minutes = Math.max(0, Math.floor(us / 60e6));
-  if (minutes < 60) {
-    return t("duration.min", { m: minutes });
-  }
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) {
-    const m = minutes % 60;
-    return m === 0 ? t("duration.hour", { h: hours }) : t("duration.hourMin", { h: hours, m });
-  }
-  const d = Math.floor(hours / 24);
-  const h = hours % 24;
-  return h === 0 ? t("duration.day", { d }) : t("duration.dayHour", { d, h });
+// formatDuration 把微秒的長度格式化為 HH:MM:SS, 用於記錄檔的長度. 小時至少兩位數, 達 100 小時照實
+// 寫出所有位數, 不換算為天; 分與秒各兩位數, 秒以下捨去. 例如 "00:00:14" 與 "132:34:52".
+export function formatDuration(us: number): string {
+  const seconds = Math.max(0, Math.floor(us / 1e6));
+  const h = Math.floor(seconds / 3600);
+  return `${pad(h)}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
 }
 
 // formatSpan 把顯示範圍的長度 (微秒) 格式化至分鐘, 例如 "5 min" 或 "1 h 20 min"; 不足 1 小時只列
-// 分鐘, 其餘列小時與分鐘, 分鐘為零時省略. 寫法與記錄檔的長度相同.
+// 分鐘, 其餘列小時與分鐘, 分鐘為零時省略.
 export function formatSpan(us: number, t: Translator): string {
   const minutes = Math.max(0, Math.round(us / 60e6));
   if (minutes < 60) {

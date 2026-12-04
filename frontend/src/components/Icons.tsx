@@ -41,9 +41,21 @@ export const PlusIcon = () => (
   </Icon>
 );
 
-export const MinusIcon = () => (
-  <Icon>
-    <path d="M5 12h14" />
+// ZoomOutIcon 與 ZoomInIcon 為縮小與放大按鍵的圖示, 外形為放大鏡, 鏡面內為減號或加號. 鏡面佔圖示
+// 的大部分, 握把較其餘線條粗, 使小尺寸下仍看得出鏡面內的符號.
+export const ZoomOutIcon = ({ size = 13 }: { size?: number }) => (
+  <Icon size={size}>
+    <circle cx="10" cy="10" r="8.2" />
+    <path d="M16 16L22 22" strokeWidth={2.6} />
+    <path d="M6.2 10h7.6" />
+  </Icon>
+);
+
+export const ZoomInIcon = ({ size = 13 }: { size?: number }) => (
+  <Icon size={size}>
+    <circle cx="10" cy="10" r="8.2" />
+    <path d="M16 16L22 22" strokeWidth={2.6} />
+    <path d="M6.2 10h7.6M10 6.2v7.6" />
   </Icon>
 );
 
@@ -213,14 +225,5 @@ export const PinIcon = ({ size = 12 }: { size?: number }) => (
   <Icon size={size}>
     <path d="M9 3h6l-1 6 4 4H6l4-4Z" />
     <path d="M12 13v8" />
-  </Icon>
-);
-
-// FitIcon 為歷史畫面 "顯示全部" 按鍵的圖示, 兩條直線之間一對朝外的箭頭, 表示顯示範圍延伸至
-// 記錄檔的兩端.
-export const FitIcon = () => (
-  <Icon>
-    <path d="M3 5v14M21 5v14" />
-    <path d="M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3" />
   </Icon>
 );

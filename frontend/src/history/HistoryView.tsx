@@ -3,7 +3,8 @@ import { backend } from "../api/backend";
 import { serviceError } from "../api/errors";
 import type { RecordingInfo } from "../api/types";
 import type { ChartEdge } from "../chart/Chart";
-import { ArrowLeftIcon, FitIcon, PinIcon } from "../components/Icons";
+import type { ChartRange } from "../chart/RangeBar";
+import { ArrowLeftIcon, PinIcon } from "../components/Icons";
 import { formatClock, formatDateRange, formatDateTime, formatLength } from "../format";
 import { useT } from "../i18n";
 import {
@@ -22,16 +23,12 @@ import {
 import { useMaximized, zoomShown, type Zoom } from "../state/maximize";
 import { useStore } from "../state/store";
 import { DeviceControls } from "../devices/DeviceControls";
-import { ZoomControls } from "../monitor/controls";
-import { isMac } from "../platform";
 import { useHidden } from "../devices/model";
 import { HistoryBlock } from "./HistoryBlock";
 
 // 捲動範圍長度的下限 (微秒), 避免所開啟的記錄檔只有一筆記錄時長度為零.
 const minSpan = 1e6;
 const defaultMinMS = 60_000;
-// 邊緣自動捲動每秒移動顯示範圍長度的比例.
-const edgeSpeed = 0.1;
 // 慣性捲動速度的指數衰減時間常數 (秒), 與速度低於此值 (像素/秒) 即停止.
 const flingTau = 0.2;
 const flingStopSpeed = 20;
@@ -63,12 +60,12 @@ function baseName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
-// HistoryView 為歷史畫面: 頂端為兩列工具列, 上列為返回按鍵與標題, 下列左側為時間控制組, 右側為
-// 裝置控制組; 其下為開啟中記錄檔的最大值卡片, 裝置區與程序卡片. 該主機放大的卡片在畫面上時, 不
-// 顯示兩列工具列, 內容區只有該卡片; 卡片的標題列最左端為與工具列相同的標題, 時間控制組中作用於
-// 整個時間控制組 (縮放控制項與固定時刻的標籤) 移至其標題列. 最大值卡片沒有放大按鍵. 移至標題列
-// 的控制項與工具列上的是同一組, 同一時間只出現於一處.
-// 時間捲動由曲線圖邊緣自動捲動與橫向滾動達成. 捲動範圍為該記錄檔的開始時刻到結束時刻.
+// HistoryView 為歷史畫面. 頂端為一列工具列, 由左至右為返回按鍵, 標題, 固定時刻的標籤 (有固定時刻
+// 時) 與裝置控制組, 固定時刻的標籤緊鄰裝置控制組的左側; 其下為開啟中記錄檔的最大值卡片, 裝置區與
+// 程序卡片. 該主機放大的卡片在畫面上時, 不顯示工具列, 內容區只有該卡片; 卡片的標題列最左端為與
+// 工具列相同的標題, 固定時刻的標籤移至其標題列的放大按鍵左側. 最大值卡片沒有放大按鍵.
+// 顯示範圍的長度與位置由每張曲線圖上方的顯示範圍指示器 (見 RangeBar), 曲線圖上的橫向滾動, 平移,
+// 縮放與選取時段調整. 捲動範圍為該記錄檔的開始時刻到結束時刻.
 export function HistoryView() {
   const t = useT();
   const path = useStore(historyStore, (h) => h.path);
@@ -127,7 +124,8 @@ export function HistoryView() {
   const min = info?.start ?? 0;
   const max = info?.end ?? 0;
   // 顯示範圍的長度最短 1 分鐘, 最長為捲動範圍的長度; 捲動範圍短於 1 分鐘時即為捲動範圍
-  // 的長度. 開啟記錄檔時處於顯示全部狀態; 處於顯示全部狀態, 或所記的長度不短於捲動範圍時, 顯示範圍涵蓋整個捲動範圍.
+  // 的長度. 開啟記錄檔時處於顯示全部狀態, 即顯示範圍涵蓋整個捲動範圍; 處於顯示全部狀態, 或所記的
+  // 長度不短於捲動範圍時, 顯示範圍涵蓋整個捲動範圍.
   const total = Math.max(minSpan, max - min);
   const minLen = Math.min(minMS * 1000, total);
   const stored = Math.max(minLen, spanMS * 1000);
@@ -139,7 +137,7 @@ export function HistoryView() {
 
   const scrollable = info !== null && maxLeft > min && !all;
 
-  // 捲動與縮放所需的最新值. 滾輪與自動捲動可能在重新繪製之間連續觸發, 位置與長度以此為準.
+  // 捲動與縮放所需的最新值. 滾輪與拖曳可能在重新繪製之間連續觸發, 位置與長度以此為準.
   const view = useRef({ left, span, min, max, total, minLen, maxLeft, scrollable, all });
   view.current = { left, span, min, max, total, minLen, maxLeft, scrollable, all };
   const moveBy = useCallback((delta: number): boolean => {
@@ -152,26 +150,6 @@ export function HistoryView() {
     setHistoryLeft(next);
     return true;
   }, []);
-
-  const [edgeDir, setEdgeDir] = useState(0);
-  const [held, setHeld] = useState(false);
-  const dir = scrollable && !held && !flinging ? edgeDir : 0;
-  useEffect(() => {
-    if (dir === 0) {
-      return;
-    }
-    let last = performance.now();
-    let id = requestAnimationFrame(function step(now) {
-      const dt = now - last;
-      last = now;
-      if (!moveBy(dir * edgeSpeed * view.current.span * (dt / 1000))) {
-        setEdgeDir(0);
-        return;
-      }
-      id = requestAnimationFrame(step);
-    });
-    return () => cancelAnimationFrame(id);
-  }, [dir, moveBy]);
 
   const onPan = useCallback(
     (frac: number) => {
@@ -252,14 +230,9 @@ export function HistoryView() {
   );
   const edge = useMemo(
     (): ChartEdge => ({
-      canLeft: scrollable && left > min,
-      canRight: scrollable && left < maxLeft,
-      active: dir,
       scrollable,
       flinging,
-      onEdge: setEdgeDir,
       onPan,
-      onHold: setHeld,
       onStop: stopFling,
       onDrag,
       onFling,
@@ -268,7 +241,7 @@ export function HistoryView() {
       onRange,
       rangeLabel,
     }),
-    [scrollable, flinging, left, min, maxLeft, dir, onPan, stopFling, onDrag, onFling, fitRange, onSelecting, onRange, rangeLabel],
+    [scrollable, flinging, onPan, stopFling, onDrag, onFling, fitRange, onSelecting, onRange, rangeLabel],
   );
 
   // zoomBy 以 factor 倍變更顯示範圍的長度, 限制於上下限之間, 並使位於 at (佔顯示範圍寬度的
@@ -293,22 +266,30 @@ export function HistoryView() {
     },
     [stopFling],
   );
-  const showAll = () => {
-    stopFling();
-    setHistoryLeft(min);
-    setHistorySpan(total / 1000, true);
-  };
+  // range 為曲線圖上方的顯示範圍指示器. 軌道代表整個捲動範圍, 縮小與放大按鍵使長度加倍或減半,
+  // 以顯示範圍的中點為不動點; 已為整個捲動範圍時不能縮小, 已為下限時不能放大.
+  const onRangeZoom = useCallback((factor: number) => zoomBy(factor, 0.5), [zoomBy]);
+  const range = useMemo(
+    (): ChartRange => ({
+      start: min,
+      total,
+      canOut: span < total,
+      canIn: span > minLen,
+      onLeft: onDrag,
+      onZoom: onRangeZoom,
+    }),
+    [min, total, span, minLen, onDrag, onRangeZoom],
+  );
 
   const sameDay = info !== null && formatDateTime(min).slice(0, 10) === formatDateTime(max).slice(0, 10);
   const edgeText = useCallback((us: number) => (sameDay ? formatClock(us) : formatDateTime(us)), [sameDay]);
 
   // pickMax 為最大值卡片的點選: 選取該格並固定至所選出現處的時刻 t. 顯示範圍的長度不變,
   // 平移至 t 位於正中央, 超出捲動範圍時停在邊界; 處於顯示全部狀態時不平移. 平移前停止
-  // 慣性捲動與邊緣自動捲動.
+  // 慣性捲動.
   const pickMax = useCallback(
     (sel: MaxSelection, t: number) => {
       stopFling();
-      setEdgeDir(0);
       const v = view.current;
       if (!v.all) {
         const next = Math.min(v.maxLeft, Math.max(v.min, t - v.span / 2));
@@ -347,29 +328,8 @@ export function HistoryView() {
     </span>
   );
 
-  // 時間控制組為縮放控制項與固定時刻的標籤. 縮放控制項的外框內, 放大按鍵之後為 "顯示全部" 按鍵,
-  // 處於顯示全部狀態時呈按下的外觀. 縮放按鍵以顯示範圍的中央為準變更長度. 一般排列時位於工具列
-  // 下列, 卡片放大時位於卡片的標題列. 固定時刻的標籤為圖釘圖示與時刻, 滑鼠停留時顯示完整說明.
-  const zoomControls = info && (
-    <ZoomControls
-      span={span}
-      min={minLen}
-      max={total}
-      onSpan={(next) => zoomBy(next / span, 0.5)}
-      inTip={t(isMac ? "history.zoomInTipMac" : "history.zoomInTipWin")}
-    >
-      <button
-        type="button"
-        className="zoom-btn zoom-fit"
-        aria-label={t("history.showAll")}
-        title={t("history.showAll")}
-        aria-pressed={all}
-        onClick={showAll}
-      >
-        <FitIcon />
-      </button>
-    </ZoomControls>
-  );
+  // 固定時刻的標籤為圖釘圖示與時刻, 滑鼠停留時顯示完整說明. 一般排列時位於工具列, 卡片放大時
+  // 位於卡片的標題列.
   const pinText = pinned !== null ? t("history.pinned", { time: edgeText(pinned) }) : "";
   const pinTag = pinned !== null && (
     <span className="pin-tag" title={pinText} aria-label={pinText}>
@@ -386,16 +346,10 @@ export function HistoryView() {
       </button>
     </span>
   );
-  const timeControls = (
-    <>
-      {zoomControls}
-      {pinTag}
-    </>
-  );
 
   let zoom: Zoom | null = null;
   if (info && maxed && zoomShown(maxed, info.devices, hidden, compact)) {
-    zoom = { ...maxed, source: title, controls: timeControls };
+    zoom = { ...maxed, source: title, controls: pinTag || null };
   }
 
   return (
@@ -408,9 +362,7 @@ export function HistoryView() {
               {t("history.back")}
             </button>
             <span className="history-head">{title}</span>
-          </div>
-          <div className="toolbar controlbar">
-            <div className="control-time">{timeControls}</div>
+            {pinTag}
             <DeviceControls hostID={info?.host ?? ""} devices={info?.devices ?? null} />
           </div>
         </>
@@ -437,6 +389,7 @@ export function HistoryView() {
             onMaxPick={pickMax}
             timeText={edgeText}
             edge={edge}
+            range={range}
             onZoom={zoomBy}
             cursorDate={!sameDay}
             zoom={zoom}

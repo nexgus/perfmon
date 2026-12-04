@@ -15,6 +15,7 @@ import type {
   RecordingMaxima,
 } from "../api/types";
 import type { ChartEdge, ChartGap, ChartSeries } from "../chart/Chart";
+import type { ChartRange } from "../chart/RangeBar";
 import { createHoverStore } from "../chart/hoverStore";
 import { gpuSeries, toChartData, type FileMaxValues } from "../chart/gpuSeries";
 import { cpuCard, memSeries, sysSeries, type CPUPeak, type SystemPeak } from "../chart/hostSeries";
@@ -120,8 +121,10 @@ export interface HistoryBlockProps {
   maxSel: MaxSelection | null;
   onMaxPick: (sel: MaxSelection, t: number) => void;
   timeText: (us: number) => string;
-  // edge 為曲線圖的橫向捲動介面. onZoom 回報曲線圖上的滾輪與捏合縮放.
+  // edge 為曲線圖的橫向捲動介面, range 為曲線圖上方的顯示範圍指示器. onZoom 回報曲線圖上的滾輪
+  // 與捏合縮放.
   edge: ChartEdge;
+  range: ChartRange;
   onZoom: (factor: number, at: number) => void;
   // cursorDate 為真 (記錄檔的起訖時刻不在同一天) 時, 曲線圖游標下方的時刻標籤含日期.
   cursorDate: boolean;
@@ -149,6 +152,7 @@ export const HistoryBlock = memo(function HistoryBlock({
   onMaxPick,
   timeText,
   edge,
+  range,
   onZoom,
   cursorDate,
   zoom = null,
@@ -306,8 +310,8 @@ export const HistoryBlock = memo(function HistoryBlock({
   };
 
   const chart = useMemo(
-    (): DeviceChartProps => ({ from, to, data, hoverStore, cursorDate, pinned, onPin, edge, onZoom }),
-    [from, to, data, cursorDate, pinned, onPin, edge, onZoom],
+    (): DeviceChartProps => ({ from, to, data, hoverStore, cursorDate, pinned, onPin, edge, range, onZoom }),
+    [from, to, data, cursorDate, pinned, onPin, edge, range, onZoom],
   );
   const procs = useProcessesAt(info.path, readAt);
 

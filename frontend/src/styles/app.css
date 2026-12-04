@@ -474,7 +474,7 @@ button:disabled {
   outline-offset: 1px;
 }
 
-/* 工具列下列: 左側為時間控制組, 右側為裝置控制組, 不換行. 外觀同 .toolbar. */
+/* 監看畫面的工具列下列, 左側為縮放控制項, 右側為裝置控制組, 不換行. 外觀同 .toolbar. */
 .controlbar {
   flex-wrap: nowrap;
 }
@@ -534,19 +534,6 @@ button:disabled {
 .zoom-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-}
-
-/* 歷史畫面縮放控制項外框內最右側的 "顯示全部" 按鍵, 以分隔線與放大按鍵隔開; 處於顯示全部狀態時
-   呈按下的外觀, 與裝置控制組的開關按鍵相同. */
-.zoom-fit {
-  align-self: stretch;
-  height: auto;
-  border-left: 1px solid var(--border-strong);
-}
-
-.zoom-fit[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 
 /* 範圍長度只供顯示, 欄寬固定以容納最長的文字, 兩側按鍵不隨文字長短移動. */
@@ -732,9 +719,9 @@ button:disabled {
 
 /* 上段: 讀數較其他小卡少時, 多出的高度位於讀數與圖例之間, 圖例因此緊貼繪圖區上方. 最小高度
    為所有小卡共用的上段高度 (--top-h, 由程式設定); 拖曳中的小卡複本不在裝置區內, 沒有此值.
-   --readout-scale 為讀數與圖例的放大倍率, 只有放大的小卡由程式設定, 其餘為 1; 讀數與圖例的字級,
-   色塊, 間距, 讀數長條與邏輯 CPU 小格的尺寸皆乘上此倍率, 讀數與圖例因此等比例放大. 標題列不放大,
-   見 .dev-head. */
+   --readout-scale 為讀數與圖例的放大倍率, 只有放大的小卡由程式設定於小卡, 其餘為 1; 讀數與圖例的
+   字級, 色塊, 間距, 讀數長條與邏輯 CPU 小格的尺寸皆乘上此倍率, 讀數與圖例因此等比例放大. 歷史畫面
+   曲線圖上方的顯示範圍指示器沿用同一倍率, 見 .chart.ranged. 標題列不放大, 見 .dev-head. */
 .dev-top {
   min-width: 0;
   min-height: var(--top-h, 0px);
@@ -844,7 +831,7 @@ html.moving-card * {
   flex-direction: column;
 }
 
-/* 曲線圖的圖例位於上段的底端, 緊貼繪圖區上方, 與繪圖區左緣對齊, 過長時換行. */
+/* 曲線圖的圖例位於上段的底端, 緊貼曲線圖上方, 與繪圖區左緣對齊, 過長時換行. */
 .dev-top > .chart-legend {
   justify-content: flex-start;
   gap: calc(4px * var(--readout-scale, 1)) calc(14px * var(--readout-scale, 1));
@@ -852,6 +839,11 @@ html.moving-card * {
   margin-top: auto;
   margin-left: 0;
   padding-left: 28px;
+}
+
+/* 歷史畫面的縱軸刻度欄隨倍率加寬 (見 .chart.ranged), 圖例的左內距隨之增加, 維持與繪圖區左緣對齊. */
+.dev-card.ranged > .dev-top > .chart-legend {
+  padding-left: calc(22px * var(--readout-scale, 1) + 6px);
 }
 
 /* 精簡小卡: 拖曳把手, 裝置標籤與主要數值. 按住整張小卡並拖曳即移動小卡, 游標為手形. */
@@ -1393,6 +1385,111 @@ html.moving-card * {
   grid-template-columns: 22px minmax(0, 1fr);
 }
 
+/* 歷史畫面的曲線圖於繪圖區上方 (時間軸的另一側) 加一列顯示範圍指示器, 由左至右為縮小按鍵, 軌道與
+   放大按鍵, 軌道與繪圖區同寬. 沒有右側刻度欄時另加一欄與縱軸刻度欄同寬的右側欄放置放大按鍵, 繪圖區
+   因此變窄; 有右側刻度欄時放大按鍵位於其上方. 按鍵為 --range-size 見方, 縱軸刻度欄與之同寬, 兩者與
+   軌道的粗細皆乘上 --readout-scale, 放大的小卡因此與讀數等比例放大. */
+.chart.ranged {
+  --range-size: calc(22px * var(--readout-scale, 1));
+  --range-thumb-min: calc(16px * var(--readout-scale, 1));
+  grid-template-columns: var(--range-size) minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(92px, 1fr) auto;
+}
+
+.chart.ranged.no-right {
+  grid-template-columns: var(--range-size) minmax(0, 1fr) var(--range-size);
+}
+
+.chart.ranged > .chart-yaxis {
+  grid-area: 2 / 1;
+}
+
+.chart.ranged > .chart-plot {
+  grid-area: 2 / 2;
+}
+
+.chart.ranged > .chart-yaxis-right {
+  grid-area: 2 / 3;
+}
+
+.chart.ranged > .chart-xaxis {
+  grid-area: 3 / 2;
+}
+
+.chart.ranged > .chart-yaxis-unit {
+  grid-area: 3 / 3;
+}
+
+/* 縮小與放大按鍵緊鄰軌道的兩端, 只有圖示; 圖示的大小隨按鍵等比例放大. */
+.range-btn {
+  width: var(--range-size);
+  height: var(--range-size);
+  border-radius: 4px;
+}
+
+.range-btn > svg {
+  width: calc(18px * var(--readout-scale, 1));
+  height: calc(18px * var(--readout-scale, 1));
+}
+
+.range-btn:hover:not(:disabled) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.range-out {
+  grid-area: 1 / 1;
+  justify-self: end;
+}
+
+.range-in {
+  grid-area: 1 / 3;
+  justify-self: start;
+}
+
+/* 軌道代表整個記錄檔, 實心段為目前的顯示範圍. 可點選的範圍為整列的高度, 底色與實心段為垂直置中的
+   細條. 實心段的位置與寬度由程式設定. */
+.range-track {
+  grid-area: 1 / 2;
+  position: relative;
+  height: var(--range-size);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.range-track::before,
+.range-thumb::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: calc(6px * var(--readout-scale, 1));
+  transform: translateY(-50%);
+  border-radius: calc(3px * var(--readout-scale, 1));
+}
+
+.range-track::before {
+  background: var(--border);
+}
+
+.range-thumb {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  cursor: grab;
+}
+
+.range-thumb::before {
+  background: var(--accent);
+}
+
+/* 拖曳中以 pointer capture 鎖定於軌道, 游標由軌道決定, 因此抓取手形設於軌道. */
+.range-track.dragging,
+.range-track.dragging > .range-thumb {
+  cursor: grabbing;
+}
+
 /* 圖例由呼叫端放置, 過長時換行. */
 .chart-legend {
   display: flex;
@@ -1603,40 +1700,6 @@ button.chart-legend-scale-icon:focus-visible {
   font-size: 11px;
   line-height: 1.5;
   pointer-events: none;
-}
-
-/* 歷史畫面曲線圖左右邊緣的捲動提示. */
-.chart-edge {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  width: 24px;
-  pointer-events: none;
-}
-
-.chart-edge-left {
-  left: 0;
-  justify-content: flex-start;
-  background: linear-gradient(to right, color-mix(in srgb, var(--text-3) 30%, transparent), transparent);
-}
-
-.chart-edge-right {
-  right: 0;
-  justify-content: flex-end;
-  background: linear-gradient(to left, color-mix(in srgb, var(--text-3) 30%, transparent), transparent);
-}
-
-.chart-edge-arrow {
-  padding: 0 4px;
-  color: var(--text-3);
-  font-size: 18px;
-  line-height: 1;
-}
-
-.chart-edge-arrow.active {
-  color: var(--accent);
 }
 
 /* 曲線圖無資料時段的說明框, 只顯示於滑鼠所在的曲線圖, 位置由程式依游標決定. */
@@ -2655,12 +2718,17 @@ button.chart-legend-scale-icon:focus-visible {
   outline-offset: 1px;
 }
 
-/* 歷史畫面的工具列上列不換行; 寬度不足時截斷標題. */
+/* 歷史畫面的工具列不換行; 寬度不足時截斷標題, 固定時刻的標籤與裝置控制組維持完整. */
 .history-toolbar {
   flex-wrap: nowrap;
 }
 
-/* 歷史畫面工具列上列的標題. 此區填滿返回按鍵右側的空間, 標題過長時截斷而不使工具列換行. */
+.history-toolbar > .pin-tag {
+  flex: none;
+}
+
+/* 歷史畫面工具列的標題. 此區填滿返回按鍵與固定時刻的標籤 (沒有時為裝置控制組) 之間的空間, 標題
+   過長時截斷而不使工具列換行. */
 .history-head {
   flex: 1 1 auto;
   min-width: 0;
