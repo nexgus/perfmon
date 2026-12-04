@@ -100,7 +100,7 @@ export const HostBlock = memo(function HostBlock(p: HostBlockProps) {
     for (const d of list) {
       if (d.kind === "cpu" && d.cpu) {
         const cm = hostMax?.cpus?.find((x) => x.id === d.id);
-        const peak = cm ? { temp: cm.temp, clock: cm.clock } : null;
+        const peak = cm ? { temp: cm.temp } : null;
         const ids = logical.ids.get(d.id) ?? [];
         const c = cpuCard(result, host.id, d.cpu, hostCurves.cpu, peak, ids, logical.base, t, (id) => removeLogicalCurve(host.id, id));
         lg.set(d.id, c.logical);

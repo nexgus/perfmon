@@ -165,6 +165,14 @@ export const ChartIcon = () => (
   </Icon>
 );
 
+// CurvesIcon 為曲線按鍵的勾選清單圖示, 三列, 每列左側為一個小勾號, 右側為一條橫線.
+export const CurvesIcon = () => (
+  <Icon size={15}>
+    <path d="m3 6 1.5 1.5L7 4.5M3 12l1.5 1.5L7 10.5M3 18l1.5 1.5L7 16.5" />
+    <path d="M11 6h10M11 12h10M11 18h10" />
+  </Icon>
+);
+
 // GripIcon 為裝置小卡標題列左端與精簡小卡左端的拖曳把手, 六點排成兩欄三列.
 export const GripIcon = () => (
   <svg aria-hidden="true" width={8} height={13} viewBox="0 0 8 13" fill="currentColor" style={{ flex: "none" }}>

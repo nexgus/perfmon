@@ -37,6 +37,7 @@ import {
   type LogicalShown,
   type Readings,
 } from "./model";
+import { CurvesButton } from "./CurvesMenu";
 import { Bar, CpuReadouts, GpuReadouts, MemReadouts, ramPercent, SysReadouts, UptimeReadout } from "./Readouts";
 
 // DeviceChartProps 為同一畫面所有曲線圖共用的參數, 意義見 Chart 的同名參數.
@@ -97,9 +98,9 @@ function hasRightAxis(d: DeviceInfo, host: ReturnType<typeof useHostCurves>, gpu
     case "sys":
       return host.system.some((c) => c === "load" || c === "tasks");
     case "cpu":
-      return host.cpu.some((c) => c === "clock" || (c === "temp" && !!d.cpu?.temp));
+      return host.cpu.some((c) => c === "temp" && !!d.cpu?.temp);
     case "gpu":
-      return gpu.some((c) => c === "temp" || c === "fan" || c === "power" || c === "clock_gpu");
+      return gpu.some((c) => c === "temp" || c === "fan" || c === "power");
     default:
       return false;
   }
@@ -110,7 +111,7 @@ const DRAG_THRESHOLD = 4;
 
 // 曲線的數值列於讀數時, 讀數兼作圖例: 讀數的標籤前顯示曲線顏色的色塊, 圖例不列該曲線. 讀數無法
 // 表達的資訊才列於圖例: 沒有讀數的曲線 (邏輯 CPU) 列出名稱與數值; 數值列於讀數的換算曲線 (CPU 與
-// GPU 的溫度與時脈, GPU 的風扇轉速與功耗, 系統的平均負載與程序與執行緒總數) 列出名稱, 數值不重複.
+// GPU 的溫度, 風扇轉速與功耗, 系統的平均負載與程序與執行緒總數) 列出名稱, 數值不重複.
 // 換算曲線另於圖例附刻度圖示.
 const inReadouts: Record<DeviceInfo["kind"], ReadonlySet<string>> = {
   sys: new Set(["pressure_cpu", "pressure_io", "pressure_memory"]),
@@ -180,8 +181,9 @@ interface DeviceCardProps {
 // 系統小卡有, 為開機時間), 放大按鍵與隱藏鍵; 空間不足時截斷型號名稱, 標題列的讀數不截斷;
 // 按住標題列放大按鍵與隱藏鍵以外的位置並拖曳即移動小卡. 圖例位於上段的底端, 沒有須列於圖例的
 // 項目時不顯示. 拖曳中被拖曳的小卡仍位於放開後的格子, 只以虛線框取代其外觀. 放大時標題列沒有
-// 拖曳把手, 不可拖曳, 也沒有隱藏鍵; 最左端為來源標示, 最右端為還原按鍵, 其左側為時間控制項,
-// 標題列的讀數位於時間控制項的左側.
+// 拖曳把手, 不可拖曳, 也沒有隱藏鍵; 最左端為來源標示, 最右端為還原按鍵, 其左側為曲線按鍵, 再左為時間控制項
+// (監看畫面的縮放控制項或歷史畫面的固定時刻標籤, 可能沒有), 標題列的讀數位於時間控制項的左側.
+// 上述右側各項置於一個填滿型號名稱右側空白的容器內, 還原按鍵因此一律位於最右端.
 // 滑鼠移到上段中以 data-curve 標示的圖例項或讀數名稱時, 本小卡的曲線圖凸顯該曲線 (由名稱找曲線).
 const DeviceCard = memo(function DeviceCard(p: DeviceCardProps) {
   const t = useT();
@@ -242,10 +244,11 @@ const DeviceCard = memo(function DeviceCard(p: DeviceCardProps) {
           <span className="dev-name ellipsis" title={p.name}>
             {p.name}
           </span>
-          {zoom?.controls ? (
+          {zoom ? (
             <span className="card-zoom-time">
               {p.headReadout}
               {zoom.controls}
+              <CurvesButton variant="card" kind={p.device.kind} />
             </span>
           ) : (
             p.headReadout

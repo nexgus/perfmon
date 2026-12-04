@@ -162,7 +162,7 @@ export interface LogicalShown {
 const assigned = new Map<string, Map<number, number>>();
 
 // logicalPicks 回傳一張 CPU 小卡所示的邏輯 CPU. ids 為該實體 CPU 已加入的邏輯 CPU, 依加入的先後;
-// taken 為同一張圖的使用率, 溫度與時脈曲線所佔用的顏色 (CSS 變數名稱), 每佔用一種, 上限減一
+// taken 為同一張圖的使用率與溫度曲線所佔用的顏色 (CSS 變數名稱), 每佔用一種, 上限減一
 // (上限最多為 base). 只畫最先加入的上限個; 新加入者取用目前未被使用的第一種顏色. 原本使用被佔用顏色的邏輯 CPU 改取目前
 // 未被使用的第一種, 其餘維持原本的顏色.
 export function logicalPicks(hostID: string, cpu: CPU, ids: number[], base: number, taken: string[]): LogicalShown {
@@ -206,7 +206,7 @@ export function logicalPicks(hostID: string, cpu: CPU, ids: number[], base: numb
 const noIDs: number[] = [];
 
 // useLogicalCurves 回傳一台主機各實體 CPU 已加入的邏輯 CPU (以實體 CPU 編號為鍵, 依加入的先後, 只取
-// 前 base 個), 以及未扣除使用率, 溫度與時脈曲線所佔用顏色的上限 base (即色表的 9 種顏色). 實際
+// 前 base 個), 以及未扣除使用率與溫度曲線所佔用顏色的上限 base (即色表的 9 種顏色). 實際
 // 畫出者與邏輯 CPU 上限依曲線圖所畫的曲線而定, 見 logicalPicks; 查詢一律列出前 base 個, 使上限
 // 改變時不必重新查詢.
 export function useLogicalCurves(hostID: string, cpus: CPU[]): { ids: Map<number, number[]>; base: number } {

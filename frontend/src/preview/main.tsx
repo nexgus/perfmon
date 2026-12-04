@@ -27,12 +27,15 @@ import { createRoot } from "react-dom/client";
 import App from "../App";
 import { startAbout } from "../about/start";
 import { loadFonts } from "../fonts";
-import { init, pinsStore } from "../state/app";
+import { init, monitorSpanStore, pinsStore } from "../state/app";
 import { mock } from "./mockBackend";
 import "../styles/theme.css";
 import "../styles/app.css";
 
 const params = new URLSearchParams(location.search);
+if (params.has("span")) {
+  monitorSpanStore.set(Number(params.get("span")));
+}
 
 function click(selector: string, index = 0): void {
   const el = document.querySelectorAll<HTMLElement>(selector)[index];
@@ -253,7 +256,7 @@ function scenario(): void {
       }
       later(() => {
         if (params.get("confirmdelete") === "1") {
-          click(".toolbar .btn:last-child");
+          click(".toolbar .btn");
         }
         if (page === "history" || params.get("openrec") === "1") {
           click(".rec-row .btn-sm", Number(params.get("openrow") ?? 0));

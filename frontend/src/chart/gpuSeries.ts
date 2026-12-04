@@ -5,7 +5,7 @@ import type { ChartData, ChartGap, ChartSeries } from "./Chart";
 import { hasValue, numText, scaled, scaledSeries, unitOnly } from "./scale";
 
 // allCurves 為曲線選單的順序, 亦為圖例與曲線的繪製順序.
-export const allCurves: Curve[] = ["util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu"];
+export const allCurves: Curve[] = ["util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power"];
 
 // curveColor 為各曲線固定的顏色 (CSS 變數名稱), 與是否被選取無關.
 export const curveColor: Record<Curve, string> = {
@@ -17,7 +17,6 @@ export const curveColor: Record<Curve, string> = {
   temp: "--curve-9",
   fan: "--curve-5",
   power: "--curve-7",
-  clock_gpu: "--curve-8",
 };
 
 export const curveField: Record<Curve, Field> = {
@@ -29,7 +28,6 @@ export const curveField: Record<Curve, Field> = {
   temp: "temp",
   fan: "fan",
   power: "power_w",
-  clock_gpu: "clock_gpu",
 };
 
 // fieldsFor 回傳畫出 curves 所需查詢的欄位, 依 allCurves 的順序.
@@ -65,7 +63,7 @@ export function toChartData(res: QueryResult, t: Translator, extraGaps: ChartGap
 export type FileMaxValues = Partial<Record<Field, number>>;
 
 // gpuSeries 回傳一張 GPU 的曲線. 使用率與記憶體佔比以 0 至 100 為縱軸; SM 使用率, SM 佔用率與張量使用率
-// 同為百分比, 直接對應 0 至 100, 但顯示範圍內沒有值時不畫. 溫度, 風扇轉速, 功耗與 GPU 時脈為
+// 同為百分比, 直接對應 0 至 100, 但顯示範圍內沒有值時不畫. 溫度, 風扇轉速與功耗為
 // 換算曲線, 滿刻度見 chart/scale.ts 的 scaledSeries; 硬體回報的上限不作為滿刻度.
 //
 // fileMax 為該 GPU 的整檔最大值: undefined 表示查詢中, 此時不畫換算曲線; null 表示查詢失敗, 此時
@@ -114,7 +112,7 @@ export function gpuSeries(
     if (fileMax === undefined) {
       continue;
     }
-    const unitKey = c === "temp" ? "unit.celsius" : c === "fan" ? "unit.percent" : c === "power" ? "unit.watt" : "unit.mhz";
+    const unitKey = c === "temp" ? "unit.celsius" : c === "fan" ? "unit.percent" : "unit.watt";
     const s = scaledSeries(base, res, d, fileMax?.[curveField[c]] ?? null, (v) => t(unitKey, { value: numText(v) }), unitOnly(t, unitKey));
     if (s) {
       out.push(s);

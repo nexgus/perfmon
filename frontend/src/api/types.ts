@@ -6,11 +6,11 @@ export type HostState = "disconnected" | "connecting" | "connected" | "reconnect
 export type Appearance = "system" | "light" | "dark";
 export type Language = "en" | "zh-TW";
 export type SizeUnits = "binary" | "decimal";
-export type Curve = "util" | "sm_util" | "sm_occupancy" | "tensor_util" | "mem" | "temp" | "fan" | "power" | "clock_gpu";
+export type Curve = "util" | "sm_util" | "sm_occupancy" | "tensor_util" | "mem" | "temp" | "fan" | "power";
 // SystemCurve, CPUCurve 與 MemoryCurve 依序為系統小卡, CPU 小卡與記憶體小卡曲線圖可畫的曲線.
 // ScaleKind 為有換算曲線的小卡種類, 右側刻度所屬的曲線依此種類各記住一條.
 export type SystemCurve = "pressure_cpu" | "pressure_io" | "pressure_memory" | "load" | "tasks";
-export type CPUCurve = "util" | "temp" | "clock";
+export type CPUCurve = "util" | "temp";
 export type MemoryCurve = "ram" | "swap";
 export type ScaleKind = "system" | "cpu" | "gpu";
 export type Field =
@@ -604,8 +604,6 @@ export interface SettingsData {
   size_units: SizeUnits;
   // cards_per_row 為裝置區每列的小卡張數, 1 至 6; 後端未附此成員或為 0 (舊版的自動) 時視為 6.
   cards_per_row: number;
-  // monitor_span_ms 為監看畫面的顯示範圍長度 (毫秒).
-  monitor_span_ms: number;
   curves: Curve[] | null;
   // system_curves, cpu_curves 與 memory_curves 為系統, CPU 與記憶體小卡曲線圖所畫的曲線, 依勾選的
   // 先後. scale_curves 為各種小卡右側刻度所屬的曲線, 未曾指定的種類省略該成員.
@@ -750,7 +748,6 @@ export interface Backend {
   setLanguage(v: Language): Promise<void>;
   setSizeUnits(v: SizeUnits): Promise<void>;
   setCardsPerRow(n: number): Promise<void>;
-  setMonitorSpan(ms: number): Promise<void>;
   setCurves(curves: Curve[]): Promise<void>;
   setSystemCurves(curves: SystemCurve[]): Promise<void>;
   setCPUCurves(curves: CPUCurve[]): Promise<void>;

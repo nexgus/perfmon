@@ -247,7 +247,7 @@ connectErrorsStore.subscribe(syncModalQueue);
 operationErrorsStore.subscribe(syncModalQueue);
 quitStore.subscribe(syncModalQueue);
 
-export const defaultCurves: Curve[] = ["util", "mem"];
+export const defaultCurves: Curve[] = ["util", "tensor_util", "mem"];
 export const defaultSystemCurves: SystemCurve[] = ["pressure_cpu", "pressure_io", "pressure_memory"];
 export const defaultCPUCurves: CPUCurve[] = ["util"];
 export const defaultMemoryCurves: MemoryCurve[] = ["ram"];
@@ -459,25 +459,13 @@ async function saveSetting<K extends keyof SettingsData>(
   }
 }
 
-// 監看畫面的顯示範圍長度於縮放 (例如捏合) 過程中連續改變, 畫面立即更新, 寫入設定檔則於
-// 停止改變 spanSaveDelay 毫秒後進行一次. 寫入失敗時顯示錯誤, 畫面上的長度維持不變.
-const spanSaveDelay = 400;
-let monitorSpanTimer: number | undefined;
+// monitorSpanStore 為監看畫面的顯示範圍長度 (毫秒), 所有主機共用, 只存在於程式執行期間, 不存入設定檔;
+// 每次啟動程式為 1 分鐘, 執行期間使用者的縮放保留, 連上新主機或切換分頁不重設.
+export const monitorSpanStore = new Store<number>(60_000);
 
 // setMonitorSpan 變更監看畫面的顯示範圍長度 (毫秒), 所有主機共用.
 export function setMonitorSpan(ms: number): void {
-  const v = Math.round(ms);
-  if (settingsStore.get()?.monitor_span_ms === v) {
-    return;
-  }
-  patchSettings({ monitor_span_ms: v });
-  window.clearTimeout(monitorSpanTimer);
-  monitorSpanTimer = window.setTimeout(() => {
-    const s = settingsStore.get();
-    if (s) {
-      backend.setMonitorSpan(s.monitor_span_ms).catch((err) => reportOperation("", err));
-    }
-  }, spanSaveDelay);
+  monitorSpanStore.set(Math.round(ms));
 }
 
 export function setCurves(v: Curve[]): Promise<void> {

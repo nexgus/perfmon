@@ -11,6 +11,7 @@ import {
   liveStore,
   monitorTabsStore,
   selectHost,
+  monitorSpanStore,
   setMonitorSpan,
   settingsStore,
   tabHosts,
@@ -24,18 +25,17 @@ import { ZoomControls } from "./controls";
 import { statusText } from "./hostText";
 import { HostBlock } from "./HostBlock";
 
-const defaultSpanMS = 300_000;
 const defaultMinMS = 60_000;
 const defaultMaxMS = 86_400_000;
 
 // zoomMonitor 以 factor 倍變更監看畫面的顯示範圍長度, 限制於上下限之間. 右緣維持為最新
-// 一筆取樣的時刻, 只改變左緣. 連續的滾輪事件可能發生於重新繪製之前, 長度以設定的最新值
+// 一筆取樣的時刻, 只改變左緣. 連續的滾輪事件可能發生於重新繪製之前, 長度以最新值
 // 為準.
 function zoomMonitor(factor: number): void {
   const c = choicesStore.get();
   const min = c?.min_span_ms ?? defaultMinMS;
   const max = c?.max_monitor_span_ms ?? defaultMaxMS;
-  const cur = settingsStore.get()?.monitor_span_ms ?? defaultSpanMS;
+  const cur = monitorSpanStore.get();
   setMonitorSpan(Math.min(max, Math.max(min, cur * factor)));
 }
 
@@ -45,9 +45,9 @@ const onChartZoom = (factor: number) => zoomMonitor(factor);
 const onSpan = (span: number) => setMonitorSpan(span / 1000);
 
 // MonitorZoomControls 為監看畫面的縮放控制項, 位於工具列, 或於裝置小卡放大時位於該小卡的標題列;
-// 兩處為同一個控制項, 作用於同一個設定.
+// 兩處為同一個控制項, 作用於同一個顯示範圍.
 function MonitorZoomControls() {
-  const spanMS = useStore(settingsStore, (s) => s?.monitor_span_ms) ?? defaultSpanMS;
+  const spanMS = useStore(monitorSpanStore, (s) => s);
   const minMS = useStore(choicesStore, (c) => c?.min_span_ms) ?? defaultMinMS;
   const maxMS = useStore(choicesStore, (c) => c?.max_monitor_span_ms) ?? defaultMaxMS;
   return <ZoomControls span={spanMS * 1000} min={minMS * 1000} max={maxMS * 1000} onSpan={onSpan} />;
@@ -58,7 +58,7 @@ function HostContent({ host, zoom }: { host: HostStatus; zoom: Zoom | null }) {
   const to = useStore(liveStore, (m) => (m[host.id]?.has_sample ? m[host.id].time : 0));
   const compact = useStore(settingsStore, (s) => s?.charts_hidden ?? false);
   const procsCollapsed = useStore(settingsStore, (s) => s?.collapsed_procs?.includes(host.id) ?? false);
-  const spanMS = useStore(settingsStore, (s) => s?.monitor_span_ms) ?? defaultSpanMS;
+  const spanMS = useStore(monitorSpanStore, (s) => s);
   const curves = useStore(settingsStore, (s) => s?.curves) ?? defaultCurves;
   return (
     <HostBlock

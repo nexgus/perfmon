@@ -563,17 +563,25 @@ button:disabled {
   font-size: 12px;
 }
 
-/* 設定頁面的曲線一項: 四組各佔一個橫列, 左側為小卡的名稱, 右側為橫向排列的勾選清單, 放不下時換行;
-   說明文字位於清單之下. 各組之間以分隔線隔開. */
+/* 曲線清單內的四組: 各佔一個橫列, 左側為小卡的名稱, 右側為橫向排列的勾選清單, 放不下時換行. 各組之間
+   以分隔線隔開. */
 .curves-groups {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   column-gap: 20px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .curves-group {
   display: contents;
+}
+
+/* 小標題與勾選清單同列, 分隔線畫在兩者之下, 因此橫跨整個清單的寬度. */
+.curves-group-title,
+.curves-list {
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border);
 }
 
 .curves-group-title {
@@ -583,24 +591,24 @@ button:disabled {
   color: var(--text-2);
 }
 
+/* 各組的勾選項排成等寬的欄, 所有組共用同一組欄寬, 項目因此上下對齊. 視窗窄時改為較少的欄. */
 .curves-list {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 18px;
-  padding-bottom: 6px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 14px;
 }
 
+@media (max-width: 1000px) {
+  .curves-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.curves-group:last-child .curves-group-title,
 .curves-group:last-child .curves-list {
   padding-bottom: 0;
   margin-bottom: 0;
   border-bottom: 0;
-}
-
-/* 曲線一項的恢復預設值按鍵位於標題欄的說明之下, 表示其作用於整個曲線一項, 而非最後一組. */
-.curves-reset {
-  margin-top: 8px;
 }
 
 .curves-item {
@@ -783,7 +791,7 @@ html.moving-card * {
   cursor: default;
 }
 
-/* 放大時型號名稱只佔其內容的寬度, 其後的時間控制項取得其餘的寬度. */
+/* 放大時型號名稱只佔其內容的寬度, 其後的時間控制項與曲線按鍵取得其餘的寬度. */
 .dev-head.zoomed .dev-name {
   flex: 0 1 auto;
 }
@@ -910,7 +918,8 @@ html.moving-card * {
   background: var(--surface-2);
 }
 
-.icon-btn[aria-pressed="true"] {
+.icon-btn[aria-pressed="true"],
+.dev-head .icon-btn[aria-expanded="true"] {
   background: var(--accent-soft);
   color: var(--accent);
   border-color: var(--accent);
@@ -962,7 +971,8 @@ html.moving-card * {
   gap: 8px 14px;
 }
 
-/* 裝置小卡的時間控制項填滿型號名稱與放大按鍵之間的寬度並靠右, 不小於按鍵與標籤的寬度. */
+/* 放大的裝置小卡標題列中, 時間控制項與曲線按鍵置於同一個容器, 填滿型號名稱與還原按鍵之間的寬度並
+   靠右 (沒有時間控制項時亦然), 還原按鍵因此一律位於最右端; 容器不小於其內按鍵與標籤的寬度. */
 .dev-head .card-zoom-time {
   flex: 1 1 auto;
   justify-content: flex-end;
@@ -1065,6 +1075,57 @@ html.moving-card * {
   flex: 1 1 auto;
   font-size: 13px;
   font-weight: 600;
+}
+
+/* 曲線清單較裝置清單寬, 四組的勾選項目橫向排列. */
+/* 寬度容納四欄最長的曲線名稱 (英文 "Load average (1 min)"), 視窗窄時改為三欄, 寬度隨之縮小. */
+.curvelist {
+  width: 800px;
+  max-width: calc(100vw - 24px);
+}
+
+@media (max-width: 1000px) {
+  .curvelist {
+    width: 632px;
+  }
+}
+
+/* 放大的小卡的曲線清單只列該種小卡的一組, 寬度隨該組的欄數縮小; 說明文字不撐寬清單, 依勾選清單的
+   寬度換行, 但清單不窄於標題列與說明文字可讀的寬度. 欄數依該組的曲線數決定, 使各列盡量排滿. */
+.curvelist.solo {
+  width: max-content;
+  min-width: 280px;
+}
+
+.curvelist.solo .devlist-foot {
+  width: 0;
+  min-width: 100%;
+  box-sizing: border-box;
+}
+
+.curves-groups.solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.curvelist.solo .curves-list {
+  grid-template-columns: repeat(var(--curve-cols), max-content);
+}
+
+.curvelist.solo-sys {
+  --curve-cols: 3;
+}
+
+.curvelist.solo-cpu,
+.curvelist.solo-mem {
+  --curve-cols: 2;
+}
+
+.curvelist.solo-gpu {
+  --curve-cols: 4;
+}
+
+.curvelist-body {
+  padding: 8px 12px;
 }
 
 .devlist-body {
@@ -1219,6 +1280,10 @@ html.moving-card * {
 }
 
 /* 讀數標籤前的曲線色塊, 表示該讀數的曲線畫在曲線圖上. */
+.readout-swatch.blank {
+  visibility: hidden;
+}
+
 .readout-swatch {
   display: inline-block;
   width: calc(8px * var(--readout-scale, 1));
@@ -2796,15 +2861,9 @@ button.chart-legend-scale-icon:focus-visible {
   justify-self: start;
 }
 
-.settings-row > .curves-groups {
-  justify-self: stretch;
-}
-
-/* 卡片較窄時, 曲線一項的選項移至標題與說明之下, 使用整個卡片的寬度, 勾選清單不致每行只放得下兩項.
-   滑桿一列 (滑桿, 目前選擇的文字與恢復預設值按鍵) 較其他選項寬, 同樣移至標題與說明之下, 不致超出
-   卡片. */
+/* 卡片較窄時, 滑桿一列 (滑桿, 目前選擇的文字與恢復預設值按鍵) 較其他選項寬, 移至標題與說明之下,
+   不致超出卡片. */
 @container settings (max-width: 680px) {
-  .settings-row.curves-row,
   .settings-row.slider-item {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 10px;
@@ -2813,11 +2872,6 @@ button.chart-legend-scale-icon:focus-visible {
 
 .settings-row:first-child {
   border-top: 0;
-}
-
-/* 右側為多列清單時, 左側的標題與說明靠上對齊. */
-.settings-row.top {
-  align-items: flex-start;
 }
 
 .settings-text {

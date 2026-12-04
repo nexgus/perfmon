@@ -64,7 +64,6 @@ func load(path string) (Data, error) {
 		return Default(), quarantine(path, "corrupt", err)
 	}
 
-	applyLegacyRanges(&d, top, raw)
 	applyLegacyCollapsedGPUs(&d, top["collapsed_gpus"])
 	applyLegacyFilters(&d, top["proc_filters"])
 	markLegacyHosts(&d, top["hosts"])
@@ -76,34 +75,6 @@ func load(path string) (Data, error) {
 	}
 	d.sanitize()
 	return d, notice
-}
-
-// legacyRangeMS 為舊版以選項表示的顯示範圍及其長度, 單位為毫秒.
-var legacyRangeMS = map[string]int64{
-	"1m": 60_000, "5m": 300_000, "15m": 900_000, "30m": 1_800_000, "60m": 3_600_000,
-	"3h": 10_800_000, "6h": 21_600_000, "12h": 43_200_000, "24h": 86_400_000,
-}
-
-// applyLegacyRanges 以舊版設定檔的顯示範圍承接新版的顯示範圍長度. 監看畫面的長度
-// 依序取 monitor_span_ms, monitor_range, 更早版本的 shared_range. 歷史畫面的
-// 顯示範圍不存於設定檔, 舊版的 history_span_ms, history_all 與 history_range
-// 一概略過. 舊版成員不在 Data 結構內, 下次寫入後即不再保留.
-func applyLegacyRanges(d *Data, top map[string]json.RawMessage, raw []byte) {
-	var legacy struct {
-		SharedRange  string `json:"shared_range"`
-		MonitorRange string `json:"monitor_range"`
-	}
-	// 型別不符的舊版成員視為不存在, 其餘成員照常取用.
-	_ = json.Unmarshal(raw, &legacy)
-	if _, ok := top["monitor_span_ms"]; !ok {
-		src := legacy.MonitorRange
-		if _, has := top["monitor_range"]; !has {
-			src = legacy.SharedRange
-		}
-		if ms, ok := legacyRangeMS[src]; ok {
-			d.MonitorSpanMS = ms
-		}
-	}
 }
 
 // applyLegacyCollapsedGPUs 把舊版設定檔的 collapsed_gpus (各主機已收合的 GPU) 併入
@@ -390,15 +361,6 @@ func (s *Store) SetCardsPerRow(n int) error {
 		return invalid("cards per row %d out of range 1-%d", n, MaxCardsPerRow)
 	}
 	return s.update(func(d *Data) error { d.CardsPerRow = n; return nil })
-}
-
-// SetMonitorSpan 設定監看畫面的顯示範圍長度, 所有主機共用, 單位為毫秒,
-// 範圍 MinSpanMS 至 MaxMonitorSpanMS.
-func (s *Store) SetMonitorSpan(ms int64) error {
-	if ms < MinSpanMS || ms > MaxMonitorSpanMS {
-		return invalid("monitor span %d ms out of range %d-%d", ms, MinSpanMS, MaxMonitorSpanMS)
-	}
-	return s.update(func(d *Data) error { d.MonitorSpanMS = ms; return nil })
 }
 
 // SetCurves 設定曲線的選擇. 曲線不得重複, 順序依傳入者保留.

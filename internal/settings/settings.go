@@ -19,11 +19,10 @@ const FileName = "settings.json"
 // CurrentVersion 為本套件寫出的設定檔格式版本.
 const CurrentVersion = 1
 
-// 顯示範圍長度的預設值與限制, 單位為毫秒. 監看畫面的長度為 MinSpanMS 至
-// MaxMonitorSpanMS; 歷史畫面的長度於設定檔中只限制不短於 MinSpanMS, 上限依開啟的
-// 記錄檔而定, 由畫面自行限制.
+// 顯示範圍長度的限制, 單位為毫秒. 監看畫面的長度為 MinSpanMS 至 MaxMonitorSpanMS;
+// 歷史畫面的長度不短於 MinSpanMS, 上限依開啟的記錄檔而定, 由畫面自行限制. 顯示範圍
+// 長度不存於設定檔.
 const (
-	DefaultSpanMS    int64 = 5 * 60 * 1000
 	MinSpanMS        int64 = 60 * 1000
 	MaxMonitorSpanMS int64 = 24 * 60 * 60 * 1000
 )
@@ -79,7 +78,6 @@ const (
 	CurveTemp       Curve = "temp"
 	CurveFan        Curve = "fan"
 	CurvePower      Curve = "power"
-	CurveClockGPU   Curve = "clock_gpu"
 )
 
 // 各項可選值的完整清單. 呼叫端不得修改回傳的切片, 故以函數提供副本.
@@ -87,12 +85,12 @@ const (
 // AllCurves 回傳所有可選的曲線.
 func AllCurves() []Curve {
 	return []Curve{CurveUtil, CurveSMUtil, CurveSMOcc, CurveTensorUtil, CurveMem,
-		CurveTemp, CurveFan, CurvePower, CurveClockGPU}
+		CurveTemp, CurveFan, CurvePower}
 }
 
-// DefaultCurves 回傳預設的曲線, 為使用率與記憶體佔比.
+// DefaultCurves 回傳預設的曲線, 為使用率, 張量使用率與記憶體佔比.
 func DefaultCurves() []Curve {
-	return []Curve{CurveUtil, CurveMem}
+	return []Curve{CurveUtil, CurveTensorUtil, CurveMem}
 }
 
 // SystemCurve 為系統小卡曲線圖可選的曲線.
@@ -123,14 +121,13 @@ type CPUCurve string
 
 // CPU 小卡曲線的可用值.
 const (
-	CPUCurveUtil  CPUCurve = "util"
-	CPUCurveTemp  CPUCurve = "temp"
-	CPUCurveClock CPUCurve = "clock"
+	CPUCurveUtil CPUCurve = "util"
+	CPUCurveTemp CPUCurve = "temp"
 )
 
 // AllCPUCurves 回傳 CPU 小卡所有可選的曲線.
 func AllCPUCurves() []CPUCurve {
-	return []CPUCurve{CPUCurveUtil, CPUCurveTemp, CPUCurveClock}
+	return []CPUCurve{CPUCurveUtil, CPUCurveTemp}
 }
 
 // DefaultCPUCurves 回傳 CPU 小卡預設的曲線, 為使用率.
@@ -173,8 +170,7 @@ func AllScaleKinds() []ScaleKind {
 }
 
 // ScaleCurves 為各種小卡右側刻度所屬的曲線. 空字串表示未曾指定, 序列化時省略該成員.
-// System 的值為 load 或 tasks, CPU 的值為 temp 或 clock, GPU 的值為 temp, fan, power,
-// clock_gpu 之一.
+// System 的值為 load 或 tasks, CPU 的值為 temp, GPU 的值為 temp, fan, power 之一.
 type ScaleCurves struct {
 	System SystemCurve `json:"system,omitempty"`
 	CPU    CPUCurve    `json:"cpu,omitempty"`
@@ -187,10 +183,9 @@ func ScaleCurveChoices(kind ScaleKind) []string {
 	case ScaleKindSystem:
 		return []string{string(SystemCurveLoad), string(SystemCurveTasks)}
 	case ScaleKindCPU:
-		return []string{string(CPUCurveTemp), string(CPUCurveClock)}
+		return []string{string(CPUCurveTemp)}
 	case ScaleKindGPU:
-		return []string{string(CurveTemp), string(CurveFan), string(CurvePower),
-			string(CurveClockGPU)}
+		return []string{string(CurveTemp), string(CurveFan), string(CurvePower)}
 	}
 	return nil
 }
@@ -494,9 +489,6 @@ type Data struct {
 	// CardsPerRow 為裝置區每列的小卡張數, 1 至 MaxCardsPerRow, 預設為 MaxCardsPerRow; 設定檔沒有此成員或值不合法 (含舊版存的 0) 時亦為預設值.
 	CardsPerRow int `json:"cards_per_row"`
 
-	// MonitorSpanMS 為監看畫面的顯示範圍長度, 所有主機共用, 單位為毫秒.
-	MonitorSpanMS int64 `json:"monitor_span_ms"`
-
 	Curves []Curve `json:"curves"`
 
 	// SystemCurves, CPUCurves 與 MemoryCurves 依序為系統小卡, CPU 小卡與記憶體小卡曲線圖
@@ -559,7 +551,6 @@ func Default() Data {
 		Language:         LanguageEnglish,
 		SizeUnits:        SizeUnitsBinary,
 		CardsPerRow:      MaxCardsPerRow,
-		MonitorSpanMS:    DefaultSpanMS,
 		ReadoutBars:      true,
 		LineWidth:        DefaultLineWidth,
 		Curves:           DefaultCurves(),
@@ -652,7 +643,6 @@ func (d *Data) sanitize() {
 	if !validLineWidth(d.LineWidth) {
 		d.LineWidth = def.LineWidth
 	}
-	d.MonitorSpanMS = clampInt(d.MonitorSpanMS, MinSpanMS, MaxMonitorSpanMS)
 
 	if d.Curves == nil {
 		d.Curves = DefaultCurves()

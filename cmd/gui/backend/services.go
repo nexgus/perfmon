@@ -171,11 +171,6 @@ func (s *SettingsService) SetLanguage(v settings.Language) error {
 	return nil
 }
 
-// SetMonitorSpan 變更監看畫面的顯示範圍長度 (毫秒, 1 分鐘至 24 小時), 所有主機共用.
-func (s *SettingsService) SetMonitorSpan(ms int64) error {
-	return toErr(s.b.store.SetMonitorSpan(ms))
-}
-
 // SetCurves 變更曲線的選擇, 依傳入的順序保留, 不得重複, 可為空.
 func (s *SettingsService) SetCurves(curves []settings.Curve) error {
 	if curves == nil {

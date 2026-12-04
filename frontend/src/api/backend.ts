@@ -123,7 +123,6 @@ export const backend: Backend = {
   setLanguage: (v) => settings.SetLanguage(v),
   setSizeUnits: (v) => settings.SetSizeUnits(v),
   setCardsPerRow: (n) => settings.SetCardsPerRow(n),
-  setMonitorSpan: (ms) => settings.SetMonitorSpan(ms),
   setCurves: (curves) => settings.SetCurves(curves),
   setSystemCurves: (curves) => settings.SetSystemCurves(curves),
   setCPUCurves: (curves) => settings.SetCPUCurves(curves),

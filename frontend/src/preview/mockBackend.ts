@@ -242,8 +242,7 @@ const settings: SettingsData = {
   language: (params.get("lang") as SettingsData["language"]) ?? "en",
   size_units: params.get("units") === "decimal" ? "decimal" : "binary",
   cards_per_row: Number(params.get("cards") ?? 6),
-  monitor_span_ms: Number(params.get("span") ?? 300_000),
-  curves: (params.get("curves")?.split(",") as SettingsData["curves"]) ?? ["util", "mem"],
+  curves: (params.get("curves")?.split(",") as SettingsData["curves"]) ?? ["util", "tensor_util", "mem"],
   // syscurves, cpucurves 與 memcurves 為系統, CPU 與記憶體小卡所畫的曲線, 以逗號分隔; 空字串表示不畫.
   system_curves: (params.get("syscurves")?.split(",").filter(Boolean) as SettingsData["system_curves"]) ?? [
     "pressure_cpu",
@@ -287,16 +286,16 @@ const settings: SettingsData = {
 };
 
 const choices: Choices = {
-  curves: ["util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu"],
+  curves: ["util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power"],
   min_span_ms: 60_000,
   max_monitor_span_ms: 86_400_000,
   system_curves: ["pressure_cpu", "pressure_io", "pressure_memory", "load", "tasks"],
-  cpu_curves: ["util", "temp", "clock"],
+  cpu_curves: ["util", "temp"],
   memory_curves: ["ram", "swap"],
   scale_curves: {
     system: ["load", "tasks"],
-    cpu: ["temp", "clock"],
-    gpu: ["temp", "fan", "power", "clock_gpu"],
+    cpu: ["temp"],
+    gpu: ["temp", "fan", "power"],
   },
 };
 
@@ -1243,9 +1242,6 @@ export const backend: Backend = {
   },
   async setCardsPerRow(n) {
     settings.cards_per_row = n;
-  },
-  async setMonitorSpan(ms) {
-    settings.monitor_span_ms = ms;
   },
   async setCurves() {},
   async setSystemCurves() {},

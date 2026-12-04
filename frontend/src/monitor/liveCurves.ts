@@ -38,11 +38,11 @@ interface Series {
 }
 
 // curveKey 為一條曲線於查詢結果中的位置: GPU 為 "g:<編號>:<欄位>", 實體 CPU 為 "c:<編號>:<曲線>"
-// (曲線為 util, temp 或 clock), 邏輯 CPU 為 "l:<全域編號>", 記憶體為 "m:<曲線>" (曲線為 ram 或
+// (曲線為 util 或 temp), 邏輯 CPU 為 "l:<全域編號>", 記憶體為 "m:<曲線>" (曲線為 ram 或
 // swap), 系統為 "s:<曲線>" (曲線為 SystemCurves 的成員名稱).
 type CurveKey = string;
 
-const cpuCurveNames = ["util", "temp", "clock"] as const;
+const cpuCurveNames = ["util", "temp"] as const;
 const memoryCurveNames = ["ram", "swap"] as const;
 const systemCurveNames = ["pressure_cpu", "pressure_io", "pressure_memory", "load1", "tasks"] as const;
 

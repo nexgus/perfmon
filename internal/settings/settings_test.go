@@ -39,16 +39,13 @@ func TestDefaults(t *testing.T) {
 	if d.CardsPerRow != MaxCardsPerRow {
 		t.Errorf("cards per row = %d", d.CardsPerRow)
 	}
-	if d.MonitorSpanMS != 300000 {
-		t.Errorf("monitor span = %d", d.MonitorSpanMS)
-	}
-	if !reflect.DeepEqual(d.Curves, []Curve{CurveUtil, CurveMem}) {
+	if !reflect.DeepEqual(d.Curves, []Curve{CurveUtil, CurveTensorUtil, CurveMem}) {
 		t.Errorf("curves = %v", d.Curves)
 	}
-	if len(AllCurves()) != 9 {
+	if len(AllCurves()) != 8 {
 		t.Errorf("option counts wrong")
 	}
-	want := []Curve{"util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power", "clock_gpu"}
+	want := []Curve{"util", "sm_util", "sm_occupancy", "tensor_util", "mem", "temp", "fan", "power"}
 	if !reflect.DeepEqual(AllCurves(), want) {
 		t.Errorf("AllCurves = %v, want %v", AllCurves(), want)
 	}
@@ -73,8 +70,7 @@ func TestRoundTrip(t *testing.T) {
 	must(s.SetLanguage(LanguageTraditionalChinese))
 	must(s.SetSizeUnits(SizeUnitsDecimal))
 	must(s.SetCardsPerRow(MaxCardsPerRow))
-	must(s.SetMonitorSpan(MaxMonitorSpanMS))
-	must(s.SetCurves([]Curve{CurveTemp, CurveUtil, CurveClockGPU}))
+	must(s.SetCurves([]Curve{CurveTemp, CurveUtil, CurvePower}))
 	must(s.SetHiddenDevices("alice@10.0.0.5:2222", HiddenDevices{CPUs: []int{1, 0, 1}, Memory: true, GPUs: []int{1, 0}}))
 	must(s.SetHiddenDevices("gpu02", HiddenDevices{GPUs: []int{0}}))
 	must(s.SetHiddenDevices("gpu02", HiddenDevices{}))
@@ -120,9 +116,6 @@ func TestRoundTrip(t *testing.T) {
 		t.Errorf("cards per row = %d", s2.Snapshot().CardsPerRow)
 	}
 	h, _ := s2.Host("alice@10.0.0.5:2222")
-	if d := s2.Snapshot(); d.MonitorSpanMS != MaxMonitorSpanMS {
-		t.Errorf("monitor span = %d", d.MonitorSpanMS)
-	}
 	if !s2.ProcsCollapsed("alice@10.0.0.5:2222") || s2.ProcsCollapsed("gpu02") {
 		t.Errorf("procs %v", s2.Snapshot().CollapsedProcs)
 	}
@@ -284,16 +277,6 @@ func TestHostValidation(t *testing.T) {
 func TestSetterRanges(t *testing.T) {
 	s := mustOpen(t, t.TempDir())
 	s.AddHost(HostConn{Addr: "a", User: "u"})
-	for _, ms := range []int64{59_999, 86_400_001, 0, -5} {
-		if err := s.SetMonitorSpan(ms); !errors.Is(err, ErrInvalidValue) {
-			t.Errorf("monitor span %d: %v", ms, err)
-		}
-	}
-	for _, ms := range []int64{60_000, 86_400_000, 123_456} {
-		if err := s.SetMonitorSpan(ms); err != nil {
-			t.Errorf("monitor span %d: %v", ms, err)
-		}
-	}
 	if err := s.SetAppearance("blue"); err == nil {
 		t.Error("bad appearance accepted")
 	}
@@ -323,6 +306,9 @@ func TestSetterRanges(t *testing.T) {
 	if err := s.SetCurves([]Curve{"clock_mem"}); err == nil {
 		t.Error("clock_mem accepted")
 	}
+	if err := s.SetCurves([]Curve{"clock_gpu"}); err == nil {
+		t.Error("clock_gpu accepted")
+	}
 	if err := s.SetCurves(AllCurves()); err != nil {
 		t.Errorf("all curves rejected: %v", err)
 	}
@@ -330,8 +316,8 @@ func TestSetterRanges(t *testing.T) {
 		!reflect.DeepEqual(s.Snapshot().Curves, []Curve{CurveTemp, CurveUtil, CurveFan, CurveMem}) {
 		t.Errorf("insertion order not kept: %v, %v", err, s.Snapshot().Curves)
 	}
-	if err := s.SetCurves([]Curve{CurveTensorUtil, CurveSMUtil, CurveClockGPU}); err != nil ||
-		!reflect.DeepEqual(s.Snapshot().Curves, []Curve{CurveTensorUtil, CurveSMUtil, CurveClockGPU}) {
+	if err := s.SetCurves([]Curve{CurveTensorUtil, CurveSMUtil, CurvePower}); err != nil ||
+		!reflect.DeepEqual(s.Snapshot().Curves, []Curve{CurveTensorUtil, CurveSMUtil, CurvePower}) {
 		t.Errorf("GPM curves: %v, %v", err, s.Snapshot().Curves)
 	}
 	if err := s.SetCurves(nil); err != nil || len(s.Snapshot().Curves) != 0 {
@@ -358,7 +344,7 @@ func TestSetterRanges(t *testing.T) {
 	if err := s.SetMaximaCollapsed("", true); err == nil {
 		t.Error("empty host id accepted for maxima")
 	}
-	if d := s.Snapshot(); d.MonitorSpanMS != 123_456 {
+	if d := s.Snapshot(); len(d.Curves) != 0 {
 		t.Errorf("failed setters must not change state: %+v", d)
 	}
 }
@@ -409,9 +395,6 @@ func TestLoadOutOfRangeAndInvalid(t *testing.T) {
 	if d.CardsPerRow != MaxCardsPerRow {
 		t.Errorf("out-of-range cards per row not defaulted: %d", d.CardsPerRow)
 	}
-	if d.MonitorSpanMS != DefaultSpanMS {
-		t.Errorf("invalid legacy range must give default: %d", d.MonitorSpanMS)
-	}
 	if !reflect.DeepEqual(d.Curves, []Curve{CurveUtil, CurvePower}) {
 		t.Errorf("curves = %v", d.Curves)
 	}
@@ -444,21 +427,6 @@ func TestLoadOutOfRangeAndInvalid(t *testing.T) {
 		t.Errorf("logical CPU curves = %v", d.LogicalCPUCurves)
 	}
 
-	for in, want := range map[string]int64{
-		`"monitor_span_ms": 1000`:        60_000,
-		`"monitor_span_ms": -5`:          60_000,
-		`"monitor_span_ms": 99999999999`: 86_400_000,
-		`"monitor_span_ms": 90000`:       90_000,
-		`"monitor_span_ms": "5m"`:        DefaultSpanMS,
-		`"version": 1`:                   DefaultSpanMS,
-	} {
-		writeFile(t, dir, "{"+in+"}")
-		d := mustOpen(t, dir).Snapshot()
-		if d.MonitorSpanMS != want {
-			t.Errorf("%s -> %d, want %d", in, d.MonitorSpanMS, want)
-		}
-	}
-
 	writeFile(t, dir, `{"window":{"width":1,"height":50}}`)
 	d = mustOpen(t, dir).Snapshot()
 	if d.Window.Width != 200 || d.Window.Height != 200 {
@@ -466,78 +434,57 @@ func TestLoadOutOfRangeAndInvalid(t *testing.T) {
 	}
 }
 
-func TestLoadLegacyRanges(t *testing.T) {
+// 顯示範圍不存於設定檔, 舊版的相關成員讀取時略過, 寫入後不再出現.
+func TestLoadIgnoresSpanMembers(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, `{
 	  "version": 1,
-	  "view_mode": "all", "shared_range": "15m", "interval_ms": 500,
-	  "hosts": [{"addr": "a", "user": "u", "range": "3h", "interval_ms": 2000}]
+	  "monitor_span_ms": 120000, "monitor_range": "15m", "shared_range": "3h",
+	  "history_span_ms": 180000, "history_all": true, "history_range": "60m"
 	}`)
 	s := mustOpen(t, dir)
-	if d := s.Snapshot(); d.MonitorSpanMS != 900_000 {
-		t.Errorf("shared_range not carried over: %+v", d)
-	}
-	if err := s.SetMonitorSpan(900_000); err != nil {
+	if err := s.SetCardsPerRow(2); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(s.Path())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"view_mode", "shared_range", `"range"`, "interval_ms", "monitor_range", "history_range"} {
+	for _, key := range []string{"monitor_span_ms", "monitor_range", "shared_range", "history_span_ms", "history_all", "history_range"} {
 		if strings.Contains(string(raw), key) {
 			t.Errorf("rewritten file still has %s: %s", key, raw)
-		}
-	}
-	if !strings.Contains(string(raw), `"monitor_span_ms": 900000`) {
-		t.Errorf("monitor_span_ms missing: %s", raw)
-	}
-
-	cases := []struct {
-		in  string
-		mon int64
-	}{
-		{`{"monitor_range": "24h"}`, 86_400_000},
-		{`{"monitor_range": "1m"}`, 60_000},
-		{`{"shared_range": "all", "monitor_range": "1h"}`, DefaultSpanMS},
-		{`{"shared_range": "30m", "monitor_range": "6h"}`, 21_600_000},
-		{`{"shared_range": "30m"}`, 1_800_000},
-		{`{"monitor_range": "all"}`, DefaultSpanMS},
-		{`{"monitor_range": 5}`, DefaultSpanMS},
-		{`{"monitor_span_ms": 120000, "monitor_range": "24h", "shared_range": "3h"}`, 120_000},
-	}
-	for _, c := range cases {
-		writeFile(t, dir, c.in)
-		d := mustOpen(t, dir).Snapshot()
-		if d.MonitorSpanMS != c.mon {
-			t.Errorf("%s -> %d, want %d", c.in, d.MonitorSpanMS, c.mon)
 		}
 	}
 }
 
-// 歷史畫面的顯示範圍不存於設定檔, 舊版的相關成員讀取時略過, 寫入後不再出現.
-func TestLoadIgnoresHistoryRange(t *testing.T) {
+// 舊設定檔含顯示範圍與時脈曲線時, 主機與其他設定完整讀入, 時脈曲線與其刻度被捨棄.
+func TestLoadLegacyClockCurvesAndSpan(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, `{
 	  "version": 1,
-	  "monitor_span_ms": 120000,
-	  "history_span_ms": 180000, "history_all": true, "history_range": "60m"
+	  "language": "zh-TW", "appearance": "dark", "cards_per_row": 3,
+	  "monitor_span_ms": 900000,
+	  "cpu_curves": ["util", "clock"],
+	  "curves": ["util", "mem", "clock_gpu"],
+	  "scale_curves": {"cpu": "clock", "gpu": "clock_gpu"},
+	  "hosts": [{"addr": "10.0.0.5", "port": 2222, "user": "alice"}, {"addr": "gpu02", "user": "bob"}]
 	}`)
 	s := mustOpen(t, dir)
-	if d := s.Snapshot(); d.MonitorSpanMS != 120_000 {
-		t.Errorf("monitor span = %d", d.MonitorSpanMS)
+	d := s.Snapshot()
+	if len(d.Hosts) != 2 || d.Hosts[0].ID() != "alice@10.0.0.5:2222" || d.Hosts[1].ID() != "bob@gpu02" {
+		t.Errorf("hosts = %+v", d.Hosts)
 	}
-	if err := s.SetMonitorSpan(150_000); err != nil {
-		t.Fatal(err)
+	if d.Language != LanguageTraditionalChinese || d.Appearance != AppearanceDark || d.CardsPerRow != 3 {
+		t.Errorf("other settings lost: %+v", d)
 	}
-	raw, err := os.ReadFile(s.Path())
-	if err != nil {
-		t.Fatal(err)
+	if want := []CPUCurve{CPUCurveUtil}; !reflect.DeepEqual(d.CPUCurves, want) {
+		t.Errorf("cpu curves = %v, want %v", d.CPUCurves, want)
 	}
-	for _, key := range []string{"history_span_ms", "history_all", "history_range"} {
-		if strings.Contains(string(raw), key) {
-			t.Errorf("rewritten file still has %s: %s", key, raw)
-		}
+	if want := []Curve{CurveUtil, CurveMem}; !reflect.DeepEqual(d.Curves, want) {
+		t.Errorf("curves = %v, want %v", d.Curves, want)
+	}
+	if d.ScaleCurves != (ScaleCurves{}) {
+		t.Errorf("scale curves = %+v, want empty", d.ScaleCurves)
 	}
 }
 
@@ -545,7 +492,7 @@ func TestLoadDropsRemovedCurves(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, `{"curves":["temp","util","sm_occupancy","power","sm_util","mem","fan","clock_mem","tensor_util","clock_gpu","util"]}`)
 	s := mustOpen(t, dir)
-	want := []Curve{CurveTemp, CurveUtil, CurveSMOcc, CurvePower, CurveSMUtil, CurveMem, CurveFan, CurveTensorUtil, CurveClockGPU}
+	want := []Curve{CurveTemp, CurveUtil, CurveSMOcc, CurvePower, CurveSMUtil, CurveMem, CurveFan, CurveTensorUtil}
 	if got := s.Snapshot().Curves; !reflect.DeepEqual(got, want) {
 		t.Errorf("curves = %v, want %v", got, want)
 	}
@@ -731,7 +678,7 @@ func TestConcurrentAccess(t *testing.T) {
 				if err := s.AddHost(HostConn{Addr: id, User: "u"}); err != nil {
 					t.Error(err)
 				}
-				s.SetMonitorSpan(60_000 + int64(i))
+				s.SetCardsPerRow(1 + i%MaxCardsPerRow)
 				s.SetProcsCollapsed("u@"+id, true)
 				s.SetHiddenDevices("u@"+id, HiddenDevices{GPUs: []int{g}})
 				s.SetLanguage(LanguageTraditionalChinese)
@@ -1048,7 +995,7 @@ func TestCardCurvesLoadDropsInvalidAndDuplicate(t *testing.T) {
 	if want := []SystemCurve{SystemCurveTasks, SystemCurvePressureIO}; !reflect.DeepEqual(d.SystemCurves, want) {
 		t.Errorf("system = %v, want %v", d.SystemCurves, want)
 	}
-	if want := []CPUCurve{CPUCurveClock, CPUCurveTemp}; !reflect.DeepEqual(d.CPUCurves, want) {
+	if want := []CPUCurve{CPUCurveTemp}; !reflect.DeepEqual(d.CPUCurves, want) {
 		t.Errorf("cpu = %v, want %v", d.CPUCurves, want)
 	}
 	if want := []MemoryCurve{MemoryCurveSwap, MemoryCurveRAM}; !reflect.DeepEqual(d.MemoryCurves, want) {
@@ -1099,17 +1046,20 @@ func TestScaleCurvesLoadAndSave(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, `{"scale_curves":{"system":"util","cpu":"clock","gpu":"fan"}}`)
 	s := mustOpen(t, dir)
-	if got, want := s.Snapshot().ScaleCurves, (ScaleCurves{CPU: CPUCurveClock, GPU: CurveFan}); got != want {
+	if got, want := s.Snapshot().ScaleCurves, (ScaleCurves{GPU: CurveFan}); got != want {
 		t.Errorf("scale curves = %+v, want %+v", got, want)
 	}
 
 	if err := s.SetScaleCurve(ScaleKindSystem, "tasks"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetScaleCurve(ScaleKindGPU, "clock_gpu"); err != nil {
+	if err := s.SetScaleCurve(ScaleKindCPU, "temp"); err != nil {
 		t.Fatal(err)
 	}
-	want := ScaleCurves{System: SystemCurveTasks, CPU: CPUCurveClock, GPU: CurveClockGPU}
+	if err := s.SetScaleCurve(ScaleKindGPU, "power"); err != nil {
+		t.Fatal(err)
+	}
+	want := ScaleCurves{System: SystemCurveTasks, CPU: CPUCurveTemp, GPU: CurvePower}
 	if got := mustOpen(t, dir).Snapshot().ScaleCurves; got != want {
 		t.Errorf("after reload = %+v, want %+v", got, want)
 	}
@@ -1117,7 +1067,7 @@ func TestScaleCurvesLoadAndSave(t *testing.T) {
 	for _, c := range []struct {
 		kind  ScaleKind
 		curve string
-	}{{ScaleKindSystem, "temp"}, {ScaleKindCPU, "util"}, {ScaleKindGPU, "util"}, {ScaleKindGPU, "clock_mem"}, {"memory", "ram"}, {ScaleKindCPU, ""}} {
+	}{{ScaleKindSystem, "temp"}, {ScaleKindCPU, "util"}, {ScaleKindGPU, "util"}, {ScaleKindGPU, "clock_mem"}, {ScaleKindGPU, "clock_gpu"}, {ScaleKindCPU, "clock"}, {"memory", "ram"}, {ScaleKindCPU, ""}} {
 		if err := s.SetScaleCurve(c.kind, c.curve); !errors.Is(err, ErrInvalidValue) {
 			t.Errorf("SetScaleCurve(%q, %q) = %v, want invalid", c.kind, c.curve, err)
 		}

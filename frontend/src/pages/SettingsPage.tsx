@@ -1,33 +1,22 @@
-import { useId, type ReactNode } from "react";
-import type { Appearance, Curve, Language, SizeUnits } from "../api/types";
-import { allCurves, curveColor } from "../chart/gpuSeries";
-import { allCPUCurves, allMemoryCurves, allSystemCurves, cpuCurveColor, memoryCurveColor, systemCurveColor } from "../chart/hostSeries";
+import { useId } from "react";
+import type { Appearance, Language, SizeUnits } from "../api/types";
 import { CloseIcon } from "../components/Icons";
 import { useT } from "../i18n";
 import {
   closeSettings,
   defaultCardsPerRow,
-  defaultCPUCurves,
-  defaultCurves,
   defaultLineWidth,
-  defaultMemoryCurves,
-  defaultSystemCurves,
   lineWidthStep,
   maxLineWidth,
   minLineWidth,
   setAppearance,
-  setCPUCurves,
-  setCurves,
   setLanguage,
   setCardsPerRow,
   setReadoutBars,
   setLineWidth,
-  setMemoryCurves,
   setSizeUnits,
-  setSystemCurves,
   settingsStore,
   useCardsPerRow,
-  useHostCurves,
   useReadoutBars,
   useLineWidth,
   useSizeUnits,
@@ -99,73 +88,11 @@ function Slider({
   );
 }
 
-// sameSet 判斷兩個清單的成員是否相同, 不計順序.
-function sameSet<T>(a: T[], b: T[]): boolean {
-  return a.length === b.length && a.every((x) => b.includes(x));
-}
-
-// CurveItem 為曲線清單的一項, 依序為勾選框, 色塊與曲線名稱. 每條曲線的顏色固定, 色塊因此不論勾選
-// 與否皆為該曲線的顏色, 勾選狀態由勾選框表示.
-function CurveItem({
-  id,
-  name,
-  color,
-  checked,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  name: string;
-  color: string | null;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  return (
-    <div className="curves-item">
-      <input id={id} type="checkbox" className="check" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-      <span className="curves-swatch" style={{ background: `var(${color ?? "--border-strong"})` }} />
-      <label htmlFor={id}>{name}</label>
-    </div>
-  );
-}
-
-// CurveGroup 為曲線一項的一組, 佔一個橫列: 左側為小卡的名稱, 右側為橫向排列, 放不下時換行的勾選
-// 清單.
-function CurveGroup({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <div role="group" aria-labelledby={id} className="curves-group">
-      <div id={id} className="curves-group-title">
-        {title}
-      </div>
-      <div className="curves-list">
-        {children}
-      </div>
-    </div>
-  );
-}
-
-// resetCurves 把四組曲線都恢復為預設值; CPU 小卡上加入的邏輯 CPU 不受影響.
-async function resetCurves(): Promise<void> {
-  await setSystemCurves(defaultSystemCurves);
-  await setCPUCurves(defaultCPUCurves);
-  await setMemoryCurves(defaultMemoryCurves);
-  await setCurves(defaultCurves);
-}
-
-// toggled 回傳把 c 加入 (on 為真, 排在最後, 即依勾選的先後) 或移出 list 後的清單.
-function toggled<T>(list: T[], c: T, on: boolean): T[] {
-  return on ? [...list.filter((x) => x !== c), c] : list.filter((x) => x !== c);
-}
-
-// SettingsPage 為設定頁面, 含外觀, 語言, 容量單位, 每列張數, 讀數長條, 曲線與曲線粗細七項, 選擇後
-// 立即生效並記住. 各項依作用範圍由大到小排列; 讀數長條, 曲線與曲線粗細皆只作用於裝置小卡的一部分,
-// 讀數位於曲線圖之上, 讀數長條因此排在曲線之前; 曲線決定畫哪些曲線, 曲線粗細決定曲線怎麼畫, 因此
-// 排在曲線之後. 曲線一項依裝置小卡的預設順序分為系統, CPU, 主記憶體與 GPU 四組.
-// 每列張數與曲線粗細以滑桿調整. 這兩項與曲線一項另有恢復預設值按鍵, 理由為滑桿不易剛好停在預設值,
-// 曲線的勾選項目多而記不得預設; 外觀, 容量單位與讀數長條按一下即可選回預設值, 語言沒有預設值,
-// 因此不設此按鍵.
+// SettingsPage 為設定頁面, 含外觀, 語言, 容量單位, 每列張數, 讀數長條與曲線粗細六項, 選擇後
+// 立即生效並記住. 各項依作用範圍由大到小排列; 讀數長條與曲線粗細皆只作用於裝置小卡的一部分,
+// 讀數位於曲線圖之上, 讀數長條因此排在曲線粗細之前. 曲線的勾選位於監看畫面與歷史畫面工具列的曲線按鍵.
+// 每列張數與曲線粗細以滑桿調整, 另有恢復預設值按鍵, 理由為滑桿不易剛好停在預設值; 外觀, 容量單位與
+// 讀數長條按一下即可選回預設值, 語言沒有預設值, 因此不設此按鍵.
 export function SettingsPage() {
   const t = useT();
   const appearance = useStore(settingsStore, (s) => s?.appearance) ?? "system";
@@ -179,15 +106,7 @@ export function SettingsPage() {
   const unitsID = useId();
   const cardsID = useId();
   const barsID = useId();
-  const curvesID = useId();
   const widthID = useId();
-  const curves = useStore(settingsStore, (s) => s?.curves) ?? defaultCurves;
-  const hostCurves = useHostCurves();
-  const curvesAtDefault =
-    sameSet(hostCurves.system, defaultSystemCurves) &&
-    sameSet(hostCurves.cpu, defaultCPUCurves) &&
-    sameSet(hostCurves.memory, defaultMemoryCurves) &&
-    sameSet(curves, defaultCurves);
   // 每列 1 張一定放得下, 不寫 "最多"; 2 張以上在裝置區寬度不足時會減少, 所選張數只是上限.
   const cardsTexts = cardsPerRowSteps.map((n) => (n === 1 ? t("cardsPerRow.one") : t("cardsPerRow.n", { n })));
   const widthTexts = lineWidthSteps.map((w) => t("lineWidth.value", { w: w.toFixed(1) }));
@@ -282,72 +201,6 @@ export function SettingsPage() {
                   {t(on ? "readoutBars.show" : "readoutBars.hide")}
                 </button>
               ))}
-            </div>
-          </div>
-          <div className="settings-row top curves-row">
-            <div className="settings-text">
-              <div id={curvesID} className="settings-title">
-                {t("monitor.curves")}
-              </div>
-              <div className="settings-hint">{t("settings.curvesHint")}</div>
-              <div className="curves-reset">
-                <button type="button" className="btn btn-sm" disabled={curvesAtDefault} onClick={() => void resetCurves()}>
-                  {t("settings.reset")}
-                </button>
-              </div>
-            </div>
-            <div role="group" aria-labelledby={curvesID} className="curves-groups">
-              <CurveGroup title={t("settings.curvesSystem")}>
-                {allSystemCurves.map((c) => (
-                  <CurveItem
-                    key={c}
-                    id={`curve-system-${c}`}
-                    name={t(`curveSys.${c}`)}
-                    color={systemCurveColor[c]}
-                    checked={hostCurves.system.includes(c)}
-                    onChange={(on) => void setSystemCurves(toggled(hostCurves.system, c, on))}
-                  />
-                ))}
-              </CurveGroup>
-              <CurveGroup title={t("settings.curvesCpu")}>
-                {allCPUCurves.map((c) => (
-                  <CurveItem
-                    key={c}
-                    id={`curve-cpu-${c}`}
-                    name={t(`curveCpu.${c}`)}
-                    color={cpuCurveColor[c]}
-                    checked={hostCurves.cpu.includes(c)}
-                    onChange={(on) => void setCPUCurves(toggled(hostCurves.cpu, c, on))}
-                  />
-                ))}
-              </CurveGroup>
-              <CurveGroup title={t("settings.curvesMemory")}>
-                {allMemoryCurves.map((c) => (
-                  <CurveItem
-                    key={c}
-                    id={`curve-memory-${c}`}
-                    name={t(`curveMem.${c}`)}
-                    color={memoryCurveColor[c]}
-                    checked={hostCurves.memory.includes(c)}
-                    onChange={(on) => void setMemoryCurves(toggled(hostCurves.memory, c, on))}
-                  />
-                ))}
-              </CurveGroup>
-              <CurveGroup title={t("settings.curvesGpu")}>
-                {allCurves.map((c) => {
-                  const checked = curves.includes(c);
-                  return (
-                    <CurveItem
-                      key={c}
-                      id={`curve-gpu-${c}`}
-                      name={t(`curve.${c}`)}
-                      color={curveColor[c]}
-                      checked={checked}
-                      onChange={(on) => void setCurves(toggled<Curve>(curves, c, on))}
-                    />
-                  );
-                })}
-              </CurveGroup>
             </div>
           </div>
           <div className="settings-row slider-item">

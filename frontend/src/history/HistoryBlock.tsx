@@ -79,7 +79,7 @@ function cpuPeakOf(maxima: RecordingMaxima | null | undefined, cpu: number): CPU
     return maxima;
   }
   const c = maxima.cpus.find((x) => x.id === cpu);
-  return { temp: c?.temp?.value ?? null, clock: c?.clock?.value ?? null };
+  return { temp: c?.temp?.value ?? null };
 }
 
 function sysPeakOf(maxima: RecordingMaxima | null | undefined): SystemPeak | null | undefined {

@@ -124,11 +124,12 @@ function Value({ id, pieces, na }: { id?: string; pieces: Piece[] | null; na?: b
 // Label 為讀數的標籤. swatch 為曲線顏色的 CSS 變數名稱, 提供時標籤前顯示該色的色塊, 表示此
 // 讀數為該曲線的讀數 (該裝置能畫成曲線者一律提供, 與是否勾選該曲線無關); 讀數因此兼作曲線圖的圖例.
 // curve 為該曲線的 key (見 chart/gpuSeries.ts 與 chart/hostSeries.ts), 與 swatch 一併提供, 以
-// data-curve 標示, 供裝置小卡於滑鼠移到標籤上時凸顯該曲線.
-function Label({ text, swatch, curve }: { text: string; swatch?: string | null; curve?: string }) {
+// data-curve 標示, 供裝置小卡於滑鼠移到標籤上時凸顯該曲線. 不能畫成曲線的讀數 (CLK) 沒有色塊與
+// curve; blank 為真時保留色塊的寬度為空白, 使其標籤與同欄其他標籤左緣對齊.
+function Label({ text, swatch, curve, blank }: { text: string; swatch?: string | null; curve?: string; blank?: boolean }) {
   return (
     <span className="readout-label" data-curve={curve}>
-      {swatch && <span className="readout-swatch" style={{ background: `var(${swatch})` }} />}
+      {swatch ? <span className="readout-swatch" style={{ background: `var(${swatch})` }} /> : blank && <span className="readout-swatch blank" />}
       {text}
     </span>
   );
@@ -195,12 +196,13 @@ function Gauge({ pct, color, segments }: { pct?: number; color?: string; segment
 }
 
 // Cell 為三欄網格的一格. id 於同一讀數區內區分各格, 供數值保留寬度 (見 Value); pieces 為數值.
-// wide 為真時跨兩欄. gauge 為該格的讀數長條, 沒有長條時為 null. swatch 與 curve 的意義同 Label.
+// wide 為真時跨兩欄. gauge 為該格的讀數長條, 沒有長條時為 null. swatch, curve 與 blank 的意義同 Label.
 function Cell({
   id,
   label,
   swatch,
   curve,
+  blank,
   pieces,
   wide,
   gauge,
@@ -209,13 +211,14 @@ function Cell({
   label: string;
   swatch?: string | null;
   curve?: string;
+  blank?: boolean;
   pieces: Piece[] | null;
   wide?: boolean;
   gauge?: ReactNode;
 }) {
   return (
     <span className={wide ? "readout-cell wide" : "readout-cell"}>
-      <Label text={label} swatch={swatch} curve={curve} />
+      <Label text={label} swatch={swatch} curve={curve} blank={blank} />
       <Value id={id} pieces={pieces} />
       {gauge}
     </span>
@@ -230,7 +233,8 @@ function pctGauge(on: boolean, pct: number | null, color: string): ReactNode {
 // GpuReadouts 為 GPU 小卡的讀數. 支援 GPM 的 GPU 依序為 UTIL, SM UTIL, SM OCC; TENSOR, MEM;
 // TEMP, POWER; FAN, CLK 四列, 不支援 GPM 的 GPU 為 UTIL, MEM; TEMP, POWER; FAN, CLK 三列, MEM 與
 // POWER 跨兩欄. gpu 為 undefined 時 (尚無取樣) 全部顯示 N/A. 能畫成曲線的讀數, 標籤前一律顯示該
-// 曲線固定顏色的色塊, 與是否勾選該曲線無關; 取不到記憶體總量時 MEM 不畫成曲線, 不顯示色塊.
+// 曲線固定顏色的色塊, 與是否勾選該曲線無關; 取不到記憶體總量時 MEM 不畫成曲線, 不顯示色塊; CLK 不能畫成
+// 曲線, 標籤前保留色塊寬度的空白.
 // 讀數長條畫於各使用率, MEM (依記憶體佔比) 與有功耗上限的 POWER (依功耗與上限的比例) 之下.
 // 數值保留的寬度: 百分比為 "100%", TEMP 為 3 位數, CLK 為 4 位數, MEM 見 memPieces; 有功耗上限的
 // POWER 寫成 "功耗/上限 W", 功耗一段保留上限的位數, 沒有上限時不設下限. 超出者依出現過的最長寫法.
@@ -288,7 +292,7 @@ export const GpuReadouts = memo(function GpuReadouts({ device, gpu }: { device: 
           gauge={pctGauge(bars, power !== null && powerMax ? (power / powerMax) * 100 : null, c.power)}
         />
         <Cell id="fan" label={t("readout.fan")} swatch={c.fan} curve="fan" pieces={pct(fan)} />
-        <Cell id="clock" label={t("readout.clock")} swatch={c.clock_gpu} curve="clock_gpu" pieces={mhzPieces(clock, t)} />
+        <Cell id="clock" label={t("readout.clock")} blank pieces={mhzPieces(clock, t)} />
       </div>
     </KeepContext.Provider>
   );
@@ -580,7 +584,7 @@ export const CpuReadouts = memo(function CpuReadouts({ cpu, reading, picks, max,
             gauge={pctGauge(bars, util, cpuCurveColor.util)}
           />
           {cpu.temp && <Cell id="temp" label={t("readout.temp")} swatch={cpuCurveColor.temp} curve="temp" pieces={celsiusPieces(temp, t)} />}
-          <Cell id="clock" label={t("readout.clock")} swatch={cpuCurveColor.clock} curve="clock" pieces={mhzPieces(clock, t)} />
+          <Cell id="clock" label={t("readout.clock")} blank pieces={mhzPieces(clock, t)} />
         </div>
       </KeepContext.Provider>
       <div className="lcpu-area" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>

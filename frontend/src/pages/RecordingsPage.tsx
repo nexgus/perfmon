@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { backend } from "../api/backend";
 import { serviceError } from "../api/errors";
 import type { RecordingFile, RecordingListing } from "../api/types";
-import { ArrowLeftIcon, ChevronRight, DeleteIcon } from "../components/Icons";
+import { ChevronRight, CloseIcon, DeleteIcon } from "../components/Icons";
 import { formatDateRange, formatDateTime, formatDuration, formatSize } from "../format";
 import { useT, type Translator } from "../i18n";
 import { isMac } from "../platform";
@@ -404,10 +404,6 @@ export function RecordingsPage() {
           <span className="toolbar-title">{t("sidebar.recordings")}</span>
         ) : (
           <>
-            <button type="button" className="btn btn-ghost" onClick={() => goTo(null)}>
-              <ArrowLeftIcon />
-              {t("recordings.allHosts")}
-            </button>
             <span className={`toolbar-title ellipsis${onSkipped ? "" : " mono"}`}>
               {onSkipped ? t("recordings.skippedTitle") : cur.slice(2)}
             </span>
@@ -415,6 +411,9 @@ export function RecordingsPage() {
             <button type="button" className="btn" disabled={deletable.length === 0} onClick={() => setConfirming(true)}>
               <DeleteIcon />
               {deletable.length > 0 ? t("recordings.deleteCount", { count: deletable.length }) : t("action.delete")}
+            </button>
+            <button type="button" className="icon-btn side-icon-btn toolbar-close" aria-label={t("action.close")} title={t("action.close")} onClick={() => goTo(null)}>
+              <CloseIcon size={14} />
             </button>
           </>
         )}
