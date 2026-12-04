@@ -320,6 +320,7 @@
   "history.maxFirstAt": "First occurred at {time}, {count} occurrences. Click to pin the first one.",
   "history.maxSelAt": "{gpu} {name} max {value}, occurrence {index} of {count}",
   "history.maxSelOnce": "{gpu} {name} max {value}, occurs once",
+  "history.maxDesc": "{gpu} {name} max {value}",
   "history.maxPrev": "Previous occurrence",
   "history.maxNext": "Next occurrence",
   "history.maxMarks": "{name} max occurrences",

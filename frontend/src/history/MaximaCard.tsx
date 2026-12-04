@@ -98,6 +98,40 @@ export function columnLegend(col: MaxColumn, d: DeviceInfo, t: Translator): stri
   return t(maxColumns.find((c) => c.id === col)?.legend ?? "legend.util");
 }
 
+// MaxSelInfo 為選取的最大值的說明: desc 為描述文字, full 為含出現處序號的完整文字 (供提示
+// 文字), count 為該最大值出現的處數.
+export interface MaxSelInfo {
+  desc: string;
+  full: string;
+  count: number;
+}
+
+// maxSelInfo 組出選取 sel 的說明; 選取的裝置不在 devices (顯示中的裝置) 之中, 或查不到該格的
+// 最大值時為 null.
+export function maxSelInfo(
+  sel: MaxSelection,
+  maxima: RecordingMaxima | null | undefined,
+  devices: DeviceInfo[],
+  units: SizeUnits,
+  t: Translator,
+): MaxSelInfo | null {
+  const m = findMax(maxima, sel.device, sel.column);
+  const d = devices.find((x) => x.key === sel.device);
+  if (!m || !d) {
+    return null;
+  }
+  const v = maxValueText(sel.column, m, d, units, t);
+  const n = m.runs.length;
+  const params = {
+    gpu: deviceLabel(d, t),
+    name: columnName(sel.column, d, t),
+    value: v.pct === null ? v.text : `${v.text} ${v.pct}`,
+    index: sel.index + 1,
+    count: n,
+  };
+  return { desc: t("history.maxDesc", params), full: t(n === 1 ? "history.maxSelOnce" : "history.maxSelAt", params), count: n };
+}
+
 // maxValueText 回傳最大值的文字, 格式與取整同裝置小卡的讀數, 三項時脈同曲線圖圖例的數值. 記憶體與 swap 另回傳佔比,
 // 取不到總量時為 null; 平均負載取一位小數; 壓力與程序與執行緒總數取整; 功耗不含上限.
 function maxValueText(col: MaxColumn, m: FieldMax, d: DeviceInfo, units: SizeUnits, t: Translator): { text: string; pct: string | null } {
@@ -149,9 +183,9 @@ export interface MaximaCardProps {
 
 // MaximaCard 為歷史畫面最上方的最大值卡片, 每個顯示中的裝置一列, 列出各欄位於整個記錄檔的
 // 最大值; 欄位不適用於該裝置的格留白. 數值為按鍵, 點選即把固定時刻設為該數值第一處出現的時刻,
-// 滑鼠停留時的提示文字為出現的時刻與點選的作用. 標題列右側於選取時為選取的項目, 出現處的序號與
-// 切換出現處的按鍵, 未選取時為空; 卡片收合時照常顯示. 卡片高度
-// 依內容, 所有裝置的列皆完整列出, 放大不會多看到任何內容, 因此沒有放大按鍵, 只能收合與展開.
+// 滑鼠停留時的提示文字為出現的時刻與點選的作用; 選取的格以底色與粗體標示. 選取的項目與切換
+// 出現處的按鍵位於工具列的固定時刻標籤 (見 PinTag), 標題列右側沒有內容. 卡片高度依內容, 所有
+// 裝置的列皆完整列出, 放大不會多看到任何內容, 因此沒有放大按鍵, 只能收合與展開.
 export const MaximaCard = memo(function MaximaCard({
   devices,
   allHidden,
@@ -165,58 +199,12 @@ export const MaximaCard = memo(function MaximaCard({
   const t = useT();
   const units = useSizeUnits();
 
-  const selMax = sel ? findMax(maxima, sel.device, sel.column) : undefined;
-  const selDevice = sel ? devices.find((d) => d.key === sel.device) : undefined;
-  let status;
-  if (sel && selMax && selDevice) {
-    const v = maxValueText(sel.column, selMax, selDevice, units, t);
-    const n = selMax.runs.length;
-    const params = {
-      gpu: deviceLabel(selDevice, t),
-      name: columnName(sel.column, selDevice, t),
-      value: v.pct === null ? v.text : `${v.text} ${v.pct}`,
-      index: sel.index + 1,
-      count: n,
-    };
-    const go = (k: number) => onPick({ ...sel, index: k }, selMax.runs[k][0]);
-    status = (
-      <span className="max-status on">
-        <span className="ellipsis">{t(n === 1 ? "history.maxSelOnce" : "history.maxSelAt", params)}</span>
-        {n > 1 && (
-          <>
-            <button
-              type="button"
-              className="max-nav"
-              title={t("history.maxPrev")}
-              aria-label={t("history.maxPrev")}
-              disabled={sel.index <= 0}
-              onClick={() => go(sel.index - 1)}
-            >
-              ‹
-            </button>
-            <button
-              type="button"
-              className="max-nav"
-              title={t("history.maxNext")}
-              aria-label={t("history.maxNext")}
-              disabled={sel.index >= n - 1}
-              onClick={() => go(sel.index + 1)}
-            >
-              ›
-            </button>
-          </>
-        )}
-      </span>
-    );
-  }
-
   const head = (
     <div className="procs-head">
       <button type="button" className="card-title" aria-expanded={!collapsed} onClick={() => onToggle(!collapsed)}>
         {collapsed ? <ChevronRight /> : <ChevronDown />}
         <span className="ellipsis">{t("history.maxTitle")}</span>
       </button>
-      {status}
     </div>
   );
 

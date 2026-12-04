@@ -47,7 +47,6 @@ import type { Zoom } from "../state/maximize";
 import { useStore } from "../state/store";
 import { columnLegend, findMax, MaximaCard } from "./MaximaCard";
 import { cpuReadingAt, historyFields, liveAt, loadAt, memoryAt, sampleGPU, systemAt } from "./readout";
-import { useMaxima } from "./useMaxima";
 import { useProcessesAt } from "./useProcessesAt";
 import { useSampleAt } from "./useSampleAt";
 
@@ -104,6 +103,8 @@ interface Shown {
 
 export interface HistoryBlockProps {
   info: RecordingInfo;
+  // maxima 為整個記錄檔的最大值; undefined 為查詢中, null 為查詢失敗.
+  maxima: RecordingMaxima | null | undefined;
   // from 與 to 為顯示範圍 (Unix 微秒).
   from: number;
   to: number;
@@ -116,8 +117,7 @@ export interface HistoryBlockProps {
   // 回報該處的時刻.
   pinned: number | null;
   onPin: (t: number) => void;
-  // maxSel 為最大值卡片的選取; onMaxPick 於點選最大值或切換出現處時回報新的選取與該處的
-  // 時刻. timeText 回傳時刻的文字, 格式同固定時刻標籤.
+  // maxSel 為最大值卡片的選取; onMaxPick 於點選最大值時回報新的選取與該處的時刻. timeText 回傳時刻的文字, 格式同固定時刻標籤.
   maxSel: MaxSelection | null;
   onMaxPick: (sel: MaxSelection, t: number) => void;
   timeText: (us: number) => string;
@@ -140,6 +140,7 @@ export interface HistoryBlockProps {
 // 出自同一個像素.
 export const HistoryBlock = memo(function HistoryBlock({
   info,
+  maxima,
   from,
   to,
   curves,
@@ -165,7 +166,6 @@ export const HistoryBlock = memo(function HistoryBlock({
   const hover = useStore(hoverStore, (h) => h.t);
   const onToggleProcs = useCallback((c: boolean) => void setProcessesCollapsed(info.host, c), [info.host]);
   const onToggleMaxima = useCallback((c: boolean) => void setMaximaCollapsed(info.host, c), [info.host]);
-  const maxima = useMaxima(info.path);
 
   const hidden = useHidden(info.host);
   const list = useMemo(() => deviceList(devices), [devices]);

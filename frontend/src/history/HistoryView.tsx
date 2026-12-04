@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { backend } from "../api/backend";
 import { serviceError } from "../api/errors";
 import type { RecordingInfo } from "../api/types";
 import type { ChartEdge } from "../chart/Chart";
 import type { ChartRange } from "../chart/RangeBar";
-import { ArrowLeftIcon, PinIcon } from "../components/Icons";
+import { ArrowLeftIcon } from "../components/Icons";
 import { formatClock, formatDateRange, formatDateTime, formatLength } from "../format";
 import { useT } from "../i18n";
 import {
@@ -18,13 +18,19 @@ import {
   settingsStore,
   showPage,
   uiStore,
+  useSizeUnits,
+  type DeviceKey,
   type MaxSelection,
 } from "../state/app";
 import { useMaximized, zoomShown, type Zoom } from "../state/maximize";
 import { useStore } from "../state/store";
 import { DeviceControls } from "../devices/DeviceControls";
-import { useHidden } from "../devices/model";
+import { deviceList, isHidden, useHidden } from "../devices/model";
 import { HistoryBlock } from "./HistoryBlock";
+import { HistoryTitle } from "./HistoryTitle";
+import { findMax, maxSelInfo } from "./MaximaCard";
+import { PinTag, type PinMax } from "./PinTag";
+import { useMaxima } from "./useMaxima";
 
 // 捲動範圍長度的下限 (微秒), 避免所開啟的記錄檔只有一筆記錄時長度為零.
 const minSpan = 1e6;
@@ -56,14 +62,41 @@ function useInfo(path: string | null): Loaded | null {
   return loaded;
 }
 
+// revealCard 以平滑捲動使內容區 content 捲動最小的量, 讓裝置 key 的小卡 (精簡狀態下為其精簡小卡)
+// 完整出現在可視範圍內: 已完整可見時不捲動; 小卡高於可視範圍時對齊小卡頂端. 小卡的位置以 DOM
+// 量測, 不假設其排列.
+function revealCard(content: HTMLElement, key: DeviceKey): void {
+  const card = Array.from(content.querySelectorAll<HTMLElement>(".card[data-key]")).find(
+    (el) => el.dataset.key === key && !el.classList.contains("dev-placeholder"),
+  );
+  if (!card) {
+    return;
+  }
+  const area = content.getBoundingClientRect();
+  const box = card.getBoundingClientRect();
+  const viewTop = area.top + content.clientTop;
+  const viewBottom = viewTop + content.clientHeight;
+  let delta = 0;
+  if (box.height > content.clientHeight || box.top < viewTop) {
+    delta = box.top - viewTop;
+  } else if (box.bottom > viewBottom) {
+    delta = box.bottom - viewBottom;
+  }
+  if (Math.abs(delta) >= 1) {
+    content.scrollBy({ top: delta, behavior: "smooth" });
+  }
+}
+
 function baseName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
 // HistoryView 為歷史畫面. 頂端為一列工具列, 由左至右為返回按鍵, 標題, 固定時刻的標籤 (有固定時刻
-// 時) 與裝置控制組, 固定時刻的標籤緊鄰裝置控制組的左側; 其下為開啟中記錄檔的最大值卡片, 裝置區與
-// 程序卡片. 該主機放大的卡片在畫面上時, 不顯示工具列, 內容區只有該卡片; 卡片的標題列最左端為與
-// 工具列相同的標題, 固定時刻的標籤移至其標題列的放大按鍵左側. 最大值卡片沒有放大按鍵.
+// 時) 與裝置控制組, 固定時刻的標籤緊鄰裝置控制組的左側; 有選取最大值時, 標籤左側加上選取的描述,
+// 切換出現處的按鍵與序號 (見 PinTag). 其下為開啟中記錄檔的最大值卡片, 裝置區與程序卡片. 該主機
+// 放大的卡片在畫面上時, 不顯示工具列, 內容區只有該卡片; 卡片的標題列最左端為與工具列相同的標題,
+// 固定時刻的標籤移至其標題列的放大按鍵左側. 最大值卡片沒有放大按鍵. 點選最大值卡片的數值或切換
+// 出現處後, 內容區捲動至目標裝置小卡完整可見 (見 revealCard).
 // 顯示範圍的長度與位置由每張曲線圖上方的顯示範圍指示器 (見 RangeBar), 曲線圖上的橫向滾動, 平移,
 // 縮放與選取時段調整. 捲動範圍為該記錄檔的開始時刻到結束時刻.
 export function HistoryView() {
@@ -121,6 +154,8 @@ export function HistoryView() {
   const info = loaded && "info" in loaded ? loaded.info : null;
   const maxed = useMaximized(info?.host ?? "");
   const hidden = useHidden(info?.host ?? "");
+  const maxima = useMaxima(info?.path ?? null);
+  const units = useSizeUnits();
   const min = info?.start ?? 0;
   const max = info?.end ?? 0;
   // 顯示範圍的長度最短 1 分鐘, 最長為捲動範圍的長度; 捲動範圍短於 1 分鐘時即為捲動範圍
@@ -287,6 +322,10 @@ export function HistoryView() {
   // pickMax 為最大值卡片的點選: 選取該格並固定至所選出現處的時刻 t. 顯示範圍的長度不變,
   // 平移至 t 位於正中央, 超出捲動範圍時停在邊界; 處於顯示全部狀態時不平移. 平移前停止
   // 慣性捲動.
+  const contentRef = useRef<HTMLDivElement>(null);
+  const pendingReveal = useRef<DeviceKey | null>(null);
+  const zoomed = useRef(false);
+  const [revealTick, setRevealTick] = useState(0);
   const pickMax = useCallback(
     (sel: MaxSelection, t: number) => {
       stopFling();
@@ -299,58 +338,66 @@ export function HistoryView() {
         }
       }
       selectHistoryMax(sel, t);
+      pendingReveal.current = sel.device;
+      setRevealTick((n) => n + 1);
     },
     [stopFling],
   );
+  // 點選或切換之後, 待版面更新 (目標小卡的圖例多一項, 高度可能改變) 再量測並捲動; 只由點選
+  // 與切換觸發, 選取狀態的其他變化, 重新渲染與關閉設定頁面等皆不捲動. 卡片放大時畫面上只有放
+  // 大的卡片, 不捲動.
+  useLayoutEffect(() => {
+    const key = pendingReveal.current;
+    pendingReveal.current = null;
+    if (key === null) {
+      return;
+    }
+    const id = requestAnimationFrame(() => {
+      const content = contentRef.current;
+      if (content && !zoomed.current) {
+        revealCard(content, key);
+      }
+    });
+    return () => cancelAnimationFrame(id);
+  }, [revealTick]);
 
   // 標題為記錄檔的主機名稱, user@addr 與起訖時刻; 讀取完成之前為 "History", 讀取失敗時為檔名.
-  let titleText = t("history.title");
-  let titleNode = <span className="toolbar-title">{titleText}</span>;
+  let title = <HistoryTitle text={t("history.title")} host={t("history.title")} />;
   if (info) {
     const host = info.devices?.hostname || info.host;
     const range = formatDateRange(info.start, info.end);
-    titleText = `${host} ${info.host} ${range}`;
-    titleNode = (
-      <>
-        <span className="toolbar-title">{host}</span>
-        <span className="history-title-detail">{info.host}</span>
-        <span className="history-title-detail">{range}</span>
-      </>
-    );
+    title = <HistoryTitle text={`${host} ${info.host} ${range}`} host={host} addr={info.host} range={range} />;
   } else if (loaded && path !== null) {
-    titleText = baseName(path);
-    titleNode = <span className="toolbar-title">{titleText}</span>;
+    title = <HistoryTitle text={baseName(path)} host={baseName(path)} />;
   }
 
-  const title = (
-    <span className="history-title" title={titleText}>
-      {titleNode}
-    </span>
-  );
-
-  // 固定時刻的標籤為圖釘圖示與時刻, 滑鼠停留時顯示完整說明. 一般排列時位於工具列, 卡片放大時
-  // 位於卡片的標題列.
-  const pinText = pinned !== null ? t("history.pinned", { time: edgeText(pinned) }) : "";
-  const pinTag = pinned !== null && (
-    <span className="pin-tag" title={pinText} aria-label={pinText}>
-      <PinIcon />
-      {edgeText(pinned)}
-      <button
-        type="button"
-        className="pin-tag-clear"
-        aria-label={t("history.clearPin")}
-        title={t("history.clearPin")}
-        onClick={() => setHistoryPinned(null)}
-      >
-        ✕
-      </button>
-    </span>
-  );
+  // 固定時刻的標籤, 有選取最大值時並含選取的描述與切換出現處的按鍵. 一般排列時位於工具列, 卡片
+  // 放大時位於卡片的標題列.
+  const shown = useMemo(() => (info ? deviceList(info.devices).filter((d) => !isHidden(hidden, d)) : []), [info, hidden]);
+  const selMax = useMemo((): PinMax | null => {
+    if (!maxSel) {
+      return null;
+    }
+    const m = maxSelInfo(maxSel, maxima, shown, units, t);
+    if (!m) {
+      return null;
+    }
+    const runs = findMax(maxima, maxSel.device, maxSel.column)?.runs ?? [];
+    return {
+      desc: m.desc,
+      full: m.full,
+      index: maxSel.index,
+      count: m.count,
+      onGo: (k) => runs[k] && pickMax({ ...maxSel, index: k }, runs[k][0]),
+    };
+  }, [maxSel, maxima, shown, units, t, pickMax]);
+  const pinTag = pinned !== null && <PinTag time={edgeText(pinned)} max={selMax} onClear={() => setHistoryPinned(null)} />;
 
   let zoom: Zoom | null = null;
   if (info && maxed && zoomShown(maxed, info.devices, hidden, compact)) {
     zoom = { ...maxed, source: title, controls: pinTag || null };
   }
+  zoomed.current = zoom !== null;
 
   return (
     <main className="main">
@@ -367,7 +414,7 @@ export function HistoryView() {
           </div>
         </>
       )}
-      <div className="content">
+      <div className="content" ref={contentRef}>
         {loaded === null && <div className="empty-note">{t("history.loading")}</div>}
         {loaded && "error" in loaded && (
           <div className="card card-note">
@@ -377,6 +424,7 @@ export function HistoryView() {
         {info && (
           <HistoryBlock
             info={info}
+            maxima={maxima}
             from={left}
             to={to}
             curves={curves}

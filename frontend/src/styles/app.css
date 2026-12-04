@@ -965,7 +965,7 @@ html.moving-card * {
 }
 
 .card-zoom-time {
-  flex: none;
+  flex: 0 1 auto;
   display: flex;
   align-items: center;
   gap: 8px 14px;
@@ -2270,51 +2270,6 @@ button.chart-legend-scale-icon:focus-visible {
   color: var(--text-2);
 }
 
-/* 標題列右側的選取狀態, 過長時截斷文字, 切換出現處的按鍵維持完整. */
-.max-status {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--text-2);
-  white-space: nowrap;
-}
-
-.max-status.on {
-  color: var(--text);
-}
-
-.max-nav {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 14px;
-  line-height: 1;
-}
-
-.max-nav:hover:not(:disabled) {
-  background: var(--accent-soft);
-}
-
-.max-nav:disabled {
-  opacity: 0.35;
-}
-
-.max-nav:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
 /* 對話框. */
 .overlay {
   position: fixed;
@@ -2740,13 +2695,15 @@ button.chart-legend-scale-icon:focus-visible {
 }
 
 /* 歷史畫面. */
-/* 固定時刻的標籤, 依序為圖釘圖示, 時刻與清除按鍵. */
+/* 固定時刻的標籤. 左欄為選取的最大值的描述 (沒有選取時沒有), 寬度不足時截斷, 不足以顯示約 4 個
+   字元時整段不顯示 (見 useFitHide); 右欄為其餘部分, 一律完整顯示, 依序為切換出現處的按鍵與序號,
+   分隔線, 圖釘圖示, 時刻與清除按鍵. 描述欄的最小寬度為 0, 因此標籤縮小時只有描述欄變窄. */
 .pin-tag {
-  display: inline-flex;
+  display: inline-grid;
+  grid-template-columns: minmax(0, auto) auto;
   align-items: center;
-  gap: 2px;
+  flex: 0 1 auto;
   height: 24px;
-  padding: 0 2px 0 10px;
   border-radius: 12px;
   background: var(--accent-soft);
   color: var(--text);
@@ -2755,14 +2712,31 @@ button.chart-legend-scale-icon:focus-visible {
   white-space: nowrap;
 }
 
-.pin-tag > svg {
-  margin-right: 3px;
+.pin-desc {
+  grid-column: 1;
+  min-width: 0;
+  margin: 0 0 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
+.pin-fixed {
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 2px 0 10px;
+}
+
+.pin-tag.has-max .pin-fixed {
+  padding-left: 4px;
+}
+
+.pin-nav,
 .pin-tag-clear {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
   width: 22px;
   height: 22px;
   padding: 0;
@@ -2774,58 +2748,94 @@ button.chart-legend-scale-icon:focus-visible {
   line-height: 1;
 }
 
+.pin-nav {
+  font-size: 22px;
+  font-weight: 600;
+  padding-bottom: 3px;
+  box-sizing: border-box;
+}
+
+.pin-nav:hover:not(:disabled),
 .pin-tag-clear:hover {
   background: color-mix(in srgb, var(--text) 18%, transparent);
 }
 
+.pin-nav:disabled {
+  opacity: 0.35;
+}
+
+.pin-nav:focus-visible,
 .pin-tag-clear:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-/* 歷史畫面的工具列不換行; 寬度不足時截斷標題, 固定時刻的標籤與裝置控制組維持完整. */
+/* 序號依處數的位數預留固定寬度並使用等寬數字, 序號變動時兩側的按鍵不移位. */
+.pin-index {
+  flex: none;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pin-sep {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  margin: 0 8px 0 6px;
+  background: var(--border-strong);
+}
+
+.pin-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* 歷史畫面的工具列不換行. 寬度不足時依序截斷標題中的 user@addr 與起訖時刻, 再截斷固定時刻標籤
+   上的描述; 標題的主機名稱, 標籤的其餘部分與裝置控制組維持完整. 標題區的基準寬度為 0, 只取得其他
+   項目之外剩餘的寬度, 至其最小寬度 (主機名稱的寬度) 為止, 之後才輪到標籤收縮. */
 .history-toolbar {
   flex-wrap: nowrap;
 }
 
-.history-toolbar > .pin-tag {
-  flex: none;
-}
-
-/* 歷史畫面工具列的標題. 此區填滿返回按鍵與固定時刻的標籤 (沒有時為裝置控制組) 之間的空間, 標題
-   過長時截斷而不使工具列換行. */
+/* 歷史畫面工具列的標題. 此區填滿返回按鍵與固定時刻的標籤 (沒有時為裝置控制組) 之間的空間; 其最小
+   寬度為內容的最小寬度, 即主機名稱的寬度. */
 .history-head {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 1 0;
   display: flex;
   align-items: center;
   gap: 8px 14px;
 }
 
+/* 標題, 三個欄依序為主機名稱, user@addr 與起訖時刻. 後兩欄的最小寬度為 0, 可截斷; 名稱的欄
+   寬為其內容寬度. 讀取完成之前與讀取失敗時 (.plain) 只有一個名稱, 過長時截斷. */
 .history-title {
   flex: 0 1 auto;
-  display: flex;
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, auto) minmax(0, auto);
   align-items: baseline;
-  gap: 6px 12px;
-  min-width: 0;
-  overflow: hidden;
   white-space: nowrap;
 }
 
-.history-title > * {
+.history-title.plain {
+  display: block;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* 標題過長時先截斷 user@addr 與起訖時刻, 主機名稱維持完整. */
-.history-title > .toolbar-title:not(:only-child) {
-  flex-shrink: 0;
-}
-
 .history-title-detail {
+  min-width: 0;
+  margin-left: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-2);
+}
+
+[data-fit-off] {
+  display: none;
 }
 
 .sr-only {
