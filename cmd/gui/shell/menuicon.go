@@ -11,8 +11,10 @@ import (
 	"golang.org/x/image/vector"
 )
 
-// 本檔繪製 Windows 主選單項目左側的圖示, 造型與 macOS 選單所用的 SF Symbols 同概念
-// (齒輪, 圓角方框內的 x, 折角文件, 圓圈內的 i), 為單一顏色, 線條粗細一致的線條圖示.
+// 本檔繪製 Windows 主選單項目左側的圖示, 設定, 授權條文與關於三者的造型與 macOS 選單所用
+// 的 SF Symbols 同概念 (齒輪, 折角文件, 圓圈內的 i). 結束圖示為箭頭自右側開口的方框穿出,
+// 不沿用 macOS 方框內的 x, 因為 x 在 Windows 上讀作關閉或取消. 圖示皆為單一顏色, 線條
+// 粗細一致的線條圖示.
 // SF Symbols 的授權只允許用於 Apple 平台, 故 Windows 的圖示自行繪製. 繪製函數與平台無關,
 // 可於任何平台產生圖片.
 
@@ -173,25 +175,6 @@ func (p *pen) path(pts []pt, closed bool) {
 	}
 }
 
-// roundRect 加入以中心線為準的圓角方框. 外緣與內緣各為一個圓角方形, 內緣反向繞行而挖
-// 空, 圓角處的線寬因此處處一致, 不會因逐段描線而在弧線與直邊接合處出現缺口.
-func (p *pen) roundRect(x0, y0, x1, y1, r float32) {
-	h := p.w / 2
-	p.poly(roundRectPoints(x0-h, y0-h, x1+h, y1+h, r+h), true)
-	p.poly(roundRectPoints(x0+h, y0+h, x1-h, y1-h, r-h), false)
-}
-
-// roundRectPoints 回傳圓角方形的輪廓取樣點.
-func roundRectPoints(x0, y0, x1, y1, r float32) []pt {
-	q := float32(math.Pi / 2)
-	var pts []pt
-	pts = append(pts, arc(x1-r, y0+r, r, -q, 0)...)
-	pts = append(pts, arc(x1-r, y1-r, r, 0, q)...)
-	pts = append(pts, arc(x0+r, y1-r, r, q, 2*q)...)
-	pts = append(pts, arc(x0+r, y0+r, r, 2*q, 3*q)...)
-	return pts
-}
-
 // lineW 以線寬 w 加入線段, 之後恢復原線寬.
 func (p *pen) lineW(a, b pt, w float32) {
 	old := p.w
@@ -238,23 +221,40 @@ func gearOutline(c float32, k float64) []pt {
 	return pts
 }
 
-// exit 為 Exit: 圓角方框內一個 x. 小尺寸的方框邊緣落在像素格上, x 縮小至與方框之間
-// 留有空隙.
+// exit 為 Exit: 右側開口的圓角方框, 一支水平箭頭自方框內向右穿出開口. 小尺寸的方框
+// 邊緣與箭身落在像素格上, 箭身所在的列為方框上下兩邊的正中間.
 func (p *pen) exit(n float32) {
+	var x0, x1, y0, y1, y, r, xs, xt, a float32
 	if p.small {
-		m := float32(1.5)
-		p.roundRect(m, m, n-m, n-m, 0.17*n)
-		a := p.snap(0.26 * n)
-		b := n - a
-		p.line(pt{a, a}, pt{b, b})
-		p.line(pt{b, a}, pt{a, b})
-		return
+		round := func(v float32) float32 { return float32(math.Round(float64(v))) }
+		y = p.snap(n/2 - 0.5)
+		h := round(0.31 * n)
+		y0, y1 = y-h, y+h
+		x0 = p.snap(0.15 * n)
+		x1 = x0 + round(0.5*n)
+		r = round(0.14 * n)
+		xs = x0 + round(0.25*n)
+		xt = n - 1.5
+		a = round(0.19 * n)
+	} else {
+		y = n / 2
+		x0 = 0.14*n + p.w/2
+		y0 = 0.16*n + p.w/2
+		y1 = n - y0
+		x1 = 0.6 * n
+		r = 0.15 * n
+		xs = 0.38 * n
+		xt = n - 0.1*n - p.w/2
+		a = 0.17 * n
 	}
-	m := 0.14*n + p.w/2
-	p.roundRect(m, m, n-m, n-m, 0.2*n)
-	a, b := 0.37*n, 0.63*n
-	p.line(pt{a, a}, pt{b, b})
-	p.line(pt{b, a}, pt{a, b})
+	q := float32(math.Pi / 2)
+	bracket := []pt{{x1, y0}}
+	bracket = append(bracket, arc(x0+r, y0+r, r, 3*q, 2*q)...)
+	bracket = append(bracket, arc(x0+r, y1-r, r, 2*q, q)...)
+	bracket = append(bracket, pt{x1, y1})
+	p.path(bracket, false)
+	p.line(pt{xs, y}, pt{xt, y})
+	p.path([]pt{{xt - a, y - a}, {xt, y}, {xt - a, y + a}}, false)
 }
 
 // document 為 Third-Party Licenses: 右上角折角的文件, 內有兩條橫線. 最下一條橫線與文件
