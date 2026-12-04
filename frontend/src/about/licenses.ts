@@ -127,19 +127,25 @@ function titleVariants(license: string, group: LicenseText[]): void {
   group.forEach((lt, i) => (lt.title = i === 0 ? license : `${license} (${i + 1})`));
 }
 
-// byName 依元件名稱排序, 不分大小寫, 名稱只有大小寫不同時再依原字串. 以字元碼比較,
+// compareNames 比較兩個名稱, 不分大小寫, 只有大小寫不同時再依原字串. 以字元碼比較,
 // 不用 localeCompare, 以免語系的排序規則忽略 "@" 等符號.
-function byName(a: LicenseEntry, b: LicenseEntry): number {
-  const la = a.name.toLowerCase();
-  const lb = b.name.toLowerCase();
+function compareNames(a: string, b: string): number {
+  const la = a.toLowerCase();
+  const lb = b.toLowerCase();
   if (la !== lb) {
     return la < lb ? -1 : 1;
   }
-  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// byName 依元件名稱排序, 規則見 compareNames.
+function byName(a: LicenseEntry, b: LicenseEntry): number {
+  return compareNames(a.name, b.name);
 }
 
 // buildLicenseView 整理授權清單. 直接引用與間接引用兩張表各自把 Go, npm 與其他素材合在
-// 一起, 依元件名稱排序 (見 byName). 授權全文依第一個引用它的元件的順序排列, 直接引用在前.
+// 一起, 依元件名稱排序 (見 byName). 授權全文依標題排序, 每份全文的著作權聲明依元件名稱
+// 排序, 規則皆同 compareNames.
 export function buildLicenseView(d: LicenseData): LicenseView {
   const texts: LicenseText[] = [];
   const byKey = new Map<string, LicenseText>();
@@ -163,6 +169,10 @@ export function buildLicenseView(d: LicenseData): LicenseView {
     if (group.length > 1) {
       titleVariants(license, group);
     }
+  }
+  texts.sort((a, b) => compareNames(a.title, b.title));
+  for (const lt of texts) {
+    lt.notices.sort((a, b) => compareNames(a.name, b.name));
   }
   const toComponent = ({ entry, text }: { entry: LicenseEntry; text: LicenseText }): Component => ({
     name: entry.name,

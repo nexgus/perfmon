@@ -89,7 +89,18 @@ func (s *Shell) Attach(app *application.App) {
 	if runtime.GOOS == "darwin" {
 		app.Menu.Set(s.appMenu())
 	}
+	if runtime.GOOS == "windows" {
+		// 系統的深淺色變更時重建選單, 使圖示顏色與 Wails 重繪的選單底色一致.
+		app.Event.OnApplicationEvent(events.Windows.SystemThemeChanged, func(*application.ApplicationEvent) {
+			if w := s.main.Load(); w != nil {
+				w.SetMenu(s.windowMenu())
+			}
+		})
+	}
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		if runtime.GOOS == "darwin" {
+			s.applyMenuIcons()
+		}
 		s.openMain()
 		go s.iconLoop()
 		s.kickIcon()
@@ -149,6 +160,7 @@ func (s *Shell) UIChanged(ui backend.UISettings) {
 	switch runtime.GOOS {
 	case "darwin":
 		s.app.Menu.Set(s.appMenu())
+		s.applyMenuIcons()
 	case "windows":
 		if w := s.main.Load(); w != nil {
 			w.SetMenu(s.windowMenu())

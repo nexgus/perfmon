@@ -19,6 +19,15 @@ func (s *Shell) item(key string, onClick func()) *application.MenuItem {
 	return application.NewMenuItem(s.text(key)).OnClick(func(*application.Context) { onClick() })
 }
 
+// withIcon 於 size 大於 0 時為項目設定 kind 圖示, dark 為 true 時使用深色選單的顏色.
+// 只有 Windows 的選單使用圖片, 其他平台的 size 為 0.
+func withIcon(it *application.MenuItem, kind menuIconKind, size int, dark bool) *application.MenuItem {
+	if size > 0 {
+		it.SetBitmap(menuIconPNG(kind, size, dark))
+	}
+	return it
+}
+
 func separator() *application.MenuItem { return application.NewMenuItemSeparator() }
 
 // appMenu 為 macOS 的選單列, 依序為 Remote System Monitor, Edit, Window, Help.
@@ -69,17 +78,19 @@ func (s *Shell) appMenu() *application.Menu {
 	)
 }
 
-// windowMenu 為 Windows 主視窗頂端的選單, 依序為 File 與 Help.
+// windowMenu 為 Windows 主視窗頂端的選單, 依序為 File 與 Help. 四個項目附圖示, 邊長於
+// 建立選單時依系統設定決定, 顏色依選單的深淺色決定.
 func (s *Shell) windowMenu() *application.Menu {
+	size, dark := s.menuIconSize(), s.menuIsDark()
 	file := application.NewMenuFromItems(
-		s.item("menu.settings", s.ShowSettings),
+		withIcon(s.item("menu.settings", s.ShowSettings), menuIconSettings, size, dark),
 		separator(),
-		s.item("menu.exit", s.Quit),
+		withIcon(s.item("menu.exit", s.Quit), menuIconExit, size, dark),
 	)
 	help := application.NewMenuFromItems(
-		s.item("menu.licenses", func() { s.OpenAbout(TabLicenses) }),
+		withIcon(s.item("menu.licenses", func() { s.OpenAbout(TabLicenses) }), menuIconLicenses, size, dark),
 		separator(),
-		s.item("menu.about", func() { s.OpenAbout(TabAbout) }),
+		withIcon(s.item("menu.about", func() { s.OpenAbout(TabAbout) }), menuIconAbout, size, dark),
 	)
 	return application.NewMenuFromItems(
 		application.NewSubmenu(s.text("menu.file"), file),
