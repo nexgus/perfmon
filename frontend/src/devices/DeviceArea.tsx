@@ -572,11 +572,18 @@ function naturalTop(top: HTMLElement): number {
 // CHART_SHARE 為曲線圖佔小卡總高度的比例.
 const CHART_SHARE = 3 / 5;
 
-// fitReadouts 設定放大的裝置小卡的讀數放大倍率 (上段的 --readout-scale, 見 .dev-top). 倍率為小卡
-// 內容寬度與最小寬度 (DEV_CARD_MIN) 的小卡內容寬度之比 (記憶體小卡另以 RAM 分項排成一行所需的
-// 寬度為下限, 見下述), 讀數因此與最小寬度時同樣填滿小卡的寬度.
-// 讀數與圖例的高度隨倍率等比例增加, 倍率因此另以曲線圖不小於小卡總高度的 CHART_SHARE 為限; 受
-// 此限制時讀數未填滿的寬度由讀數網格的各欄平分. 倍率不小於 1. 讀數與圖例的高度大致與倍率成正比,
+// READOUT_REF_HEIGHT 與 READOUT_SCALE_MAX 決定放大的裝置小卡的讀數放大倍率. 倍率為小卡高度除以
+// READOUT_REF_HEIGHT, 讀數因此約佔小卡高度的固定比例, 至多為 READOUT_SCALE_MAX, 使很大的螢幕 (例如
+// 電視牆) 上的文字不致大到不合理. READOUT_REF_HEIGHT 使視窗 1000x740 (側欄收合) 時倍率約為 1.25.
+// 倍率不依寬度計算, 因為依寬度填滿時一般視窗的文字已過大; 讀數由讀數網格的各欄平分寬度而填滿.
+const READOUT_REF_HEIGHT = 575;
+const READOUT_SCALE_MAX = 2.5;
+
+// fitReadouts 設定放大的裝置小卡的讀數放大倍率 (上段的 --readout-scale, 見 .dev-top). 倍率依小卡
+// 的高度而定 (見 READOUT_REF_HEIGHT). 讀數放大後須放得下小卡的寬度, 倍率因此不大於小卡內容寬度與
+// 最小寬度 (DEV_CARD_MIN) 的小卡內容寬度之比 (記憶體小卡另以 RAM 分項排成一行所需的寬度為下限,
+// 見下述). 讀數與圖例的高度隨倍率等比例增加, 倍率因此另以曲線圖不小於小卡總高度的 CHART_SHARE
+// 為限. 讀數未填滿的寬度由讀數網格的各欄平分. 倍率不小於 1. 讀數與圖例的高度大致與倍率成正比,
 // 但倍率較小時可用的寬度相對較寬, 邏輯 CPU 小格與 RAM 分項的換行可能減少, 因此先以正比換算出
 // 受限時的倍率, 再實際設定倍率量測上段的高度, 以二分法找出符合限制的最大倍率.
 // 小卡的可用高度於倍率為 1, 且上段高度與曲線圖列軌道的最小值 (--top-h, --chart-track) 暫時歸零時
@@ -598,8 +605,8 @@ function fitReadouts(card: HTMLElement, top: HTMLElement): void {
     rows.style.setProperty("--top-h", saved[0]);
     rows.style.setProperty("--chart-track", saved[1]);
   }
-  // RAM 分項於最小寬度的小卡可能恰好放不下一行而換行; 放大時以其排成一行所需的寬度為下限, 使
-  // 放大的讀數不因些微的差距而留下單獨換行的一項.
+  // RAM 分項於最小寬度的小卡可能恰好放不下一行而換行; 以其排成一行所需的寬度為下限, 使倍率受
+  // 寬度限制時, 放大的讀數不因些微的差距而留下單獨換行的一項.
   let base = DEV_CARD_MIN - sides;
   for (const parts of top.querySelectorAll<HTMLElement>(".ram-parts")) {
     const kids = [...parts.children] as HTMLElement[];
@@ -618,7 +625,7 @@ function fitReadouts(card: HTMLElement, top: HTMLElement): void {
     top.style.setProperty("--readout-scale", String(s));
     return items.filter((el) => el !== head).reduce((h, el) => h + el.getBoundingClientRect().height, 0);
   };
-  const max = Math.max(1, byWidth);
+  const max = Math.max(1, Math.min(READOUT_SCALE_MAX, byWidth, height / READOUT_REF_HEIGHT));
   const atMax = scaledAt(max);
   if (atMax <= room) {
     return;
