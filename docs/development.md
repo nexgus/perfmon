@@ -79,6 +79,17 @@ cd ~/perfmon
 bash scripts/setup-go-env.sh
 ```
 
+### 3.6 安裝 gopls
+
+gopls 是 Go 官方的語言伺服器 (language server), 建置腳本以它檢查 Go 程式碼, 檢查的範圍與 VS Code 問題清單所列者相同. 以 `go install` 安裝的程式位於 `~/go/bin`, Go 的官方安裝檔不會把這個目錄加入終端機的搜尋路徑 (PATH), 因此安裝後一併加入:
+
+```sh
+go install golang.org/x/tools/gopls@latest
+echo 'export PATH="$PATH:$HOME/go/bin"' >> ~/.zprofile
+```
+
+重新開啟終端機後, `gopls version` 須顯示 `golang.org/x/tools/gopls` 開頭的版本號碼. VS Code 的 Go 擴充功能已安裝過 gopls 時, 同樣位於 `~/go/bin`, 仍須確認該目錄已在搜尋路徑中.
+
 ## 4. 設定 graphify (選用)
 
 graphify 把原始碼整理成知識圖譜 (knowledge graph), 讓 Claude Code 查詢程式結構時不必逐一讀取原始碼檔案.
@@ -167,6 +178,8 @@ bash build.sh --all --release
 
 再次建置時, 腳本會先把 `bin/` 內的舊產出依版本搬到 `bin/archive/<版本>/`, 再產生新的產出.
 
+建置 GUI 之前, 腳本會以 gopls 檢查 Go 程式碼 (檢查方式見第 6 節). gopls 回報任何診斷時, 腳本列出診斷並中止建置, 此時 `bin/` 內只有已建好的遠端程式.
+
 ## 6. 測試
 
 執行 Go 測試:
@@ -177,3 +190,12 @@ go test ./...
 ```
 
 執行前須已完成第 3.5 節的設定.
+
+以 gopls 檢查 Go 程式碼:
+
+```sh
+cd ~/perfmon
+bash scripts/gopls-check.sh
+```
+
+這道指令檢查全部受版本控管的 Go 檔案, 列出 info 等級以上的診斷, 有任何診斷時以失敗結束. 執行前須已完成第 3.6 節的安裝, 並至少執行過一次第 5 節的建置, 因為 Go 程式內嵌的前端產出與遠端程式由建置產生, 缺少時 gopls 會回報找不到檔案.

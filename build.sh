@@ -14,9 +14,11 @@
 # ~/Library/Logs/Remote System Monitor-diag/, 在 Windows 為 %LocalAppData%\Remote System Monitor\diag\.
 # 除錯版的兩個 GUI 執行檔與三個安裝包, 檔名皆在完整版本字串之後加上 -debug.
 #
-# 建置順序為遠端程式, 前端與第三方授權清單, GUI 執行檔, 最後打包. GUI 以
+# 建置順序為遠端程式, 前端與第三方授權清單, gopls 檢查, GUI 執行檔, 最後打包. GUI 以
 # go:embed 內嵌剛建好的遠端程式. 第三方授權清單每次建置皆重新產生, 寫入
-# frontend/src/third-party-licenses.json, 產生過程不需網路.
+# frontend/src/third-party-licenses.json, 產生過程不需網路. gopls 檢查由
+# scripts/gopls-check.sh 進行, 有任何診斷即中止建置; 檢查須在 go:embed 所需的檔案皆已
+# 產生之後進行, 故排在 GUI 執行檔之前.
 #
 # 產出放 bin/, 檔名帶完整版本字串 x.y.z[-stage.N]+<commit>[-dirty]:
 #   rsysmon-<完整版本>-linux-amd64.bin
@@ -302,6 +304,7 @@ function build_msi {
 
 require_command go
 require_command npm
+require_command gopls
 if [ "$BUILD_ALL" = 1 ]; then
     ensure_wixl
 fi
@@ -338,6 +341,8 @@ else
     echo "Third-party license list updated, rebuilding frontend..."
     build_frontend "$NPM_LIST"
 fi
+
+bash scripts/gopls-check.sh
 
 echo "Building GUI (darwin/arm64)..."
 GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 \

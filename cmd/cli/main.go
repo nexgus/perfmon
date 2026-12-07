@@ -1,7 +1,11 @@
+//go:build !windows
+
 // Command rsysmon 為部署在遠端主機上的 GPU, CPU 與記憶體取樣程式, 由本機 GUI 上傳並啟動.
 //
 // 不帶 --loop 時輸出一行 devices 與 --steps 行 sample 後結束, 供手動除錯;
 // 帶 --loop 時持續取樣, 由 stdin 的指令控制, 供 GUI 使用. 所有輸出一律英文.
+// 本程式只為 linux 建置, 所引用的 rsm/internal/gpu 排除 Windows, 故本程式亦以建置標籤
+// 排除 Windows; macOS 仍可建置, 以便執行測試.
 package main
 
 import (

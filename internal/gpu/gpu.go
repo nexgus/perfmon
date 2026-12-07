@@ -1,8 +1,11 @@
+//go:build !windows
+
 // Package gpu 取得本機 GPU 的靜態資訊與即時取樣, 供遠端程式 rsysmon 使用.
 //
 // NVIDIA 以 NVML 取得, NVML 於執行期以 purego 載入, 找不到即略過; AMD 與
 // Intel 讀取 sysfs 與 /proc/<pid>/fdinfo. 不需要 root, 也不變更任何系統設定.
-// 本套件只用於 linux 目標, GUI 不引用.
+// 本套件只用於 linux 目標, GUI 不引用. 以建置標籤排除 Windows, 因 purego 在 Windows 上
+// 沒有 Dlopen 與 Dlsym; macOS 仍可建置, 以便執行測試.
 package gpu
 
 import (

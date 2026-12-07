@@ -28,6 +28,16 @@
 bash scripts/setup-go-env.sh
 ```
 
+## gopls-check.sh
+
+以 gopls 檢查全部受版本控管的 Go 檔案, 範圍為 info 等級以上的診斷, 與 VS Code 問題清單所列者相同. 有任何診斷時列出並以失敗結束. 由 `build.sh` 於建置 GUI 之前呼叫, 有診斷即中止建置; 修改 Go 程式後也可單獨執行.
+
+gopls check 即使回報診斷, 結束碼仍為 0, 故本腳本以 gopls 的輸出是否為空判定結果. Go 程式以 go:embed 內嵌的前端產出與遠端程式由 `build.sh` 產生, 不受版本控管, 因此須至少建置過一次才能單獨執行.
+
+```bash
+bash scripts/gopls-check.sh
+```
+
 ## product_commit.sh
 
 印出最後一次改動產品路徑的 commit, 由 `build.sh` 與 `release.sh` 呼叫, 不需手動執行. 產品路徑為內容會進入產出的路徑, 清單寫在本腳本內; 新增此類路徑時須同步更新該清單. 只改動文件等非產品路徑的 commit 不改變建置產出檔名中的 commit hash, 因此不需重新建置即可發布.
