@@ -68,7 +68,7 @@ eval "$(/opt/homebrew/bin/brew shellenv zsh)"
 
 ### 3.4 確認版本
 
-`go version` 須顯示 1.26 以上, 此為 `go.mod` 的要求. `node --version` 須顯示 18 版或 20 以上, 此為前端建置工具 Vite 的要求.
+`go version` 須顯示 1.26 以上, 此為 `go.mod` 的要求. `node --version` 須顯示 20.19 以上的 20 版, 或 22.12 以上, 此為前端建置工具 Vite 的要求.
 
 ### 3.5 設定 Go 的 macOS 最低版本
 
@@ -159,10 +159,7 @@ cd ~/perfmon
 bash build.sh --all --release
 ```
 
-建置過程中, npm 可能顯示下列兩類訊息. 這兩類訊息不影響建置, 不需處理:
-
-- 提示有套件存在安全性弱點 (`vulnerabilities`), 並建議執行 `npm audit fix --force`. 請勿執行該指令, 該指令會變更本專案鎖定的套件版本.
-- 以 `npm warn install-scripts` 開頭的數行警告.
+每次建置時, 腳本都會以 `npm audit` 檢查前端相依套件是否有已公告的安全性弱點 (vulnerability). 有弱點, 或因無法連線而無法完成檢查時, 建置照常完成, 腳本在輸出最後的產出清單之下以 `WARNING:` 開頭列出完整報告, 其中包含套件名稱, 弱點說明與修正版本. 弱點公告隨時可能新增, 即使原始碼沒有修改, 也可能在某次建置出現警告. 修正方式為在 `frontend/package.json` 升級該套件並重新建置; 請勿執行報告中建議的 `npm audit fix --force`, 該指令只升級有弱點的套件, 直接安裝不相容的主要版本, 不會一併調整依賴它的其他套件.
 
 產出皆位於 `bin/` 目錄, 檔名中的 `<版本>` 由版本號碼與 commit 代碼組成, 例如 `0.1.0+5edbe3e`. 工作目錄有尚未 commit 的修改時, 版本後方會再加上 `-dirty`. 下表列出發行版的檔名, 除錯版的 GUI 執行檔與安裝包另在版本之後加上 `-debug`, 例如 `rsm-<版本>-debug-darwin-arm64`.
 

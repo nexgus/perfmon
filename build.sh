@@ -20,6 +20,9 @@
 # scripts/gopls-check.sh 進行, 有任何診斷即中止建置; 檢查須在 go:embed 所需的檔案皆已
 # 產生之後進行, 故排在 GUI 執行檔之前.
 #
+# 每次建置皆以 npm audit 檢查前端相依套件的弱點. 弱點公告隨時可能新增, 故只警告不中止
+# 建置; 有弱點或無法完成檢查時, 於建置結束後在產出清單之下列出完整報告.
+#
 # 產出放 bin/, 檔名帶完整版本字串 x.y.z[-stage.N]+<commit>[-dirty]:
 #   rsysmon-<完整版本>-linux-amd64.bin
 #   rsm-<完整版本>-darwin-arm64
@@ -173,14 +176,27 @@ function ensure_wixl {
     brew install msitools
 }
 
-# ensure_npm_deps 於 node_modules 不存在或比 package-lock.json 舊時以 npm ci 安裝.
+# ensure_npm_deps 於 node_modules 不存在或比 package-lock.json 舊時以 npm ci 安裝. 弱點
+# 由 check_npm_audit 每次建置檢查, 安裝時不輸出弱點摘要與募款提示.
 function ensure_npm_deps {
     if [ -f frontend/node_modules/.package-lock.json ] \
         && ! [ frontend/package-lock.json -nt frontend/node_modules/.package-lock.json ]; then
         return
     fi
     echo "Installing frontend dependencies (npm ci)..."
-    (cd frontend && npm ci)
+    (cd frontend && npm ci --no-audit --no-fund)
+}
+
+# check_npm_audit 以 npm audit 檢查前端相依套件的弱點. 有弱點或無法完成檢查時 npm audit
+# 以非 0 結束, 此時把報告存入 NPM_AUDIT, 於建置結束後列出.
+NPM_AUDIT=""
+function check_npm_audit {
+    local out
+    echo "Checking frontend dependencies (npm audit)..."
+    if out=$(cd frontend && npm audit 2>&1); then
+        return
+    fi
+    NPM_AUDIT=$out
 }
 
 # archive_old_outputs 將 bin/ 內的舊產出依檔名中的版本段搬至
@@ -309,6 +325,7 @@ if [ "$BUILD_ALL" = 1 ]; then
     ensure_wixl
 fi
 ensure_npm_deps
+check_npm_audit
 go mod download
 go -C scripts/licgen mod download
 go -C scripts/syso mod download
@@ -385,4 +402,10 @@ if [ "$BUILD_ALL" = 1 ]; then
     for f in "$APP_OUT" "$PKG_OUT" "$MSI_OUT"; do
         echo "  $f"
     done
+fi
+
+if [ -n "$NPM_AUDIT" ]; then
+    echo
+    echo "WARNING: npm audit reported vulnerabilities in the frontend dependencies, or could not run:"
+    printf '%s\n' "$NPM_AUDIT" | sed 's/^/  /'
 fi
