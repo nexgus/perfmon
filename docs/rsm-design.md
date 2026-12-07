@@ -982,7 +982,7 @@ darkMediaQuery.addEventListener("change", (event: MediaQueryListEvent) => {
 - 來源為 WiX XML 範本 `msi/gui.wxs.in`, 建置腳本以 sed 替換 `@VERSION@` (純數字) 與 `@WINEXE@` (`bin/` 內 Windows 版 GUI 執行檔的檔名, 除錯版含 `-debug`) 後產出 `msi/gui.wxs`, 產出檔不入版控.
 - UpgradeCode 為固定 GUID, 寫定後不得變更, 變更即視為另一產品.
 - ProductCode 設為 `*`, 每次編譯自動產生新 GUID, 搭配 MajorUpgrade 達成安裝新版自動移除舊版; AllowSameVersionUpgrades 設 yes 允許同版本覆蓋, 降級維持拒絕.
-- 安裝範圍 perUser, 不需管理員權限, 安裝目錄為 `%LOCALAPPDATA%\Programs\<廠商>\<產品名>`. 廠商為 Augustus Chen, 產品名為 Remote System Monitor. UpgradeCode 沿用更名前的值, 使安裝新版時移除更名前的舊版.
+- 安裝範圍 perUser, 不需管理員權限, 安裝目錄為 `%LOCALAPPDATA%\Programs\github.com.nexgus\Remote System Monitor`. 廠商 (Manufacturer) 為 github.com/nexgus, 顯示於 "新增或移除程式"; Windows Installer 的資料夾名稱不得含 `/`, 故廠商資料夾與開始功能表捷徑的登錄機碼 `HKCU\Software\github.com.nexgus\Remote System Monitor` 改以 github.com.nexgus 命名. UpgradeCode 沿用更名前的值, 使安裝新版時移除更名前的舊版.
 - REINSTALLMODE 設 amus, 強制重寫所有檔案, 避免升級時無版本檔案被判定不必複製, 隨後又被舊產品移除.
 - 於 "新增或移除程式" 顯示的圖示為 `assets/icon/rsm.ico`, 由 `<Icon>` 元素內嵌並以 ARPPRODUCTICON 指定.
 - 只建立開始功能表捷徑, 不建立桌面捷徑. 開始功能表的捷徑直接置於程式清單, 不另設資料夾. wixl 不支援 `<UI>` 元素, 無法在安裝過程詢問使用者, 故捷徑不做成可勾選項.- Windows 需 WebView2 執行期, Windows 10 / 11 內建.

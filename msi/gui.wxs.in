@@ -11,8 +11,10 @@
   AllowSameVersionUpgrades 允許同版本覆蓋, 降級維持拒絕.
 
   安裝範圍為 perUser, 不需管理員權限, 安裝目錄為
-  %LOCALAPPDATA%\Programs\Augustus Chen\Remote System Monitor\. 只建立開始功能表捷徑,
-  不建立桌面捷徑; wixl 不支援 <UI> 元素, 無法在安裝過程讓使用者勾選.
+  %LOCALAPPDATA%\Programs\github.com.nexgus\Remote System Monitor\. Manufacturer 為
+  github.com/nexgus, 但 Windows Installer 的資料夾名稱不得含 /, 故廠商資料夾與登錄機碼
+  改以 github.com.nexgus 命名. 只建立開始功能表捷徑, 不建立桌面捷徑; wixl 不支援 <UI>
+  元素, 無法在安裝過程讓使用者勾選.
 
   圖示檔路徑相對於 build.sh 執行 wixl 時的工作目錄 (專案根目錄). ARPPRODUCTICON
   指定 "新增或移除程式" 顯示的圖示.
@@ -22,14 +24,14 @@
            Name="Remote System Monitor"
            Language="1033"
            Version="@VERSION@"
-           Manufacturer="Augustus Chen"
+           Manufacturer="github.com/nexgus"
            UpgradeCode="1A00FEFE-A2C3-4154-9FD9-E9A8DBE91FC2">
 
     <Package InstallerVersion="500"
              Compressed="yes"
              InstallScope="perUser"
              Description="Remote System Monitor"
-             Manufacturer="Augustus Chen" />
+             Manufacturer="github.com/nexgus" />
 
     <MajorUpgrade AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
@@ -49,7 +51,7 @@
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
         <Directory Id="ProgramsFolder" Name="Programs">
-          <Directory Id="VendorFolder" Name="Augustus Chen">
+          <Directory Id="VendorFolder" Name="github.com.nexgus">
             <Directory Id="INSTALLDIR" Name="Remote System Monitor">
               <Component Id="RsmExe" Guid="*" Win64="yes">
                 <File Id="RsmExe"
@@ -70,7 +72,7 @@
                     Target="[INSTALLDIR]rsm.exe"
                     WorkingDirectory="INSTALLDIR" />
           <RegistryValue Root="HKCU"
-                         Key="Software\Augustus Chen\Remote System Monitor"
+                         Key="Software\github.com.nexgus\Remote System Monitor"
                          Name="start_menu_shortcut"
                          Type="integer"
                          Value="1"
