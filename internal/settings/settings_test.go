@@ -1207,3 +1207,87 @@ func TestLineWidth(t *testing.T) {
 		t.Errorf("line width changed by rejected values: %v", got)
 	}
 }
+
+// TestRecordingsHostAndExportImage 確認記錄檔畫面展開的主機與匯出圖片內容的預設值, 讀寫,
+// 不合法值的處理, 以及主機識別改變時的轉移.
+func TestRecordingsHostAndExportImage(t *testing.T) {
+	dir := t.TempDir()
+	s := mustOpen(t, dir)
+	d := s.Snapshot()
+	if d.RecordingsHost != "" || d.ExportImage != (ExportImage{true, true, true, true, true}) {
+		t.Fatalf("defaults %q %+v", d.RecordingsHost, d.ExportImage)
+	}
+	if err := s.AddHost(HostConn{Addr: "h1", User: "u"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddHost(HostConn{Addr: "h2", User: "u"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRecordingsHost("u@h1"); err != nil {
+		t.Fatal(err)
+	}
+	ei := ExportImage{Host: true, Address: false, TimeRange: true, Description: false, Readouts: false}
+	if err := s.SetExportImage(ei); err != nil {
+		t.Fatal(err)
+	}
+	d = mustOpen(t, dir).Snapshot()
+	if d.RecordingsHost != "u@h1" || d.ExportImage != ei {
+		t.Fatalf("reloaded %q %+v", d.RecordingsHost, d.ExportImage)
+	}
+
+	// 編輯主機不搬移記錄檔, 因此識別改變時不轉移; 刪除主機亦不影響.
+	if err := s.UpdateHost("u@h2", HostConn{Addr: "h3", User: "u"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Snapshot().RecordingsHost; got != "u@h1" {
+		t.Fatalf("after editing another host %q", got)
+	}
+	if err := s.UpdateHost("u@h1", HostConn{Addr: "h1", User: "u", Port: 2222}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Snapshot().RecordingsHost; got != "u@h1" {
+		t.Fatalf("after rename %q", got)
+	}
+	if err := s.RemoveHost("u@h1:2222"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Snapshot().RecordingsHost; got != "u@h1" {
+		t.Fatalf("after removal %q", got)
+	}
+	if err := s.SetRecordingsHost(RecordingsHostSkipped); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustOpen(t, dir).Snapshot().RecordingsHost; got != RecordingsHostSkipped {
+		t.Fatalf("skipped card %q", got)
+	}
+	if err := s.SetRecordingsHost(""); err != nil || s.Snapshot().RecordingsHost != "" {
+		t.Fatalf("collapse all %v", err)
+	}
+
+	// 缺少的成員為 true, 型別不符者為預設值.
+	for content, want := range map[string]ExportImage{
+		`{"export_image":{"address":false}}`:                             {true, false, true, true, true},
+		`{"export_image":{"host":"no","readouts":false,"time_range":0}}`: {true, true, true, true, false},
+		`{"export_image":[false],"recordings_host":5}`:                   {true, true, true, true, true},
+		`{"export_image":null,"recordings_host":null}`:                   {true, true, true, true, true},
+		`{"export_image":{"host":false,"address":false,"time_range":false,"description":false,"readouts":false},"recordings_host":"x@y"}`: {},
+	} {
+		dir := t.TempDir()
+		writeFile(t, dir, content)
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatalf("%s: %v", content, err)
+		}
+		d := s.Snapshot()
+		if d.ExportImage != want {
+			t.Errorf("%s: export image %+v, want %+v", content, d.ExportImage, want)
+		}
+		wantHost := ""
+		if strings.Contains(content, `"x@y"`) {
+			wantHost = "x@y"
+		}
+		if d.RecordingsHost != wantHost {
+			t.Errorf("%s: recordings host %q", content, d.RecordingsHost)
+		}
+	}
+}

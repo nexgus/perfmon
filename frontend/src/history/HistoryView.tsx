@@ -5,12 +5,15 @@ import type { RecordingInfo } from "../api/types";
 import type { ChartEdge } from "../chart/Chart";
 import type { ChartRange } from "../chart/RangeBar";
 import { ArrowLeftIcon } from "../components/Icons";
+import { TrimDialog } from "../dialogs/TrimDialog";
+import { imageFileName, renderDeviceArea, toPNG } from "../export/exportImage";
 import { formatClock, formatDateRange, formatDateTime, formatLength } from "../format";
 import { useT } from "../i18n";
 import {
   choicesStore,
   defaultCurves,
   historyStore,
+  reportOperationFailure,
   selectHistoryMax,
   setHistoryLeft,
   setHistoryPinned,
@@ -18,6 +21,7 @@ import {
   settingsStore,
   showPage,
   uiStore,
+  useExportImage,
   useSizeUnits,
   type DeviceKey,
   type MaxSelection,
@@ -27,10 +31,11 @@ import { useStore } from "../state/store";
 import { DeviceControls } from "../devices/DeviceControls";
 import { deviceList, isHidden, useHidden } from "../devices/model";
 import { revealCard } from "../devices/reveal";
-import { HistoryBlock } from "./HistoryBlock";
+import { HistoryBlock, type HistoryDataStatus } from "./HistoryBlock";
 import { HistoryTitle } from "./HistoryTitle";
 import { findMax, maxSelInfo } from "./MaximaCard";
 import { PinTag, type PinMax } from "./PinTag";
+import { ExportCardButton, RecordOps, type ButtonState } from "./RecordOps";
 import { useMaxima } from "./useMaxima";
 
 // 捲動範圍長度的下限 (微秒), 避免所開啟的記錄檔只有一筆記錄時長度為零.
@@ -68,10 +73,11 @@ function baseName(path: string): string {
 }
 
 // HistoryView 為歷史畫面. 頂端為一列工具列, 由左至右為返回按鍵, 標題, 固定時刻的標籤 (有固定時刻
-// 時) 與裝置控制組, 固定時刻的標籤緊鄰裝置控制組的左側; 有選取最大值時, 標籤左側加上選取的描述,
+// 時), 記錄檔操作組 (裁剪與匯出圖片, 見 RecordOps) 與裝置控制組, 固定時刻的標籤緊鄰記錄檔操作組的
+// 左側; 有選取最大值時, 標籤左側加上選取的描述,
 // 切換出現處的按鍵與序號 (見 PinTag). 其下為開啟中記錄檔的最大值卡片, 裝置區與程序卡片. 該主機
 // 放大的卡片在畫面上時, 不顯示工具列, 內容區只有該卡片; 卡片的標題列最左端為與工具列相同的標題,
-// 固定時刻的標籤移至其標題列的放大按鍵左側. 最大值卡片沒有放大按鍵. 點選最大值卡片的數值或切換
+// 固定時刻的標籤移至其標題列的放大按鍵左側, 裝置小卡另有匯出圖片按鍵 (位於曲線按鍵左側); 裁剪按鍵不顯示. 最大值卡片沒有放大按鍵. 點選最大值卡片的數值或切換
 // 出現處後, 上部捲動至目標裝置小卡完整可見 (見 revealCard).
 // 顯示範圍的長度與位置由每張曲線圖上方的顯示範圍指示器 (見 RangeBar), 曲線圖上的橫向滾動, 平移,
 // 縮放與選取時段調整. 捲動範圍為該記錄檔的開始時刻到結束時刻.
@@ -89,6 +95,10 @@ export function HistoryView() {
   const pinned = useStore(historyStore, (h) => h.pinned);
   const maxSel = useStore(historyStore, (h) => h.maxSel);
   const loaded = useInfo(path);
+  const exportOptions = useExportImage();
+  // 顯示範圍內曲線資料的狀況, 決定裁剪與匯出圖片按鍵可否按下.
+  const [status, setStatus] = useState<HistoryDataStatus>({ ready: false, samples: 0 });
+  const [trimOpen, setTrimOpen] = useState(false);
 
   // 有固定時刻且畫面上沒有對話框與設定頁面時, Esc 清除固定時刻. 以擷取階段監聽, 使對話框自己的
   // Esc 處理先關閉對話框之前即可判斷. 曲線圖選取時段時的 Esc 只取消選取: 選取中, 或
@@ -367,9 +377,60 @@ export function HistoryView() {
   }, [maxSel, maxima, shown, units, t, pickMax]);
   const pinTag = pinned !== null && <PinTag time={edgeText(pinned)} max={selMax} onClear={() => setHistoryPinned(null)} />;
 
+  // 裁剪與匯出圖片按鍵的狀態; 停用時提示文字為原因. 記錄檔尚未讀取完成時優先說明讀取中.
+  const loading = info === null || !status.ready;
+  const trimState: ButtonState = loading
+    ? { disabled: true, tip: t("history.stillLoading") }
+    : all
+      ? { disabled: true, tip: t("history.trimZoomFirst") }
+      : status.samples === 0
+        ? { disabled: true, tip: t("history.trimNoData") }
+        : { disabled: false, tip: t("history.trim") };
+  const exportState: ButtonState = loading
+    ? { disabled: true, tip: t("history.stillLoading") }
+    : compact
+      ? { disabled: true, tip: t("history.exportChartsFirst") }
+      : { disabled: false, tip: t("history.export") };
+
+  // 匯出圖片: 把裝置區目前的樣子存成 PNG, 以系統的存檔視窗選擇位置; 使用者取消時不做任何事.
+  const exporting = useRef(false);
+  const doExport = useCallback(async () => {
+    const area = document.querySelector<HTMLElement>(".device-area");
+    if (!info || !area || exporting.current) {
+      return;
+    }
+    exporting.current = true;
+    try {
+      const host = info.devices?.hostname || info.host;
+      const canvas = await renderDeviceArea(area, {
+        title: {
+          host: exportOptions.host ? host : "",
+          address: exportOptions.address ? info.host : "",
+          range: exportOptions.time_range ? formatDateRange(left, to) : "",
+          description: exportOptions.description ? info.description : "",
+        },
+        readouts: exportOptions.readouts,
+      });
+      await backend.saveImage(toPNG(canvas), imageFileName(host, left));
+    } catch (err) {
+      reportOperationFailure("", serviceError(err));
+    } finally {
+      exporting.current = false;
+    }
+  }, [info, exportOptions, left, to]);
+
   let zoom: Zoom | null = null;
   if (info && maxed && zoomShown(maxed, info.devices, hidden, compact)) {
-    zoom = { ...maxed, source: title, controls: pinTag || null };
+    const controls =
+      maxed.card === "device" ? (
+        <>
+          {pinTag}
+          <ExportCardButton state={exportState} onExport={() => void doExport()} />
+        </>
+      ) : (
+        pinTag || null
+      );
+    zoom = { ...maxed, source: title, controls };
   }
   zoomed.current = zoom !== null;
 
@@ -384,6 +445,7 @@ export function HistoryView() {
             </button>
             <span className="history-head">{title}</span>
             {pinTag}
+            <RecordOps trim={trimState} onTrim={() => setTrimOpen(true)} exporting={exportState} onExport={() => void doExport()} />
             <DeviceControls hostID={info?.host ?? ""} devices={info?.devices ?? null} />
           </div>
         </>
@@ -415,9 +477,11 @@ export function HistoryView() {
             onZoom={zoomBy}
             cursorDate={!sameDay}
             zoom={zoom}
+            onStatus={setStatus}
           />
         )}
       </div>
+      {trimOpen && info && <TrimDialog info={info} from={left} to={to} maxima={maxima} onCancel={() => setTrimOpen(false)} />}
     </main>
   );
 }

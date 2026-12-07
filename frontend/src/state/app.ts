@@ -9,6 +9,7 @@ import type {
   ConnectError,
   CPUCurve,
   Curve,
+  ExportImage,
   HiddenDevices,
   HostConn,
   HostKeyPrompt,
@@ -70,8 +71,10 @@ export interface OperationError {
 // 固定時刻時一併解除. all 為是否處於顯示全部狀態, 開啟記錄檔時為真; spanMS 為不處於顯示
 // 全部狀態時顯示範圍的長度 (毫秒). 顯示範圍的位置與長度, pinned 與 maxSel 皆只存在於開啟
 // 中的記錄檔, 不存入設定檔, 也不帶到下一次開啟.
+// reload 為遞增的編號, 檔案內容改變 (裁剪後) 或讀取被中斷時加一, 歷史畫面據此整個重新建立.
 export interface HistoryState {
   path: string | null;
+  reload: number;
   left: number | null;
   all: boolean;
   spanMS: number;
@@ -115,22 +118,21 @@ export const liveStore = new Store<Record<string, Live>>({});
 export const settingsStore = new Store<SettingsData | null>(null);
 export const choicesStore = new Store<Choices | null>(null);
 export const uiStore = new Store<UIState>({ page: "monitor", settingsOpen: false, selected: null });
-const closedHistory: HistoryState = { path: null, left: null, all: true, spanMS: 300_000, pinned: null, maxSel: null };
+const closedHistory: HistoryState = { path: null, reload: 0, left: null, all: true, spanMS: 300_000, pinned: null, maxSel: null };
 export const historyStore = new Store<HistoryState>(closedHistory);
 
 export const monitorTabsStore = new Store<MonitorTabsState>({ kept: new Set(), leaving: new Set(), opening: new Set() });
 
-// RecordingsListState 為記錄檔清單離開後仍保留的狀態, 只存在於程式執行期間, 不存入設定檔.
-// selected 為各主機選取的檔案路徑. host 為目前所在的主機, 即第二層顯示其檔案清單者: 主機的識別
-// 為 "h:" 加主機名稱, 無法開啟的檔案為 "s"; null 為第一層 (主機清單). scrollTop 為離開清單時
-// 內容區的捲動位置.
+// RecordingsListState 為記錄檔畫面離開後仍保留的狀態, 只存在於程式執行期間, 不存入設定檔.
+// selected 為各主機選取的檔案路徑. scrollTop 為離開畫面時內容區的捲動位置. sole 為裁剪完成後
+// 待套用的選取: 該主機的檔案中只選取 path 那一個, 於記錄檔畫面讀得清單後套用並清除.
 export interface RecordingsListState {
   selected: ReadonlySet<string>;
-  host: string | null;
   scrollTop: number;
+  sole: { host: string; path: string } | null;
 }
 
-export const recordingsListStore = new Store<RecordingsListState>({ selected: new Set(), host: null, scrollTop: 0 });
+export const recordingsListStore = new Store<RecordingsListState>({ selected: new Set(), scrollTop: 0, sole: null });
 export const connectErrorsStore = new Store<ConnectError[]>([]);
 export const operationErrorsStore = new Store<OperationError[]>([]);
 // promptsStore 只存輸入要求的說明 (主機, 種類, 次數), 不含輸入的值.
@@ -836,9 +838,8 @@ export function selectHost(id: string): void {
   uiStore.update((u) => ({ ...u, page: "monitor", settingsOpen: false, selected: id }));
 }
 
-// showRecordings 為側欄 "記錄檔" 的行為: 顯示記錄檔清單的第一層 (主機清單).
+// showRecordings 為側欄 "記錄檔" 的行為: 顯示記錄檔畫面並關閉設定頁面.
 export function showRecordings(): void {
-  recordingsListStore.update((r) => (r.host === null ? r : { ...r, host: null, scrollTop: 0 }));
   showPage("recordings");
 }
 
@@ -846,6 +847,35 @@ export function showRecordings(): void {
 export function openRecording(path: string): void {
   historyStore.set({ ...closedHistory, path });
   showPage("history");
+}
+
+// reopenTrimmed 於裁剪完成後讓歷史畫面改為顯示 path (host 主機的檔案): 顯示範圍為整個檔案, 固定時刻
+// 與最大值的選取清除, 歷史畫面整個重新建立; 由歷史畫面返回時, 該檔案為其主機卡片中唯一選取的列.
+export function reopenTrimmed(host: string, path: string): void {
+  recordingsListStore.update((r) => ({ ...r, sole: { host, path } }));
+  historyStore.update((h) => ({ ...closedHistory, path, reload: h.reload + 1 }));
+}
+
+// reloadHistory 使歷史畫面整個重新建立, 其餘狀態不變; 用於進行中的讀取已被中斷時.
+export function reloadHistory(): void {
+  historyStore.update((h) => ({ ...h, reload: h.reload + 1 }));
+}
+
+// setRecordingsHost 記住記錄檔畫面展開的主機卡片, 見 SettingsData.recordings_host.
+export function setRecordingsHost(host: string): Promise<void> {
+  return saveSetting("recordings_host", host, () => backend.setRecordingsHost(host));
+}
+
+// setExportImage 設定匯出的圖片包含的內容.
+export function setExportImage(v: ExportImage): Promise<void> {
+  return saveSetting("export_image", v, () => backend.setExportImage(v));
+}
+
+const allExport: ExportImage = { host: true, address: true, time_range: true, description: true, readouts: true };
+
+// useExportImage 回傳匯出的圖片包含的內容; 設定尚未載入時為全部勾選, 與預設值相同.
+export function useExportImage(): ExportImage {
+  return useStore(settingsStore, (s) => s?.export_image) ?? allExport;
 }
 
 export function setHistoryLeft(left: number): void {

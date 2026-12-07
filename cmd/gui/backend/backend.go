@@ -192,7 +192,8 @@ func toErr(err error) error {
 		return me
 	case errors.Is(err, history.ErrActiveFile):
 		return &monitor.Error{Code: monitor.CodeActive, Message: err.Error()}
-	case errors.Is(err, history.ErrOutsideHistory), errors.Is(err, settings.ErrInvalidValue):
+	case errors.Is(err, history.ErrOutsideHistory), errors.Is(err, settings.ErrInvalidValue),
+		errors.Is(err, recording.ErrNoSamples):
 		return &monitor.Error{Code: monitor.CodeInvalid, Message: err.Error()}
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, settings.ErrHostNotFound):
 		return &monitor.Error{Code: monitor.CodeNotFound, Message: err.Error()}
@@ -350,9 +351,10 @@ func sshConfigDefaults(addr string, lookup func(string) (sshconn.ConfigDefaults,
 // RecordingInfo 為記錄檔的說明區內容與起訖時刻.
 type RecordingInfo struct {
 	Path string `json:"path"`
-	// Host 為說明區的 host 成員.
-	Host    string           `json:"host"`
-	Devices protocol.Devices `json:"devices"`
+	// Host 為說明區的 host 成員, Description 為說明區的描述 (沒有描述時為空字串).
+	Host        string           `json:"host"`
+	Description string           `json:"description"`
+	Devices     protocol.Devices `json:"devices"`
 	// Start 與 End 為第一筆與最後一筆記錄的時刻 (Unix 微秒); HasData 為假時
 	// 兩者皆為說明區的 t_wall_0.
 	Start   int64 `json:"start"`

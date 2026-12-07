@@ -13,7 +13,7 @@ import { MonitorView } from "./monitor/MonitorView";
 import { HistoryView } from "./history/HistoryView";
 import { RecordingsPage } from "./pages/RecordingsPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { uiStore } from "./state/app";
+import { historyStore, uiStore } from "./state/app";
 import { useStore } from "./state/store";
 
 // App 為主視窗: 左側為固定側欄, 右側為主區域, 主區域依側欄的選擇顯示監看畫面,
@@ -21,6 +21,7 @@ import { useStore } from "./state/store";
 export default function App() {
   const page = useStore(uiStore, (u) => u.page);
   const settingsOpen = useStore(uiStore, (u) => u.settingsOpen);
+  const historyReload = useStore(historyStore, (h) => h.reload);
   const [form, setForm] = useState<{ host: HostStatus | null } | null>(null);
   const [deleting, setDeleting] = useState<HostStatus | null>(null);
   const onAdd = useCallback(() => setForm({ host: null }), []);
@@ -34,7 +35,7 @@ export default function App() {
         <div className="main-base">
           {page === "monitor" && <MonitorView />}
           {page === "recordings" && <RecordingsPage />}
-          {page === "history" && <HistoryView />}
+          {page === "history" && <HistoryView key={historyReload} />}
         </div>
         {settingsOpen && <SettingsPage />}
       </div>

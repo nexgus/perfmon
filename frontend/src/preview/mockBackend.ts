@@ -33,6 +33,8 @@ import type {
   ReadingSeries,
   SeriesData,
   SettingsData,
+  ExportImage,
+  TrimMode,
 } from "../api/types";
 
 const GiB = 1024 ** 3;
@@ -235,6 +237,17 @@ function hiddenParam(v: string): HiddenDevices {
   return h;
 }
 
+function exportImageParam(): ExportImage {
+  const off = (params.get("exportoff") ?? "").split(",");
+  return {
+    host: !off.includes("host"),
+    address: !off.includes("address"),
+    time_range: !off.includes("time_range"),
+    description: !off.includes("description"),
+    readouts: !off.includes("readouts"),
+  };
+}
+
 const settings: SettingsData = {
   version: 1,
   window: { width: 1280, height: 800, has_position: false, x: 0, y: 0 },
@@ -283,6 +296,10 @@ const settings: SettingsData = {
           ? { "sweetener@10.90.20.55": { gpus: [1], no_gpu: true, user: "", command: "" } }
           : {},
   no_key_setup_prompt: [],
+  // 記錄檔畫面展開的主機卡片不預先設定, 由網址參數 rhost 於畫面上展開. exportoff 為匯出圖片不含的項目,
+  // 以逗號分隔, 例如 host,description,readouts.
+  recordings_host: "",
+  export_image: exportImageParam(),
 };
 
 const choices: Choices = {
@@ -896,6 +913,7 @@ interface MockRecording {
   size: number;
   active: boolean;
   gaps: QueryGap[];
+  description: string;
 }
 
 function at(y: number, mo: number, d: number, h: number, mi: number, sec: number): number {
@@ -904,41 +922,58 @@ function at(y: number, mo: number, d: number, h: number, mi: number, sec: number
 
 const MB = 1024 * 1024;
 
-function rec(host: string, file: string, start: number, end: number, sizeMB: number, active = false, gaps: QueryGap[] = []): MockRecording {
-  return { path: `/data/history/${host}/${file}.perfrec`, host, start, end, size: Math.round(sizeMB * MB), active, gaps };
+function rec(host: string, file: string, start: number, end: number, sizeMB: number, active = false, gaps: QueryGap[] = [], description = ""): MockRecording {
+  return { path: `/data/history/${host}/${file}.perfrec`, host, start, end, size: Math.round(sizeMB * MB), active, gaps, description };
 }
 
 const sw = "sweetener@10.90.20.55";
 const al = "alice@gpu-lab-02";
 const bo = "bob@render-farm";
 const er = "erin@build-01";
+const fr = "frank@dgx-20";
 const recordings: MockRecording[] = scenario === "empty" ? [] : [
-  rec(sw, "20261105-091240", at(2026, 11, 5, 9, 12, 40), at(2026, 11, 5, 14, 32, 40), 1.0, true),
+  rec(sw, "20261105-091240", at(2026, 11, 5, 9, 12, 40), at(2026, 11, 5, 14, 32, 40), 1.0, true, [], "Nightly baseline run, no other jobs"),
   rec(sw, "20261104-200211", at(2026, 11, 4, 20, 2, 11), at(2026, 11, 4, 23, 47, 30), 0.7, false, [
     { start: at(2026, 11, 4, 21, 15, 0), end: at(2026, 11, 4, 21, 19, 12), reason: "disconnect", message: "connection timed out" },
-  ]),
-  rec(sw, "20261103-083002", at(2026, 11, 3, 8, 30, 2), at(2026, 11, 4, 18, 11, 54), 6.2),
+  ], "ResNet-50 訓練，batch 256，混合精度"),
+  rec(sw, "20261103-083002", at(2026, 11, 3, 8, 30, 2), at(2026, 11, 4, 18, 11, 54), 6.2, false, [], "資料前處理壓力測試，8 個 worker"),
   rec(sw, "20261028-100517", at(2026, 10, 28, 10, 5, 17), at(2026, 11, 2, 22, 40, 9), 241.9),
-  rec(sw, "20261027-164451", at(2026, 10, 27, 16, 44, 51), at(2026, 10, 27, 19, 2, 33), 18.5),
+  rec(sw, "20261027-164451", at(2026, 10, 27, 16, 44, 51), at(2026, 10, 27, 19, 2, 33), 18.5, false, [], "驅動程式 570.86 升級後的回歸測試，三張 GPU 同時執行推論與訓練工作並比較升級前後的效能差異，另記錄風扇轉速與功耗是否有異常，共執行三輪，每輪間隔十分鐘"),
   rec(al, "20261105-135803", at(2026, 11, 5, 13, 58, 3), at(2026, 11, 5, 14, 32, 3), 0.2, true),
   rec(al, "20261104-210540", at(2026, 11, 4, 21, 5, 40), at(2026, 11, 4, 22, 10, 2), 0.3),
   rec(al, "20261030-090012", at(2026, 10, 30, 9, 0, 12), at(2026, 11, 3, 17, 26, 45), 131.1),
   rec(bo, "20261101-112035", at(2026, 11, 1, 11, 20, 35), at(2026, 11, 2, 7, 48, 10), 12.8),
   rec(er, "20261105-100000", at(2026, 11, 5, 10, 0, 0), at(2026, 11, 5, 12, 0, 0), 3.4),
+  rec(fr, "20261105-080000", at(2026, 11, 5, 8, 0, 0), at(2026, 11, 5, 12, 0, 0), 12.4, false, [], "20 張 GPU 的長時間訓練"),
 ];
 const skippedRecordings: SkippedRecording[] = scenario === "empty" ? [] : [
   { path: `/data/history/${sw}/20260920-101010.perfrec`, size: 2048, error: "unsupported format version 3" },
   { path: `/data/history/${bo}/20260921-090000.perfrec`, size: 0, error: "file is truncated before the end of the header" },
 ];
 
+// bigHost 為只存在於記錄檔的主機, 有 20 張 GPU, 用於檢視裁剪確認視窗預覽區的捲動. 不列於側欄, 因此
+// 不改變 host=<n> 的對應.
+const bigHost: MockHost = {
+  status: status("frank@dgx-20", "dgx-20", "frank", "disconnected"),
+  devices: devices(
+    "dgx-20",
+    Array.from({ length: 20 }, (_, i) => nvidia(i, "NVIDIA H100 80GB HBM3", 80 * GiB, 700, 1980, 2619, true)),
+    hybridCPUs,
+  ),
+  mem: { total: 2000 * GiB, swap: 8 * GiB },
+  lastAgo: 0,
+  seed: 6,
+};
 function hostOfRecording(r: MockRecording): MockHost {
-  const h = hosts.find((x) => x.status.id === r.host) ?? hosts[0];
-  return h;
+  if (r.host === fr) {
+    return bigHost;
+  }
+  return hosts.find((x) => x.status.id === r.host) ?? hosts[0];
 }
 
 function recGroups(): RecordingGroup[] {
   const out: RecordingGroup[] = [];
-  for (const host of [sw, al, bo, er]) {
+  for (const host of [sw, al, bo, er, fr]) {
     const files = recordings
       .filter((r) => r.host === host)
       .sort((a, b) => a.start - b.start)
@@ -951,6 +986,7 @@ function recGroups(): RecordingGroup[] {
         size: r.size,
         num_gpus: hostOfRecording(r).devices?.gpus.length ?? 0,
         active: r.active,
+        description: r.description,
       }));
     if (files.length > 0) {
       out.push({ host, files, total_size: files.reduce((n, f) => n + f.size, 0) });
@@ -977,6 +1013,7 @@ function recordingInfo(r: MockRecording): RecordingInfo {
     end: r.end,
     has_data: true,
     active: r.active,
+    description: r.description,
   };
 }
 
@@ -1118,7 +1155,51 @@ if (live) {
 export const mock = {
   emit,
   hosts,
+  // lastImage 為最近一次 saveImage 收到的 PNG (base64), 供預覽頁顯示匯出的圖片.
+  lastImage: null as string | null,
 };
+
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
+// fileStamp 回傳記錄檔檔名中的時刻 YYYYMMDD-HHMMSS (本機時區).
+function fileStamp(us: number): string {
+  const d = new Date(us / 1000);
+  return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
+}
+
+// trim 依 internal/history 的規則裁剪假記錄檔: 保留時刻在 [from, to] 內的取樣.
+function trim(path: string, from: number, to: number, mode: TrimMode, description: string): string {
+  const r = findRecording(path);
+  const times = recordingTimes(r, from, to);
+  if (times.length === 0) {
+    throw fail("invalid", "no samples in the range");
+  }
+  if (mode === "replace" && r.active) {
+    throw fail("active", "the recording is being written");
+  }
+  if (params.get("trimfail") === "1") {
+    throw fail("failed", "write /data/history: no space left on device");
+  }
+  const start = times[0];
+  const end = times[times.length - 1];
+  const next: MockRecording = {
+    ...r,
+    path: `/data/history/${r.host}/${fileStamp(start)}.perfrec`,
+    start,
+    end,
+    active: false,
+    size: Math.max(1024, Math.round((r.size * (end - start)) / Math.max(1, r.end - r.start))),
+    gaps: r.gaps.filter((g) => g.start >= start && g.end <= end),
+    description: mode === "save_as" ? description : r.description,
+  };
+  if (mode === "replace") {
+    recordings.splice(recordings.indexOf(r), 1);
+  }
+  recordings.push(next);
+  return next.path;
+}
 
 export const backend: Backend = {
   async hosts() {
@@ -1217,6 +1298,21 @@ export const backend: Backend = {
   async recordingInfo(path) {
     return recordingInfo(findRecording(path));
   },
+  async setDescription(path, description) {
+    if (params.get("descfail") === "1") {
+      throw fail("failed", "write /data/history: permission denied");
+    }
+    findRecording(path).description = description.replace(/[\r\n\t]/g, " ").trim();
+  },
+  async trimRecording(path, from, to, mode, description) {
+    return trim(path, from, to, mode, description);
+  },
+  async saveImage(pngBase64, defaultName) {
+    mock.lastImage = pngBase64;
+    console.log(`save image ${defaultName}: ${pngBase64.length} chars`);
+    return `/Users/demo/Pictures/${defaultName}`;
+  },
+  async releaseRecording() {},
   async queryRecording(path, from, to, width, fields, logical, readings) {
     return recordingQuery(findRecording(path), from, to, width, fields, logical, readings);
   },
@@ -1282,6 +1378,12 @@ export const backend: Backend = {
       all[hostID] = sort;
     }
     settings.proc_sorts = all;
+  },
+  async setRecordingsHost(host) {
+    settings.recordings_host = host;
+  },
+  async setExportImage(v) {
+    settings.export_image = v;
   },
   async setProcessFilter(hostID, filter) {
     const all = { ...(settings.proc_filters ?? {}) };

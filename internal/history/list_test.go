@@ -175,3 +175,21 @@ func TestDeleteRestrictions(t *testing.T) {
 	mustExist(t, txt, true)
 	_ = fmt.Sprint
 }
+
+// TestListDescription 確認清單帶有各記錄檔的描述.
+func TestListDescription(t *testing.T) {
+	dir := t.TempDir()
+	w := newRec(t, dir, "u@h", 0, 0)
+	add(w, 0, 1000, 5, 0)
+	w.Close()
+	if err := recording.SetDescription(w.Path(), "long run"); err != nil {
+		t.Fatal(err)
+	}
+	l, err := List(dir, nil)
+	if err != nil || len(l.Hosts) != 1 || len(l.Hosts[0].Files) != 1 {
+		t.Fatalf("list %+v %v", l, err)
+	}
+	if got := l.Hosts[0].Files[0].Description; got != "long run" {
+		t.Fatalf("description %q", got)
+	}
+}

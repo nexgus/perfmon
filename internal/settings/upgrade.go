@@ -113,6 +113,13 @@ func (s *Store) UpgradeLegacyHosts(lookup func(addr string) LegacyDefaults, befo
 		return nil, nil
 	}
 	renameHostIDs(&c, renames)
+	// 記錄檔隨之搬移至新的識別, 記錄檔畫面展開的主機一併轉移.
+	for _, up := range upgrades {
+		if up.OldRecordingHost != "" && c.RecordingsHost == up.OldRecordingHost {
+			c.RecordingsHost = up.NewID
+			break
+		}
+	}
 	if beforeSave != nil && len(upgrades) > 0 {
 		beforeSave(upgrades)
 	}

@@ -958,6 +958,15 @@ html.moving-card * {
   border-color: var(--accent);
 }
 
+.icon-btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.icon-btn[aria-disabled="true"]:hover {
+  background: transparent;
+}
+
 .icon-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -2593,19 +2602,59 @@ button.chart-legend-scale-icon:focus-visible {
   overflow-wrap: anywhere;
 }
 
-/* 記錄檔清單. */
-.rec-summary {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-2);
+/* 記錄檔畫面. 每台主機一張卡片 (.rec-card), 展開的卡片列出該主機的檔案. */
+.rec-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  flex: none;
 }
 
-.rec-head {
+/* 卡片的標題列. 收合箭頭佔 30 px (.rec-chevron), 檔案列向右縮排同樣的寬度, 列的方框與標題列的
+   主機分組方框因此上下對齊. 展開的標題列固定於內容區頂端, 底色為 --surface-2, 與檔案列之間以
+   --border-strong 的分隔線隔開; 固定的位置 (top) 抵銷內容區的上內距 (12 px), 標題列因此貼齊內容區頂端.
+   卡片不裁切內容 (不設 overflow), 否則固定的標題列只會固定於卡片內. */
+.rec-card-head {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 38px;
+  min-height: 44px;
+  box-sizing: border-box;
   padding: 0 14px 0 0;
+  border-radius: 8px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.rec-card-head:hover {
+  background: var(--surface-2);
+}
+
+.rec-card-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.rec-card-head.expanded {
+  position: sticky;
+  top: -12px;
+  z-index: 2;
+  min-height: 48px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border-strong);
+  border-radius: 7px 7px 0 0;
+}
+
+.rec-chevron {
+  flex: none;
+  align-self: stretch;
+  box-sizing: border-box;
+  width: 30px;
+  margin-right: -12px;
+  padding-left: 14px;
+  display: flex;
+  align-items: center;
+  color: var(--text-3);
 }
 
 /* 方框的可點擊範圍, 由列的左緣延伸至文字之前, 高度為整列. 滑鼠移入時於方框周圍顯示圓角底色;
@@ -2643,11 +2692,51 @@ button.chart-legend-scale-icon:focus-visible {
   font-family: var(--font-mono);
   font-size: 12.5px;
   font-weight: 600;
+  min-width: 0;
 }
 
 .rec-title {
   font-size: 12.5px;
   font-weight: 600;
+  min-width: 0;
+}
+
+/* 只有圖示, 有外框的方形按鍵: 刪除, 儲存與取消. 停用以 aria-disabled 表示, 滑鼠停留時仍顯示提示文字. */
+.rec-iconbtn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.rec-iconbtn:hover:not([aria-disabled="true"]):not(:disabled) {
+  background: var(--surface-2);
+}
+
+.rec-iconbtn[aria-disabled="true"],
+.rec-iconbtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.rec-iconbtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.rec-iconbtn.rec-save,
+.rec-iconbtn.rec-save:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
 }
 
 .rec-list {
@@ -2656,24 +2745,127 @@ button.chart-legend-scale-icon:focus-visible {
   list-style: none;
 }
 
+.rec-list > li:first-child {
+  border-top: 0;
+}
+
+.rec-card.open .rec-list > li:last-child {
+  border-radius: 0 0 7px 7px;
+}
+
 .rec-row {
   display: flex;
   align-items: center;
   gap: 12px;
   min-height: 34px;
-  padding: 0 14px 0 0;
+  box-sizing: border-box;
+  padding: 3px 10px 3px 30px;
   border-top: 1px solid var(--border);
   color: var(--text);
+}
+
+/* 編輯描述的列: 右側不足以容納輸入框時, 輸入框與其後的長度, 大小, 開啟按鍵移到第二行. */
+.rec-row.editing {
+  flex-wrap: wrap;
+  row-gap: 6px;
 }
 
 .rec-row.checked {
   background: var(--accent-soft);
 }
 
-.rec-row.muted {
+.rec-row.muted .rec-range-text,
+.rec-row.muted .rec-duration,
+.rec-row.muted .rec-size {
   color: var(--text-3);
 }
 
+/* 起訖時刻一欄的寬度為展開中的主機所有列中最長者, 由程式量測後寫入 --rec-range-w. */
+/* 起訖時刻一欄的寬度各列一致. 空間足夠時為最長者的單行寬度 (--rec-range-w); 不足時依 --rec-fixed 以外
+   的剩餘寬度收窄, 但不小於兩段時刻中較寬者 (--rec-range-min), 時刻於 " - " 之後換成兩行. --rec-fixed
+   為其餘各欄的寬度, 含描述的最小寬度 (48 px). */
+.rec-list {
+  --rec-fixed: 384px;
+}
+
+.rec-range {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: clamp(var(--rec-range-min, 0px), calc(100% - var(--rec-fixed)), var(--rec-range-w, auto));
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.rec-range-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+}
+
+.rec-range-text .nb {
+  white-space: nowrap;
+}
+
+/* 量測用的單行複本, 不顯示, 不佔位. */
+.rec-range-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  gap: 7px 10px;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.rec-range-ghost > .rec-tag {
+  white-space: nowrap;
+}
+
+.rec-tag {
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  color: var(--text-2);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.rec-pencil {
+  color: var(--text-3);
+}
+
+.rec-pencil:hover {
+  color: var(--text);
+}
+
+.rec-desc {
+  flex: 1 1 0;
+  min-width: 48px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.rec-desc.editing {
+  flex: 1 1 150px;
+  min-width: 150px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: visible;
+}
+
+.rec-edit-input {
+  height: 28px;
+}
+
+/* 無法開啟的檔案的列. */
 .rec-label {
   flex: 1 1 300px;
   min-width: 0;
@@ -2690,7 +2882,8 @@ button.chart-legend-scale-icon:focus-visible {
 
 .rec-duration,
 .rec-size {
-  width: 80px;
+  width: 68px;
+  flex: none;
   text-align: right;
   font-family: var(--font-mono);
   font-size: 12px;
@@ -2701,54 +2894,15 @@ button.chart-legend-scale-icon:focus-visible {
   color: var(--text-2);
 }
 
-.rec-row.muted .rec-duration,
-.rec-row.muted .rec-size {
-  color: var(--text-3);
+.rec-size.head {
+  width: auto;
+  color: var(--text-2);
 }
 
-/* 記錄檔第一層的主機清單. 每列為一個按鍵, 列與列之間以分隔線隔開. */
-.rec-hostrow {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 40px;
-  padding: 0 14px;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-}
-
-.rec-hosts > li + li {
-  border-top: 1px solid var(--border);
-}
-
-.rec-hosts > li:first-child .rec-hostrow {
-  border-radius: 8px 8px 0 0;
-}
-
-.rec-hosts > li:last-child .rec-hostrow {
-  border-radius: 0 0 8px 8px;
-}
-
-.rec-hostrow:hover {
-  background: var(--surface-2);
-}
-
-.rec-hostrow:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.rec-hostrow > .rec-host,
-.rec-hostrow > .rec-title {
-  min-width: 0;
-}
-
-.rec-hostrow > svg {
+.rec-open {
   flex: none;
-  color: var(--text-3);
+  width: 30px;
+  padding: 0;
 }
 
 .rec-files {
@@ -2769,6 +2923,144 @@ button.chart-legend-scale-icon:focus-visible {
   line-height: 18px;
   white-space: nowrap;
 }
+
+/* 裁剪確認視窗. 預覽區的左側為裝置的短名稱, 右側為曲線條; 斜線底與虛線覆蓋於曲線條之上, 不隨預覽區的
+   捲動移動, 其左緣與右緣由程式依捲軸的寬度對齊曲線條. */
+.trim-preview {
+  --trim-label: 52px;
+  --trim-gap: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trim-body {
+  position: relative;
+}
+
+.trim-rows {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.trim-rows.scroll {
+  overflow-y: scroll;
+}
+
+.trim-rows::-webkit-scrollbar {
+  width: 10px;
+}
+
+.trim-rows::-webkit-scrollbar-track {
+  background: var(--surface-2);
+  border-radius: 5px;
+}
+
+.trim-rows::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 5px;
+}
+
+.trim-row {
+  flex: none;
+  display: grid;
+  grid-template-columns: var(--trim-label) minmax(0, 1fr);
+  column-gap: var(--trim-gap);
+  align-items: start;
+  box-sizing: border-box;
+}
+
+.trim-label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 14px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.trim-plot {
+  height: 14px;
+  min-width: 0;
+}
+
+.trim-plot canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.trim-overlay {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--trim-label) + var(--trim-gap));
+  pointer-events: none;
+}
+
+.trim-cover {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background:
+    repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--text) 26%, transparent) 4px 5px),
+    color-mix(in srgb, var(--surface) 62%, transparent);
+}
+
+.trim-cut {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: repeating-linear-gradient(to bottom, var(--text) 0 4px, transparent 4px 7px);
+}
+
+.trim-axis {
+  position: relative;
+  height: 14px;
+  margin-left: calc(var(--trim-label) + var(--trim-gap));
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--text-2);
+}
+
+.trim-tick {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+
+.trim-tick.start {
+  left: 0;
+}
+
+.trim-tick.end {
+  right: 0;
+}
+
+.trim-tick.mid {
+  transform: translateX(-50%);
+}
+
+.trim-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.radio {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.check-row.disabled {
+  color: var(--text-3);
+}
+
 
 /* 歷史畫面. */
 /* 固定時刻的標籤. 左欄為選取的最大值的描述 (沒有選取時沒有), 寬度不足時截斷, 不足以顯示約 4 個
@@ -2953,6 +3245,12 @@ button.chart-legend-scale-icon:focus-visible {
   gap: 2px;
 }
 
+.settings-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .settings-title {
   font-size: 13px;
   font-weight: 600;
@@ -3023,8 +3321,7 @@ button.chart-legend-scale-icon:focus-visible {
 }
 
 /* 程式內所有方框共用的樣式, 自行繪製而不採用系統 WebView 的原生外觀. 勾選為強調色底加打勾,
-   部分選取 (indeterminate) 為強調色底加橫線; 打勾與橫線的顏色同 --accent-text, 資料 URI 無法引用
-   色彩變數, 故深色模式另定. */
+   打勾的顏色同 --accent-text, 資料 URI 無法引用色彩變數, 故深色模式另定; 部分選取見 .check.partial. */
 .check {
   appearance: none;
   -webkit-appearance: none;
@@ -3040,8 +3337,7 @@ button.chart-legend-scale-icon:focus-visible {
   background-position: center;
 }
 
-.check:checked,
-.check:indeterminate {
+.check:checked {
   border-color: var(--accent);
   background-color: var(--accent);
 }
@@ -3051,17 +3347,20 @@ button.chart-legend-scale-icon:focus-visible {
   background-size: 100% 100%;
 }
 
-.check:indeterminate {
-  background-image: linear-gradient(#fff, #fff);
-  background-size: 8px 2px;
-}
-
 html.dark .check:checked {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.6 8.4l2.9 2.9 5.9-6' fill='none' stroke='%230b1220' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
-html.dark .check:indeterminate {
-  background-image: linear-gradient(#0b1220, #0b1220);
+/* 部分選取: 淺色的勾. 底色為 --accent-soft, 框與勾為淺的強調色; 資料 URI 無法引用色彩變數, 深色模式另定. */
+.check.partial {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background-color: var(--accent-soft);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.6 8.4l2.9 2.9 5.9-6' fill='none' stroke='%231d5fd1' stroke-opacity='0.6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-size: 100% 100%;
+}
+
+html.dark .check.partial {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.6 8.4l2.9 2.9 5.9-6' fill='none' stroke='%236aa6ff' stroke-opacity='0.7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 .check:focus-visible {
@@ -3100,4 +3399,15 @@ html.dark .check:indeterminate {
 
 .key-type {
   color: var(--text-3);
+}
+
+/* 匯出圖片時建立於畫面外的裝置區複本的容器, 不影響畫面的版面與捲動; 不用 display: none, 因為需要量測版面. */
+.export-stage {
+  position: fixed;
+  top: 0;
+  left: -100000px;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  pointer-events: none;
 }

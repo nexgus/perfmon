@@ -59,7 +59,7 @@ const hoverStore = createHoverStore();
 
 // fileMaxOf 取出一張 GPU 各欄位的整檔最大值, 供 gpuSeries 決定滿刻度; undefined 與 null
 // 沿用 useMaxima 的意義, 分別為查詢中與查詢失敗.
-function fileMaxOf(maxima: RecordingMaxima | null | undefined, gpu: number): FileMaxValues | null | undefined {
+export function fileMaxOf(maxima: RecordingMaxima | null | undefined, gpu: number): FileMaxValues | null | undefined {
   if (!maxima) {
     return maxima;
   }
@@ -73,7 +73,7 @@ function fileMaxOf(maxima: RecordingMaxima | null | undefined, gpu: number): Fil
 
 // cpuPeakOf 與 sysPeakOf 取出實體 CPU 與系統的換算曲線的整檔最大值, 供 cpuCard 與 sysSeries 決定
 // 滿刻度; undefined 與 null 的意義同 fileMaxOf.
-function cpuPeakOf(maxima: RecordingMaxima | null | undefined, cpu: number): CPUPeak | null | undefined {
+export function cpuPeakOf(maxima: RecordingMaxima | null | undefined, cpu: number): CPUPeak | null | undefined {
   if (!maxima) {
     return maxima;
   }
@@ -81,7 +81,7 @@ function cpuPeakOf(maxima: RecordingMaxima | null | undefined, cpu: number): CPU
   return { temp: c?.temp?.value ?? null };
 }
 
-function sysPeakOf(maxima: RecordingMaxima | null | undefined): SystemPeak | null | undefined {
+export function sysPeakOf(maxima: RecordingMaxima | null | undefined): SystemPeak | null | undefined {
   if (!maxima) {
     return maxima;
   }
@@ -101,8 +101,17 @@ interface Shown {
   load: (number | null)[] | undefined;
 }
 
+// HistoryDataStatus 為顯示範圍內曲線資料的狀況, 供工具列的裁剪與匯出圖片按鍵決定是否可按. ready
+// 為曲線的查詢已有結果 (沒有顯示中的裝置時不查詢, 視為已有); samples 為顯示範圍內的取樣筆數.
+export interface HistoryDataStatus {
+  ready: boolean;
+  samples: number;
+}
+
 export interface HistoryBlockProps {
   info: RecordingInfo;
+  // onStatus 於曲線資料的狀況改變時回報.
+  onStatus?: (s: HistoryDataStatus) => void;
   // maxima 為整個記錄檔的最大值; undefined 為查詢中, null 為查詢失敗.
   maxima: RecordingMaxima | null | undefined;
   // from 與 to 為顯示範圍 (Unix 微秒).
@@ -141,6 +150,7 @@ export interface HistoryBlockProps {
 // 出自同一個像素.
 export const HistoryBlock = memo(function HistoryBlock({
   info,
+  onStatus,
   maxima,
   from,
   to,
@@ -187,6 +197,11 @@ export const HistoryBlock = memo(function HistoryBlock({
   const queryWidth = compact ? Math.min(MaxQueryWidth, lastWidth.current > 0 ? lastWidth.current : Math.max(1, window.innerWidth)) : chartWidth;
   const result = useCurveFeed(info.path, shown.length > 0, from, to, queryWidth, historyFields, query, queryRecording);
   const curveResult = compact ? null : result;
+  const ready = shown.length === 0 || result !== null;
+  const sampleCount = shown.length === 0 ? 1 : (result?.samples ?? 0);
+  useEffect(() => {
+    onStatus?.({ ready, samples: sampleCount });
+  }, [ready, sampleCount, onStatus]);
 
   // 已選取之格所屬的裝置被隱藏時, 選取隨之解除, 固定時刻保留.
   const selHidden = maxSel !== null && !shown.some((d) => d.key === maxSel.device);

@@ -14,10 +14,21 @@
 //   (queue 依序送出上傳通知, 錯誤與密碼輸入要求, 只顯示第一個; next=<n> 依序按下前 n 個視窗的主要按鍵),
 //   hover=<0 至 1> (於第 n 張曲線圖的該位置懸停), hoverChart=<n>, pin=<0 至 1> (於第 n 張曲線圖
 //   的該位置點選以固定時刻, n 為 hoverChart),
-//   page=recordings|history|settings (顯示該畫面),
-//   rhost=<n> (進入記錄檔第一層第 n 列的第二層, 自 0 起; 指定 select, openrec, confirmdelete 或
-//   page=history 而未指定時為 0), select=all|<第二層由上而下的列號, 以逗號分隔, 自 0 起> (選取), openrec=1 (按 Open,
-//   顯示歷史畫面), openrow=<n> (按第二層第 n 列的 Open, 自 0 起, 未指定時為 0), confirmdelete=1 (按 Delete, 顯示確認視窗), dialog=quit (結束確認視窗),
+//   page=recordings|history|settings (顯示該畫面; settings 即可看到匯出圖片等設定項),
+//   記錄檔畫面 (卡片依序為 sweetener@10.90.20.55, alice@gpu-lab-02, bob@render-farm, erin@build-01,
+//   frank@dgx-20 (20 張 GPU, 只有記錄檔, 不在側欄) 與最後的 "無法開啟的檔案"):
+//   rhost=<n> (展開第 n 張主機卡片, 自 0 起; 指定 select, select2, openrec, confirmdelete, editrow 或
+//   page=history 而未指定時為 0; 不指定且沒有上述參數時全部收合), rcollapse=1 (全部收合),
+//   rskipped=1 (展開 "無法開啟的檔案" 卡片), select=all|<展開卡片由上而下的列號, 以逗號分隔, 自 0 起>
+//   (選取), select2=<n>:<列號, 以逗號分隔> (先於第 n 張卡片選取, 再展開 rhost 指定者, 使收合的標題列
+//   顯示已選取數), editrow=<n> (展開卡片的第 n 列進入描述編輯狀態), descfail=1 (儲存描述時失敗),
+//   openrec=1 (按 Open, 顯示歷史畫面), openrow=<n> (按展開卡片第 n 列的 Open, 自 0 起, 未指定時為 0),
+//   confirmdelete=1 (按刪除按鍵, 顯示確認視窗), dialog=quit (結束確認視窗),
+//   歷史畫面 (page=history 之下): rhost=4&openrow=0 開啟 20 張 GPU 的記錄檔 (裁剪預覽區須捲動),
+//   zoom=<n> (按顯示範圍指示器的放大 n 次), trim=1 (放大顯示範圍後按裁剪, 顯示確認視窗; 未指定 zoom 時
+//   放大 2 次), trimmode=replace (選取取代原檔), trimfail=1 (裁剪時失敗), maximize=<n> (放大第 n 張裝置小卡),
+//   exportpreview=1 (按匯出圖片, 並把組好的圖片以 <img> 顯示於整個頁面上; 只存在於預覽頁, 點選圖片即關閉),
+//   exportoff=<host,address,time_range,description,readouts 之中, 以逗號分隔> (匯出圖片不含的項目),
 //   window=about (關於視窗, 以 600 x 600 的視窗檢視; tab=about|licenses,
 //   platform=windows 顯示 Windows 的資訊, jump=<n> 點選第三方授權分頁表中第 n 個授權種類),
 //   pins=1 (第一台主機的程序卡片預先置頂兩列, 其中一列為不在程序清單中的程序),
@@ -240,31 +251,149 @@ function scenario(): void {
   }
   if (page === "recordings" || page === "history") {
     click(".side-nav-item", 0);
-    const files = ["select", "openrec", "confirmdelete"].some((k) => params.has(k)) || page === "history";
-    const rhost = params.get("rhost") ?? (files ? "0" : null);
-    if (rhost !== null) {
-      later(() => click(".rec-hostrow", Number(rhost)), 150);
+    const files = ["select", "select2", "openrec", "confirmdelete", "editrow"].some((k) => params.has(k)) || page === "history";
+    const rhost = params.get("rhost") ?? (files && params.get("rcollapse") !== "1" ? "0" : null);
+    // expand 展開記錄檔畫面第 n 張主機卡片 (自 0 起, 無法開啟的檔案為最後一張), 已展開時不動作.
+    const expand = (n: number) => {
+      const head = document.querySelectorAll<HTMLElement>(".rec-card-head")[n];
+      if (head && head.getAttribute("aria-expanded") !== "true") {
+        head.click();
+      }
+    };
+    const selectRows = (rows: string) => {
+      for (const i of rows.split(",")) {
+        click(".rec-row input", Number(i));
+      }
+    };
+    const lastCard = () => document.querySelectorAll(".rec-card-head").length - 1;
+    const target = params.get("rskipped") === "1" ? () => lastCard() : rhost !== null ? () => Number(rhost) : null;
+    const select2 = params.get("select2");
+    let step = 150;
+    if (select2) {
+      const [n, rows] = select2.split(":");
+      later(() => expand(Number(n)), step);
+      later(() => selectRows(rows), step + 150);
+      step += 300;
+    }
+    if (target) {
+      later(() => expand(target()), step);
     }
     later(() => {
       const select = params.get("select");
       if (select === "all") {
-        click(".toolbar .btn:not(.btn-primary)");
+        click(".rec-card-head.expanded .rec-check");
       } else if (select) {
-        for (const i of select.split(",")) {
-          click(".rec-row input", Number(i));
-        }
+        selectRows(select);
+      }
+      const edit = params.get("editrow");
+      if (edit !== null) {
+        click(".rec-pencil", Number(edit));
       }
       later(() => {
         if (params.get("confirmdelete") === "1") {
-          click(".toolbar .btn");
+          click(".rec-card-head.expanded .rec-iconbtn");
         }
         if (page === "history" || params.get("openrec") === "1") {
-          click(".rec-row .btn-sm", Number(params.get("openrow") ?? 0));
+          click(".rec-row .rec-open", Number(params.get("openrow") ?? 0));
         }
       }, 100);
-    }, 300);
+    }, step + 300);
   }
-  const pin = params.get("pin");
+  if (page === "history") {
+    // 歷史畫面載入完成後才操作 (裁剪與匯出圖片按鍵停用時等待). 依序放大顯示範圍, 開啟裁剪確認視窗,
+    // 匯出圖片; 每一步完成後才進行下一步.
+    const trim = params.get("trim") === "1";
+    const zoomTimes = params.get("zoom") !== null ? Number(params.get("zoom")) : trim ? 2 : 0;
+    const steps: (() => boolean)[] = [];
+    if (params.get("maximize") !== null) {
+      steps.push(() => {
+        const btn = document.querySelectorAll<HTMLElement>(".dev-card .card-max")[Number(params.get("maximize"))];
+        btn?.click();
+        return !!btn;
+      });
+    }
+    if (zoomTimes > 0) {
+      steps.push(() => {
+        const btn = document.querySelector<HTMLButtonElement>(".range-in");
+        if (!btn) {
+          return false;
+        }
+        for (let i = 0; i < zoomTimes; i++) {
+          btn.click();
+        }
+        return true;
+      });
+    }
+    if (params.has("pin")) {
+      steps.push(() => {
+        const plot = document.querySelectorAll<HTMLElement>(".chart-plot")[Number(params.get("hoverChart") ?? 0)];
+        const r = plot?.getBoundingClientRect();
+        // 曲線圖量得寬度後才有時間刻度; 之前點選換算出的時刻不正確.
+        if (!plot || !r || r.width <= 0 || !plot.closest(".chart")?.querySelector(".chart-xaxis span")) {
+          return false;
+        }
+        // 固定線出現 (所點的時刻在顯示範圍內) 才算完成, 否則再點一次.
+        if (document.querySelector(".chart-pin")) {
+          return true;
+        }
+        plot.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: r.left + r.width * Number(params.get("pin")), clientY: r.top + r.height / 2 }));
+        return false;
+      });
+    }
+    const ready = (el: Element | undefined) => !!el && el.getAttribute("aria-disabled") !== "true";
+    if (trim) {
+      steps.push(() => {
+        const btn = document.querySelectorAll<HTMLElement>(".rec-ops .zoom-btn")[0];
+        if (!ready(btn)) {
+          return false;
+        }
+        btn.click();
+        if (params.get("trimmode") === "replace") {
+          later(() => click('.dialog input[type="radio"]', 1), 300);
+        }
+        return true;
+      });
+    }
+    if (params.get("exportpreview") === "1") {
+      steps.push(() => {
+        if (params.has("pin") && !document.querySelector(".chart-pin")) {
+          return false;
+        }
+        const btn =
+          params.get("maximize") !== null
+            ? document.querySelector<HTMLElement>(".dev-head .icon-btn[aria-label='Export Image'], .dev-head .icon-btn[aria-label='匯出圖片']")
+            : document.querySelectorAll<HTMLElement>(".rec-ops .zoom-btn")[1];
+        if (!ready(btn ?? undefined)) {
+          return false;
+        }
+        btn?.click();
+        const poll = window.setInterval(() => {
+          if (mock.lastImage === null) {
+            return;
+          }
+          window.clearInterval(poll);
+          const img = document.createElement("img");
+          img.src = `data:image/png;base64,${mock.lastImage}`;
+          img.style.cssText = "position:fixed;inset:0;z-index:99999;width:100vw;height:100vh;object-fit:contain;object-position:left top;background:#888;cursor:pointer";
+          img.onclick = () => img.remove();
+          document.body.appendChild(img);
+        }, 200);
+        return true;
+      });
+    }
+    let n = 0;
+    const run = window.setInterval(() => {
+      if (n >= steps.length || steps[n]()) {
+        n++;
+      }
+      if (n >= steps.length) {
+        window.clearInterval(run);
+      }
+    }, 600);
+  }
+  // 歷史畫面指定了放大, 裁剪, 放大卡片或匯出圖片時, 固定時刻於其步驟之中進行.
+  const stepsMode = page === "history" && ["zoom", "trim", "maximize", "exportpreview"].some((k) => params.has(k));
+  const pin = stepsMode ? null : params.get("pin");
   if (pin !== null) {
     later(() => {
       const plot = document.querySelectorAll<HTMLElement>(".chart-plot")[Number(params.get("hoverChart") ?? 0)];
@@ -278,7 +407,7 @@ function scenario(): void {
     }, page === "history" ? 2000 : 800);
   }
   const hover = params.get("hover");
-  if (hover !== null) {
+  if (hover !== null && !stepsMode) {
     later(() => {
       const plot = document.querySelectorAll<HTMLElement>(".chart-plot")[Number(params.get("hoverChart") ?? 0)];
       if (!plot) {

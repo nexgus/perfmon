@@ -239,8 +239,8 @@ func (s *Store) AddHost(c HostConn) error {
 }
 
 // UpdateHost 編輯識別字串為 id 的主機. 只更換表單的欄位, 排列位置, 收合狀態, 隱藏的裝置,
-// 已加入曲線圖的邏輯 CPU 與程序卡片的排序方式及過濾條件皆保留; 識別改變時, 免密碼登入的
-// 不再詢問清除.
+// 已加入曲線圖的邏輯 CPU 與程序卡片的排序方式及過濾條件皆保留; 識別改變時, 免密碼登入的不再詢問
+// 清除. 記錄檔不隨之搬移, 因此記錄檔畫面展開的主機維持原值.
 // 新識別與其他主機重複時回傳 ErrDuplicateHost.
 func (s *Store) UpdateHost(id string, c HostConn) error {
 	c, err := normalizeConn(c)
@@ -651,6 +651,17 @@ func (s *Store) SetProcFilter(hostID string, f ProcFilter) error {
 		}
 		return nil
 	})
+}
+
+// SetRecordingsHost 記住記錄檔畫面展開的卡片, 值為主機識別, RecordingsHostSkipped 或表示全部收合的
+// 空字串.
+func (s *Store) SetRecordingsHost(host string) error {
+	return s.update(func(d *Data) error { d.RecordingsHost = host; return nil })
+}
+
+// SetExportImage 設定匯出的圖片包含的內容.
+func (s *Store) SetExportImage(v ExportImage) error {
+	return s.update(func(d *Data) error { d.ExportImage = v; return nil })
 }
 
 // removeString 回傳移除所有 v 之後的新切片.

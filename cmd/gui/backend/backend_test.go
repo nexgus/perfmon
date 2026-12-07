@@ -127,3 +127,28 @@ func TestUpgradeLegacyHostsMovesRecordings(t *testing.T) {
 		t.Errorf("old directory kept: %v", err)
 	}
 }
+
+func TestSafeFileName(t *testing.T) {
+	for in, want := range map[string]string{
+		"gpu01-20260101-120000.png": "gpu01-20260101-120000.png",
+		`a<b>c:d"e/f\g|h?i*j.png`:   "a_b_c_d_e_f_g_h_i_j.png",
+		"tab\there\x00\x7f.png":     "tab_here__.png",
+		"主機 [::1].png":              "主機 [__1].png",
+	} {
+		if got := safeFileName(in); got != want {
+			t.Errorf("safeFileName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestDecodeImage(t *testing.T) {
+	for _, in := range []string{"iVBORw0=", "data:image/png;base64,iVBORw0="} {
+		b, err := decodeImage(in)
+		if err != nil || string(b) != "\x89PNG\r" {
+			t.Errorf("decodeImage(%q) = %q, %v", in, b, err)
+		}
+	}
+	if _, err := decodeImage("not base64!"); err == nil {
+		t.Error("invalid base64 accepted")
+	}
+}

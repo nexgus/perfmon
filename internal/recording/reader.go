@@ -77,7 +77,7 @@ func openFile(f *os.File) (*File, error) {
 	return &File{
 		f:       f,
 		version: v,
-		hdr:     Header{Host: hj.Host, TWall0: hj.TWall0, TS0: hj.TS0, Devices: hj.Devices},
+		hdr:     Header{Host: hj.Host, TWall0: hj.TWall0, TS0: hj.TS0, Devices: hj.Devices, Description: hj.description()},
 		ids:     ids,
 		n:       n,
 		topo:    topo,
@@ -365,7 +365,7 @@ func (rf *File) ProcessesAt(t int64) (cur, prev *ProcessList, err error) {
 		targets = append(targets, pLoc)
 		start = pLoc.blk.reset
 	}
-	lists, err := rf.restore(start, targets)
+	lists, err := rf.restore(start, targets, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -381,17 +381,19 @@ func (rf *File) ProcessesAt(t int64) (cur, prev *ProcessList, err error) {
 	return cur, prev, nil
 }
 
-// restored 為還原出的一次取樣的程序列表; ok 為假表示無法還原.
+// restored 為還原出的一次取樣的程序列表; ok 為假表示無法還原. gpuProcs 為 GPU 程序列表本身, 只在
+// restore 的 lists 為真時有值.
 type restored struct {
-	ok  bool
-	gpu json.RawMessage
-	cpu []CPUProc
+	ok       bool
+	gpu      json.RawMessage
+	cpu      []CPUProc
+	gpuProcs []GPUProc
 }
 
 // restore 自記錄區位移 start 的列表重設區塊起依序套用程序變動記錄, 回傳 targets 所列各次取樣
 // 的 GPU 與 CPU 程序列表. 跨越列表重設區塊時列表重設為空, 中途遇到無效區塊時, 直到下一個
-// 列表重設區塊之前的取樣皆無法還原.
-func (rf *File) restore(start int64, targets []recLoc) ([]restored, error) {
+// 列表重設區塊之前的取樣皆無法還原. lists 為真時另回傳 GPU 程序列表本身.
+func (rf *File) restore(start int64, targets []recLoc, lists bool) ([]restored, error) {
 	out := make([]restored, len(targets))
 	left := len(targets)
 	for _, tg := range targets {
@@ -410,6 +412,9 @@ func (rf *File) restore(start int64, targets []recLoc) ([]restored, error) {
 		if pending >= 0 {
 			if valid {
 				out[pending] = restored{ok: true, gpu: gl.json(), cpu: cl.list()}
+				if lists {
+					out[pending].gpuProcs = gl.list()
+				}
 			}
 			pending = -1
 			left--

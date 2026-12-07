@@ -748,6 +748,10 @@ func TestRecordingNewFileConditions(t *testing.T) {
 			l.send(sampleMsg(1001, 1, []int{0}))
 			e.waitLiveTime(id, t0+1_000_000)
 			first := e.status(id).Recording
+			// 連線中的記錄檔由寫入端改寫描述; 自動重新連線而建立的新檔沿用描述, 使用者再次連線則否.
+			if handled, err := e.m.SetRecordingDescription(first, "burn-in"); !handled || err != nil {
+				t.Fatalf("set description %v %v", handled, err)
+			}
 			if tc.user {
 				e.m.Disconnect(id)
 				e.m.Connect(id)
@@ -779,6 +783,19 @@ func TestRecordingNewFileConditions(t *testing.T) {
 			}
 			if f.Header().TWall0 != t1 {
 				t.Fatalf("second header %+v", f.Header())
+			}
+			wantDesc := "burn-in"
+			if tc.user {
+				wantDesc = ""
+			}
+			if got := f.Header().Description; got != wantDesc {
+				t.Fatalf("second description %q, want %q", got, wantDesc)
+			}
+			if f, _ := readAll(t, first); f.Header().Description != "burn-in" {
+				t.Fatalf("first description %q", f.Header().Description)
+			}
+			if handled, _ := e.m.SetRecordingDescription(first, "x"); handled {
+				t.Fatal("closed file handled by a writer")
 			}
 		})
 	}

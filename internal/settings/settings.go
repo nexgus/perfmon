@@ -542,6 +542,32 @@ type Data struct {
 
 	// NoKeySetupPrompt 為記為不再詢問免密碼登入的主機識別字串, 不含空字串與重複.
 	NoKeySetupPrompt []string `json:"no_key_setup_prompt"`
+
+	// RecordingsHost 為記錄檔畫面上次展開的卡片. 主機卡片為記錄檔說明區的主機識別, "無法開啟的檔案"
+	// 卡片為 RecordingsHostSkipped, 全部收合或沒有記憶時為空字串. 設定檔沒有此成員或型別不符時為空字串.
+	RecordingsHost string `json:"recordings_host"`
+
+	// ExportImage 為匯出的圖片包含的內容. 設定檔缺少的成員與型別不符的成員皆為預設值 true.
+	ExportImage ExportImage `json:"export_image"`
+}
+
+// RecordingsHostSkipped 為 Data.RecordingsHost 表示 "無法開啟的檔案" 卡片的保留值. 主機識別的使用者
+// 名稱不為空時其前必有使用者名稱, 為空時不含 '@', 因此主機識別不會以 '@' 開頭, 不與此值相同.
+const RecordingsHostSkipped = "@skipped"
+
+// ExportImage 為匯出的圖片標題列與裝置小卡包含的內容. Host 為主機名稱, Address 為使用者名稱與位址,
+// TimeRange 為顯示範圍的起訖時刻, Description 為記錄檔的描述, Readouts 為裝置小卡的讀數.
+type ExportImage struct {
+	Host        bool `json:"host"`
+	Address     bool `json:"address"`
+	TimeRange   bool `json:"time_range"`
+	Description bool `json:"description"`
+	Readouts    bool `json:"readouts"`
+}
+
+// DefaultExportImage 回傳匯出圖片的預設內容, 全部包含.
+func DefaultExportImage() ExportImage {
+	return ExportImage{Host: true, Address: true, TimeRange: true, Description: true, Readouts: true}
 }
 
 // Default 回傳預設設定.
@@ -568,6 +594,7 @@ func Default() Data {
 		ProcFilters:      map[string]ProcFilter{},
 
 		NoKeySetupPrompt: []string{},
+		ExportImage:      DefaultExportImage(),
 	}
 }
 

@@ -59,12 +59,15 @@ type connStart struct {
 
 // begin 於一次連線收到第一筆取樣時呼叫, 決定接續原記錄檔或建立新檔. 自動重新連線而 GPU 的
 // 組成, 邏輯 CPU 的組成及其所屬的實體 CPU 皆與原記錄檔相同, 且時刻不早於原記錄檔最後一筆
-// 記錄時接續原記錄檔. 沒有可記錄的裝置 (沒有 GPU 的協定版本 1 遠端程式) 時不建立記錄檔.
+// 記錄時接續原記錄檔, 否則建立新檔並沿用原記錄檔的描述; 使用者每次按下連線使用新的 recorder,
+// 因此其第一個記錄檔沒有描述. 沒有可記錄的裝置 (沒有 GPU 的協定版本 1 遠端程式) 時不建立記錄檔.
 func (r *recorder) begin(cs connStart) {
 	r.flushMu.Lock()
 	defer r.flushMu.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// 自動重新連線而改為建立新檔時, 新檔沿用原記錄檔的描述.
+	desc := ""
 	if r.w != nil {
 		last, hasLast := r.w.LastTime()
 		if cs.reconnected && slices.Equal(r.w.GPUIDs(), cs.gpuIDs) && r.w.Topology().SameDevices(cs.topo) &&
@@ -74,10 +77,11 @@ func (r *recorder) begin(cs connStart) {
 			r.w.BeginConnection(cs.tBase, cs.tsBase)
 			return
 		}
+		desc = r.w.Description()
 		r.closeLocked()
 	}
 	w, err := recording.Create(r.dataDir, recording.Header{
-		Host: cs.host, TWall0: cs.tBase, TS0: cs.tsBase, Devices: cs.devicesRaw,
+		Host: cs.host, TWall0: cs.tBase, TS0: cs.tsBase, Devices: cs.devicesRaw, Description: desc,
 	})
 	if err != nil {
 		if !errors.Is(err, recording.ErrNoDevices) {
@@ -148,7 +152,25 @@ func (r *recorder) flush() {
 	r.pending = nil
 }
 
-// close 把緩衝寫入記錄檔後關閉; 之後不再修改該檔.
+// setDescription 若 path 為寫入中的記錄檔, 改寫其描述並回傳 handled 為真; 否則不做事, handled 為假.
+// 先把緩衝存檔並清空 pending, 再由 Writer 改寫; 期間暫停 flush 與查詢, 查詢所讀的檔案內容因此
+// 與 pending 不重疊也不缺漏. 改寫期間收到的取樣等待鎖釋放後加入, 不會遺失.
+func (r *recorder) setDescription(path, desc string) (handled bool, err error) {
+	r.flushMu.Lock()
+	defer r.flushMu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.w == nil || !history.IsActive(path, []string{r.w.Path()}) {
+		return false, nil
+	}
+	if err := r.w.Flush(); err != nil {
+		return true, err
+	}
+	r.pending = nil
+	return true, r.w.SetDescription(desc)
+}
+
+// close 把緩衝寫入記錄檔後關閉; 之後只在使用者編輯描述, 裁剪或變更主機識別時改寫該檔.
 func (r *recorder) close() {
 	r.flushMu.Lock()
 	defer r.flushMu.Unlock()

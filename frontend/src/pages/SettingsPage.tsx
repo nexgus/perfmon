@@ -1,5 +1,5 @@
 import { useEffect, useId } from "react";
-import type { Appearance, Language, SizeUnits } from "../api/types";
+import type { Appearance, ExportImage, Language, SizeUnits } from "../api/types";
 import { CloseIcon } from "../components/Icons";
 import { useT } from "../i18n";
 import {
@@ -14,9 +14,11 @@ import {
   setCardsPerRow,
   setReadoutBars,
   setLineWidth,
+  setExportImage,
   setSizeUnits,
   settingsStore,
   useCardsPerRow,
+  useExportImage,
   useReadoutBars,
   useLineWidth,
   useSizeUnits,
@@ -26,6 +28,14 @@ import { useStore } from "../state/store";
 const appearances: Appearance[] = ["system", "light", "dark"];
 const languages: Language[] = ["en", "zh-TW"];
 const sizeUnitsList: SizeUnits[] = ["binary", "decimal"];
+// 匯出圖片的五個勾選框, 由上而下的順序; 前四項決定圖片頂端標題列的內容.
+const exportChoices: { key: keyof ExportImage; label: "settings.exportHost" | "settings.exportAddress" | "settings.exportTimeRange" | "settings.exportDescription" | "settings.exportReadouts" }[] = [
+  { key: "host", label: "settings.exportHost" },
+  { key: "address", label: "settings.exportAddress" },
+  { key: "time_range", label: "settings.exportTimeRange" },
+  { key: "description", label: "settings.exportDescription" },
+  { key: "readouts", label: "settings.exportReadouts" },
+];
 // 每列張數滑桿由左至右的值.
 const cardsPerRowSteps: number[] = [1, 2, 3, 4, 5, 6];
 // 曲線粗細滑桿由左至右的值.
@@ -89,11 +99,11 @@ function Slider({
 }
 
 // SettingsPage 為設定面板, 寬 400 像素, 位於主區域右側, 由頂端延伸到底部, 疊在底層的畫面之上.
-// 含外觀, 語言, 容量單位, 每列張數, 讀數長條與曲線粗細六項, 選擇後立即生效並記住; 每項的標題與說明
+// 含外觀, 語言, 容量單位, 每列張數, 讀數長條, 曲線粗細與匯出圖片七項, 選擇後立即生效並記住; 每項的標題與說明
 // 在上, 選項在下. 底層的畫面照常操作, 調整每列張數等設定時即可看到實際結果. 按 Esc 關閉面板, 但曲線圖
 // 選取時段時 (該處已 preventDefault), 拖曳小卡時與有對話框開啟時不關閉; 其餘依 Esc 關閉一層的處理
 // (清除固定時刻, 關閉裝置清單與曲線清單) 在面板開啟時皆讓位, 面板關閉後再按 Esc 才輪到它們. 各項依作用範圍由大到小排列; 讀數長條與曲線粗細皆只作用於裝置小卡的一部分,
-// 讀數位於曲線圖之上, 讀數長條因此排在曲線粗細之前. 曲線的勾選位於監看畫面與歷史畫面工具列的曲線按鍵.
+// 讀數位於曲線圖之上, 讀數長條因此排在曲線粗細之前; 匯出圖片只作用於匯出的圖片, 範圍最小, 排在最後. 曲線的勾選位於監看畫面與歷史畫面工具列的曲線按鍵.
 // 每列張數與曲線粗細以滑桿調整, 另有恢復預設值按鍵, 理由為滑桿不易剛好停在預設值; 外觀, 容量單位與
 // 讀數長條按一下即可選回預設值, 語言沒有預設值, 因此不設此按鍵.
 export function SettingsPage() {
@@ -104,12 +114,14 @@ export function SettingsPage() {
   const cardsPerRow = useCardsPerRow();
   const readoutBars = useReadoutBars();
   const lineWidth = useLineWidth();
+  const exportImage = useExportImage();
   const labelID = useId();
   const langID = useId();
   const unitsID = useId();
   const cardsID = useId();
   const barsID = useId();
   const widthID = useId();
+  const exportID = useId();
   // 每列 1 張一定放得下, 不寫 "最多"; 2 張以上在裝置區寬度不足時會減少, 所選張數只是上限.
   const cardsTexts = cardsPerRowSteps.map((n) => (n === 1 ? t("cardsPerRow.one") : t("cardsPerRow.n", { n })));
   const widthTexts = lineWidthSteps.map((w) => t("lineWidth.value", { w: w.toFixed(1) }));
@@ -239,6 +251,27 @@ export function SettingsPage() {
               resetDisabled={lineWidth === defaultLineWidth}
               onReset={() => void setLineWidth(defaultLineWidth)}
             />
+          </div>
+          <div className="settings-row">
+            <div className="settings-text">
+              <div id={exportID} className="settings-title">
+                {t("settings.exportImage")}
+              </div>
+              <div className="settings-hint">{t("settings.exportImageHint")}</div>
+            </div>
+            <div role="group" aria-labelledby={exportID} className="settings-checks">
+              {exportChoices.map((c) => (
+                <label key={c.key} className="check-row">
+                  <input
+                    type="checkbox"
+                    className="check"
+                    checked={exportImage[c.key]}
+                    onChange={(e) => void setExportImage({ ...exportImage, [c.key]: e.target.checked })}
+                  />
+                  {t(c.label)}
+                </label>
+              ))}
+            </div>
           </div>
         </div>
       </div>

@@ -62,6 +62,8 @@ type Header struct {
 	TS0 float64
 	// Devices 為第一次連線收到的 devices 訊息原始 JSON.
 	Devices json.RawMessage
+	// Description 為記錄檔的描述, 空字串表示沒有描述. 寫入時為空字串則不寫入 description 成員.
+	Description string
 }
 
 type headerJSON struct {
@@ -69,6 +71,17 @@ type headerJSON struct {
 	TWall0  int64           `json:"t_wall_0"`
 	TS0     float64         `json:"ts_0"`
 	Devices json.RawMessage `json:"devices"`
+	// Description 為字串; 型別不符時視為沒有描述, 不使檔案無法開啟.
+	Description json.RawMessage `json:"description,omitempty"`
+}
+
+// description 回傳說明區的描述, 沒有此成員或型別不符時為空字串.
+func (h *headerJSON) description() string {
+	var s string
+	if json.Unmarshal(h.Description, &s) != nil {
+		return ""
+	}
+	return s
 }
 
 // GPUSample 為寫入時單張 GPU 的取樣數值, 欄位為 nil 表示該欄位在 sample 訊息中被省略.

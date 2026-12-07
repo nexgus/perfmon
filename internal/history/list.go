@@ -32,6 +32,8 @@ type FileInfo struct {
 	NumGPUs int   `json:"num_gpus"`
 	// Active 表示該檔案為連線中, 不可刪除.
 	Active bool `json:"active"`
+	// Description 為說明區的描述, 沒有描述時為空字串.
+	Description string `json:"description"`
 }
 
 // HostGroup 為同一台主機的記錄檔, 依起始時刻由早到晚排列. TotalSize 為這些檔案的大小總計.
@@ -93,7 +95,7 @@ func List(dataDir string, active []string) (*Listing, error) {
 				out.Skipped = append(out.Skipped, sk)
 				continue
 			}
-			info.Active = isActive(path, active)
+			info.Active = IsActive(path, active)
 			g := groups[host]
 			if g == nil {
 				g = &HostGroup{Host: host, Files: []FileInfo{}}
@@ -130,12 +132,13 @@ func inspect(path string) (FileInfo, string, error) {
 	}
 	hdr := f.Header()
 	info := FileInfo{
-		Path:    path,
-		Name:    filepath.Base(path),
-		Start:   hdr.TWall0,
-		End:     hdr.TWall0,
-		Size:    st.Size(),
-		NumGPUs: f.NumGPUs(),
+		Path:        path,
+		Name:        filepath.Base(path),
+		Start:       hdr.TWall0,
+		End:         hdr.TWall0,
+		Size:        st.Size(),
+		NumGPUs:     f.NumGPUs(),
+		Description: hdr.Description,
 	}
 	first, last, ok, err := f.TimeRange()
 	if err != nil {
@@ -147,7 +150,8 @@ func inspect(path string) (FileInfo, string, error) {
 	return info, hdr.Host, nil
 }
 
-func isActive(path string, active []string) bool {
+// IsActive 回報 path 是否為 active 所列的檔案之一, 路徑相同或指向同一個檔案皆是.
+func IsActive(path string, active []string) bool {
 	if len(active) == 0 {
 		return false
 	}
@@ -168,38 +172,48 @@ func isActive(path string, active []string) bool {
 // Delete 刪除一個記錄檔. 路徑必須是 `<dataDir>/history/<主機目錄>/` 內副檔名為 .perfrec 的一般檔案
 // (不跟隨符號連結), 否則回傳 ErrOutsideHistory; 路徑在 active 之中時回傳 ErrActiveFile. 兩種情形皆不刪除任何東西.
 func Delete(dataDir, path string, active []string) error {
-	abs, err := filepath.Abs(path)
+	abs, err := CheckPath(dataDir, path)
 	if err != nil {
 		return err
+	}
+	if IsActive(abs, active) {
+		return fmt.Errorf("%w: %s", ErrActiveFile, path)
+	}
+	return os.Remove(abs)
+}
+
+// CheckPath 確認 path 為 `<dataDir>/history/<主機目錄>/` 內副檔名為 .perfrec 的一般檔案 (不跟隨符號連結),
+// 回傳其絕對路徑; 否則回傳 ErrOutsideHistory, 檔案不存在時回傳 fs.ErrNotExist.
+func CheckPath(dataDir, path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
 	}
 	root, err := filepath.Abs(historyRoot(dataDir))
 	if err != nil {
-		return err
+		return "", err
 	}
 	if filepath.Ext(abs) != fileExt || filepath.Base(abs) == fileExt || filepath.Dir(filepath.Dir(abs)) != root {
-		return fmt.Errorf("%w: %s", ErrOutsideHistory, path)
+		return "", fmt.Errorf("%w: %s", ErrOutsideHistory, path)
 	}
 	st, err := os.Lstat(abs)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !st.Mode().IsRegular() {
-		return fmt.Errorf("%w: %s is not a regular file", ErrOutsideHistory, path)
+		return "", fmt.Errorf("%w: %s is not a regular file", ErrOutsideHistory, path)
 	}
 	// 主機目錄本身若是符號連結, 檔案實際位於記錄檔目錄之外.
 	realDir, err := filepath.EvalSymlinks(filepath.Dir(abs))
 	if err != nil {
-		return err
+		return "", err
 	}
 	realRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if filepath.Dir(realDir) != realRoot {
-		return fmt.Errorf("%w: %s", ErrOutsideHistory, path)
+		return "", fmt.Errorf("%w: %s", ErrOutsideHistory, path)
 	}
-	if isActive(abs, active) {
-		return fmt.Errorf("%w: %s", ErrActiveFile, path)
-	}
-	return os.Remove(abs)
+	return abs, nil
 }

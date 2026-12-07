@@ -374,6 +374,26 @@ func (m *Manager) ActiveRecordings() []string {
 	return out
 }
 
+// SetRecordingDescription 若 path 為某台主機寫入中的記錄檔, 由其寫入端改寫描述 (見
+// recording.Writer.SetDescription) 並回傳 handled 為真; 不是寫入中的檔案時 handled 為假, 由呼叫端
+// 直接改寫檔案.
+func (m *Manager) SetRecordingDescription(path, desc string) (handled bool, err error) {
+	m.mu.Lock()
+	var recs []*recorder
+	for _, s := range m.sessions {
+		if r := s.recorderRef(); r != nil {
+			recs = append(recs, r)
+		}
+	}
+	m.mu.Unlock()
+	for _, r := range recs {
+		if handled, err := r.setDescription(path, desc); handled {
+			return true, err
+		}
+	}
+	return false, nil
+}
+
 // ActiveCount 回傳處於連線中或重新連線中狀態的主機數, 供結束前的確認使用.
 func (m *Manager) ActiveCount() int {
 	m.mu.Lock()

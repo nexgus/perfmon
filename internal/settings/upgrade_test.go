@@ -220,3 +220,17 @@ func TestUpgradeLegacyHostsSaveFails(t *testing.T) {
 		t.Errorf("hosts = %+v", hs)
 	}
 }
+
+// TestUpgradeMovesRecordingsHost 確認舊版設定升級而記錄檔搬移至新的識別時, 記錄檔畫面展開的主機隨之轉移.
+func TestUpgradeMovesRecordingsHost(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, `{"hosts":[{"addr":"h","user":"u"}],"recordings_host":"u@h"}`)
+	s := mustOpen(t, dir)
+	ups, err := s.UpgradeLegacyHosts(func(string) LegacyDefaults { return LegacyDefaults{Port: 2222} }, nil)
+	if err != nil || len(ups) != 1 || ups[0].OldRecordingHost != "u@h" {
+		t.Fatalf("upgrades %+v %v", ups, err)
+	}
+	if got := s.Snapshot().RecordingsHost; got != "u@h:2222" {
+		t.Fatalf("recordings host %q", got)
+	}
+}

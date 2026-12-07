@@ -1,5 +1,7 @@
-/* 色彩變數. 淺色值寫在 :root, 深色值寫在 html.dark; 元件與圖表只引用變數. */
-:root {
+/* 色彩變數. 淺色值寫在 :root, 深色值寫在 html.dark; 元件與圖表只引用變數. .force-light 為匯出圖片時
+   建立於畫面外的容器, 其內一律使用淺色值: 變數直接宣告於該元素, 優先於自 html.dark 繼承而來的深色值. */
+:root,
+.force-light {
   color-scheme: light dark;
   --bg: #eef0f3;
   --surface: #ffffff;
@@ -34,6 +36,11 @@
 
   --font-sans: "IBM Plex Sans", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+
+.force-light {
+  color-scheme: light;
+  color: var(--text);
 }
 
 html.dark {

@@ -37,6 +37,27 @@ function process(x: any): Process {
   };
 }
 
+// inflight 記錄每個記錄檔進行中的讀取, 供 releaseRecording 取消. 取代檔案之前須先結束對它的所有讀取.
+const inflight = new Map<string, Set<any>>();
+
+function track<T>(path: string, p: any): Promise<T> {
+  let set = inflight.get(path);
+  if (!set) {
+    set = new Set();
+    inflight.set(path, set);
+  }
+  const reads = set;
+  reads.add(p);
+  const done = () => {
+    reads.delete(p);
+    if (reads.size === 0 && inflight.get(path) === reads) {
+      inflight.delete(path);
+    }
+  };
+  p.then(done, done);
+  return p;
+}
+
 export const backend: Backend = {
   hosts: () => host.Hosts(),
   addHost: (conn) => host.AddHost(conn),
@@ -61,18 +82,27 @@ export const backend: Backend = {
     return { hosts: l?.hosts ?? [], skipped: l?.skipped ?? [] };
   },
   deleteRecordings: async (paths) => (await recording.Delete(paths)) ?? [],
-  recordingInfo: (path) => recording.Info(path),
+  recordingInfo: (path) => track(path, recording.Info(path)),
+  setDescription: (path, description) => recording.SetDescription(path, description),
+  trimRecording: (path, from, to, mode, description) => recording.Trim(path, int(from), int(to), mode, description),
+  saveImage: (pngBase64, defaultName) => recording.SaveImage(pngBase64, defaultName),
+  releaseRecording: async (path) => {
+    const reads = [...(inflight.get(path) ?? [])];
+    inflight.delete(path);
+    await Promise.allSettled(reads.map((p) => Promise.resolve(p.cancel())));
+    await Promise.allSettled(reads);
+  },
   queryRecording: (path, from, to, width, fields, logical, readings) =>
-    recording.Query([path], int(from), int(to), int(width), fields, logical, readings),
+    track(path, recording.Query([path], int(from), int(to), int(width), fields, logical, readings)),
   processesAt: async (path, t) => {
-    const p = await recording.ProcessesAt(path, int(t));
+    const p = await track<any>(path, recording.ProcessesAt(path, int(t)));
     if (!p) {
       return null;
     }
     return { time: p.time, processes: ((p.processes ?? []) as any[]).map(process) };
   },
   maxima: async (path) => {
-    const m = await recording.Maxima(path);
+    const m = await track<any>(path, recording.Maxima(path));
     const gpus = ((m?.gpus ?? []) as any[]).map((g) => {
       const fields: Record<string, FieldMax> = {};
       for (const [k, v] of Object.entries((g.fields ?? {}) as Record<string, any>)) {
@@ -104,7 +134,7 @@ export const backend: Backend = {
     return { system, cpus, memory, gpus };
   },
   sampleAt: async (path, t) => {
-    const s = await recording.SampleAt(path, int(t));
+    const s = await track<any>(path, recording.SampleAt(path, int(t)));
     return s
       ? {
           time: s.time,
@@ -138,6 +168,8 @@ export const backend: Backend = {
   setMaximaCollapsed: (hostID, collapsed) => settings.SetMaximaCollapsed(hostID, collapsed),
   setProcessSort: (hostID, sort) => settings.SetProcessSort(hostID, sort),
   setProcessFilter: (hostID, filter) => settings.SetProcessFilter(hostID, filter),
+  setRecordingsHost: (host) => settings.SetRecordingsHost(host),
+  setExportImage: (v) => settings.SetExportImage(v),
 
   about: () => app.About(),
   confirmQuit: () => app.ConfirmQuit(),

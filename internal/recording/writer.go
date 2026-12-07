@@ -100,13 +100,16 @@ type Writer struct {
 	// gpuPrev 與 cpuPrev 為 GPU 與 CPU 程序列表的比較對象.
 	gpuPrev map[gpuKey]*GPUProc
 	cpuPrev map[cpuKey]*CPUProc
-	closed  bool
+	// desc 為說明區的描述.
+	desc   string
+	closed bool
 }
 
 // Create 於 `<dataDir>/history/<主機目錄>/` 建立版本 2 的記錄檔並寫入固定區與說明區.
 // 呼叫端應於收到第一筆 sample 訊息時才呼叫. GPU 張數為 0 且 devices 訊息沒有 CPU 與記憶體的
 // 資料 (協定版本 1) 時回傳 ErrNoDevices, 不建立檔案; 沒有 GPU 而有 CPU 與記憶體的主機照常建立.
-// 檔名由 TWall0 換算為本機時區, 同名時依序加 `-2`, `-3`.
+// 檔名由 TWall0 換算為本機時區, 同名時依序加 `-2`, `-3`. h.Description 依 NormalizeDescription
+// 正規化後寫入說明區, 為空字串時不寫入 description 成員.
 func Create(dataDir string, h Header) (*Writer, error) {
 	ids, err := parseGPUIDs(h.Devices, true)
 	if err != nil {
@@ -171,6 +174,7 @@ func Create(dataDir string, h Header) (*Writer, error) {
 		tsBase:  h.TS0,
 		size:    int64(len(out)),
 		base:    int64(len(out)),
+		desc:    NormalizeDescription(h.Description),
 		gpuPrev: map[gpuKey]*GPUProc{},
 		cpuPrev: map[cpuKey]*CPUProc{},
 		// 第一次連線始於建立檔案.
@@ -179,10 +183,14 @@ func Create(dataDir string, h Header) (*Writer, error) {
 }
 
 func encodeHeader(h Header) ([]byte, error) {
+	hj := headerJSON{Host: h.Host, TWall0: h.TWall0, TS0: h.TS0, Devices: h.Devices}
+	if d := NormalizeDescription(h.Description); d != "" {
+		hj.Description = encodeJSONString(d)
+	}
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(headerJSON{Host: h.Host, TWall0: h.TWall0, TS0: h.TS0, Devices: h.Devices}); err != nil {
+	if err := enc.Encode(hj); err != nil {
 		return nil, fmt.Errorf("recording: encode header: %w", err)
 	}
 	return bytes.TrimRight(b.Bytes(), "\n"), nil
@@ -395,29 +403,21 @@ func (w *Writer) flushLocked() error {
 	if len(w.buf) == 0 {
 		return nil
 	}
-	if len(w.buf) > math.MaxUint32 {
-		return errors.New("recording: block too large")
-	}
-	content := encoder().EncodeAll(w.buf, nil)
-	if len(content) > math.MaxUint32-blockHeaderSize {
-		return errors.New("recording: block too large")
+	if w.f == nil {
+		// 改寫描述後未能重新開啟檔案, 於此重試.
+		if err := w.reopenLocked(); err != nil {
+			return err
+		}
 	}
 	off := w.size - w.base
 	reset := w.lastReset
 	if w.bufReset {
 		reset = off
 	}
-	blk := make([]byte, blockHeaderSize, blockHeaderSize+len(content))
-	copy(blk, syncMarker)
-	le.PutUint32(blk[16:], uint32(len(content)))
-	le.PutUint32(blk[20:], uint32(len(w.buf)))
-	le.PutUint32(blk[24:], w.prevTotal)
-	le.PutUint64(blk[28:], uint64(w.bufFirst))
-	le.PutUint64(blk[36:], uint64(w.bufLast))
-	le.PutUint64(blk[44:], uint64(reset))
-	crc := crc32.Update(crc32.Checksum(blk[:52], castagnoli), castagnoli, content)
-	le.PutUint32(blk[52:], crc)
-	blk = append(blk, content...)
+	blk, err := encodeBlock(w.buf, w.prevTotal, w.bufFirst, w.bufLast, reset)
+	if err != nil {
+		return err
+	}
 	n, err := w.f.Write(blk)
 	if err != nil {
 		if n > 0 {
@@ -441,6 +441,34 @@ func (w *Writer) flushLocked() error {
 	return nil
 }
 
+// encodeBlock 把解壓縮後的區塊內容 raw 壓縮並加上區塊開頭, 回傳完整的區塊. prevTotal 為前一個區塊的
+// 總長度, tFirst 與 tLast 為第一筆與最後一筆記錄的時刻, reset 為最近的列表重設區塊於記錄區內的位移.
+func encodeBlock(raw []byte, prevTotal uint32, tFirst, tLast, reset int64) ([]byte, error) {
+	if len(raw) > math.MaxUint32 {
+		return nil, errors.New("recording: block too large")
+	}
+	content := encoder().EncodeAll(raw, nil)
+	if len(content) > math.MaxUint32-blockHeaderSize {
+		return nil, errors.New("recording: block too large")
+	}
+	blk := make([]byte, blockHeaderSize, blockHeaderSize+len(content))
+	copy(blk, syncMarker)
+	le.PutUint32(blk[16:], uint32(len(content)))
+	le.PutUint32(blk[20:], uint32(len(raw)))
+	le.PutUint32(blk[24:], prevTotal)
+	le.PutUint64(blk[28:], uint64(tFirst))
+	le.PutUint64(blk[36:], uint64(tLast))
+	le.PutUint64(blk[44:], uint64(reset))
+	sealBlock(blk[:blockHeaderSize], content)
+	return append(blk, content...), nil
+}
+
+// sealBlock 依區塊開頭 hdr 的位移 0 至 51 與區塊內容 content 計算校驗碼, 寫入 hdr 位移 52.
+func sealBlock(hdr, content []byte) {
+	crc := crc32.Update(crc32.Checksum(hdr[:52], castagnoli), castagnoli, content)
+	le.PutUint32(hdr[52:], crc)
+}
+
 // Close 先 Flush 再關閉檔案.
 func (w *Writer) Close() error {
 	w.mu.Lock()
@@ -450,5 +478,8 @@ func (w *Writer) Close() error {
 	}
 	err := w.flushLocked()
 	w.closed = true
+	if w.f == nil {
+		return err
+	}
 	return errors.Join(err, w.f.Close())
 }

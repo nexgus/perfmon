@@ -516,6 +516,8 @@ export interface RecordingFile {
   size: number;
   num_gpus: number;
   active: boolean;
+  // description 為記錄檔的描述, 沒有時為空字串.
+  description: string;
 }
 
 export interface RecordingGroup {
@@ -551,7 +553,12 @@ export interface RecordingInfo {
   end: number;
   has_data: boolean;
   active: boolean;
+  // description 為記錄檔的描述, 沒有時為空字串.
+  description: string;
 }
+
+// TrimMode 為裁剪的方式: save_as 另存新檔, replace 取代原檔.
+export type TrimMode = "save_as" | "replace";
 
 // RecordedProcesses 為一筆程序記錄; time 為該筆的時刻 (Unix 微秒).
 export interface RecordedProcesses {
@@ -595,6 +602,15 @@ export interface WindowSettings {
   y: number;
 }
 
+// ExportImage 為匯出的圖片包含的內容: 圖片頂端標題列的四項, 以及裝置小卡的讀數.
+export interface ExportImage {
+  host: boolean;
+  address: boolean;
+  time_range: boolean;
+  description: boolean;
+  readouts: boolean;
+}
+
 export interface SettingsData {
   version: number;
   window: WindowSettings;
@@ -633,6 +649,11 @@ export interface SettingsData {
   proc_filters: Record<string, ProcFilter | undefined> | null;
   // no_key_setup_prompt 為記為不再詢問免密碼登入的主機識別字串.
   no_key_setup_prompt: string[] | null;
+  // recordings_host 為記錄檔畫面上次展開的主機卡片: 主機識別字串, "@skipped" 為 "無法開啟的檔案" 卡片,
+  // 空字串為全部收合或沒有記憶.
+  recordings_host: string;
+  // export_image 為匯出的圖片包含的內容.
+  export_image: ExportImage;
 }
 
 // min_span_ms 與 max_monitor_span_ms 為顯示範圍長度的下限與監看畫面的上限 (毫秒).
@@ -734,6 +755,16 @@ export interface Backend {
   recordings(): Promise<RecordingListing>;
   deleteRecordings(paths: string[]): Promise<DeleteResult[]>;
   recordingInfo(path: string): Promise<RecordingInfo>;
+  // setDescription 變更記錄檔的描述; 連線中的記錄檔亦可.
+  setDescription(path: string, description: string): Promise<void>;
+  // trimRecording 把記錄檔裁剪為 [from, to] (Unix 微秒), 回傳結果檔案的路徑. description 只於
+  // save_as 使用. 錯誤的 code 為 invalid (範圍內沒有取樣), active (取代連線中的檔案) 或 failed.
+  trimRecording(path: string, from: number, to: number, mode: TrimMode, description: string): Promise<string>;
+  // saveImage 以系統的存檔視窗儲存 PNG 圖片 (base64, 可帶 data URL 前綴), 回傳寫入的路徑, 使用者
+  // 取消時為空字串.
+  saveImage(pngBase64: string, defaultName: string): Promise<string>;
+  // releaseRecording 取消對 path 進行中的所有讀取並等候其結束, 供取代檔案之前使用.
+  releaseRecording(path: string): Promise<void>;
   // readings 為真時另附 QueryResult.readings, 供文字讀數取像素的平均值.
   queryRecording(path: string, from: number, to: number, width: number, fields: Field[], logical: number[], readings: boolean): Promise<QueryResult | null>;
   processesAt(path: string, t: number): Promise<RecordedProcesses | null>;
@@ -766,6 +797,8 @@ export interface Backend {
   setMaximaCollapsed(hostID: string, collapsed: boolean): Promise<void>;
   setProcessSort(hostID: string, sort: ProcSort): Promise<void>;
   setProcessFilter(hostID: string, filter: ProcFilter): Promise<void>;
+  setRecordingsHost(host: string): Promise<void>;
+  setExportImage(v: ExportImage): Promise<void>;
 
   about(): Promise<AboutInfo>;
   // confirmQuit 於使用者在結束確認視窗按下 "結束" 後呼叫, 程式隨即結束.

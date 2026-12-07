@@ -2,11 +2,14 @@ package backend
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -78,6 +81,100 @@ func (s *RecordingService) SampleAt(path string, t int64) (*history.SampleAtResu
 	return r, toErr(err)
 }
 
+// SetDescription 把記錄檔的描述改為 description; 換行與 tab 各換成一個空白, 去除前後空白, 結果為
+// 空字串表示沒有描述. 連線中的檔案由其寫入端改寫, 期間收到的取樣不會遺失. path 不是記錄檔目錄內
+// 的記錄檔時回傳 invalid.
+func (s *RecordingService) SetDescription(path, description string) error {
+	abs, err := history.CheckPath(s.b.dataDir, path)
+	if err != nil {
+		return toErr(err)
+	}
+	desc := recording.NormalizeDescription(description)
+	handled, err := s.b.monitor.SetRecordingDescription(abs, desc)
+	if !handled {
+		err = recording.SetDescription(abs, desc)
+	}
+	return toErr(err)
+}
+
+// TrimMode 為裁剪的做法.
+type TrimMode string
+
+// 裁剪做法的可用值.
+const (
+	// TrimSaveAs 另存新檔, 原檔不動.
+	TrimSaveAs TrimMode = "save_as"
+	// TrimReplace 寫好新檔後刪除原檔, 描述沿用原檔.
+	TrimReplace TrimMode = "replace"
+)
+
+// Trim 把記錄檔裁剪為 [from, to] (Unix 微秒) 之內的內容, 寫成同一主機目錄下的新檔並回傳其路徑.
+// 保留自時刻不早於 from 的第一筆取樣至時刻不晚於 to 的最後一筆取樣. mode 為 save_as 時原檔不動,
+// 新檔的描述為 description (換行與 tab 各換成一個空白, 去除前後空白); 為 replace 時刪除原檔,
+// description 不使用, 描述沿用原檔. 連線中的檔案只取已存檔的內容, 且不可取代 (回傳 active).
+// 範圍內沒有取樣或 mode 不合法時回傳 invalid; 失敗時原檔不變.
+func (s *RecordingService) Trim(path string, from, to int64, mode TrimMode, description string) (string, error) {
+	abs, err := history.CheckPath(s.b.dataDir, path)
+	if err != nil {
+		return "", toErr(err)
+	}
+	var desc *string
+	switch mode {
+	case TrimSaveAs:
+		desc = &description
+	case TrimReplace:
+		if history.IsActive(abs, s.b.monitor.ActiveRecordings()) {
+			return "", toErr(fmt.Errorf("%w: %s", history.ErrActiveFile, path))
+		}
+	default:
+		return "", &monitor.Error{Code: monitor.CodeInvalid, Message: fmt.Sprintf("invalid trim mode %q", mode)}
+	}
+	out, err := recording.Trim(abs, from, to, desc, mode == TrimReplace)
+	return out, toErr(err)
+}
+
+// SaveImage 以系統的存檔視窗讓使用者選擇位置, 把 PNG 圖片寫入. pngBase64 為圖片內容的 base64
+// 字串, 可帶有 "data:image/png;base64," 前綴; defaultName 為預設檔名, 其中不可用於檔名的字元
+// 換成 `_`. 回傳寫入的路徑; 使用者取消時回傳空字串. 寫入失敗時回傳 failed, 內容不是 base64 時回傳 invalid.
+func (s *RecordingService) SaveImage(pngBase64, defaultName string) (string, error) {
+	data, err := decodeImage(pngBase64)
+	if err != nil {
+		return "", &monitor.Error{Code: monitor.CodeInvalid, Message: "invalid image data: " + err.Error()}
+	}
+	app := application.Get()
+	if app == nil {
+		return "", nil
+	}
+	path, err := app.Dialog.SaveFile().SetFilename(safeFileName(defaultName)).AddFilter("PNG", "*.png").PromptForSingleSelection()
+	if err != nil || path == "" {
+		return "", toErr(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return "", toErr(err)
+	}
+	return path, nil
+}
+
+// decodeImage 解出 base64 字串的內容, 先去除 data URL 的前綴.
+func decodeImage(s string) ([]byte, error) {
+	if strings.HasPrefix(s, "data:") {
+		if i := strings.Index(s, ","); i >= 0 {
+			s = s[i+1:]
+		}
+	}
+	return base64.StdEncoding.DecodeString(s)
+}
+
+// safeFileName 把檔名中不可用於檔名的字元 (Windows 保留的 < > : " / \ | ? * 與控制字元) 換成 `_`.
+func safeFileName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(`<>:"/\|?*`, r) {
+			return '_'
+		}
+		return r
+	}, name)
+}
+
 // Info 回傳記錄檔的主機, devices 資訊與起訖時刻.
 func (s *RecordingService) Info(path string) (RecordingInfo, error) {
 	f, err := recording.Open(path)
@@ -86,7 +183,7 @@ func (s *RecordingService) Info(path string) (RecordingInfo, error) {
 	}
 	defer f.Close()
 	h := f.Header()
-	info := RecordingInfo{Path: path, Host: h.Host, Start: h.TWall0, End: h.TWall0,
+	info := RecordingInfo{Path: path, Host: h.Host, Description: h.Description, Start: h.TWall0, End: h.TWall0,
 		Active: slices.Contains(s.b.monitor.ActiveRecordings(), path)}
 	if err := json.Unmarshal(h.Devices, &info.Devices); err != nil {
 		return RecordingInfo{}, toErr(err)
@@ -206,6 +303,17 @@ func (s *SettingsService) SetMemoryCurves(curves []settings.MemoryCurve) error {
 // SetScaleCurve 變更指定種類小卡 (system, cpu 或 gpu) 右側刻度所屬的曲線, 曲線須為該種類可選的值.
 func (s *SettingsService) SetScaleCurve(kind settings.ScaleKind, curve string) error {
 	return toErr(s.b.store.SetScaleCurve(kind, curve))
+}
+
+// SetRecordingsHost 記住記錄檔畫面展開的卡片. 主機卡片為記錄檔的主機識別, "無法開啟的檔案" 卡片為
+// "@skipped", 全部收合時為空字串.
+func (s *SettingsService) SetRecordingsHost(host string) error {
+	return toErr(s.b.store.SetRecordingsHost(host))
+}
+
+// SetExportImage 變更匯出的圖片包含的內容.
+func (s *SettingsService) SetExportImage(v settings.ExportImage) error {
+	return toErr(s.b.store.SetExportImage(v))
 }
 
 // SetSidebarCollapsed 變更側欄是否收合為窄條.

@@ -329,6 +329,27 @@ function drawStripes(
   }
 }
 
+// DrawArgs 為一次繪製所用的參數 (不含凸顯), 以 canvas 為鍵記下最近一次的內容, 供匯出圖片時在畫面外的
+// 複本中以淺色重畫同一張曲線圖.
+export interface DrawArgs {
+  width: number;
+  height: number;
+  from: number;
+  to: number;
+  data: ChartData | null;
+  series: ChartSeries[];
+  marks: ChartMarks | null | undefined;
+  overlap: Uint16Array | null;
+  lineWidth: number;
+}
+
+const lastDraw = new WeakMap<HTMLCanvasElement, DrawArgs>();
+
+// lastDrawArgs 回傳 canvas 最近一次繪製的參數, 尚未繪製時為 undefined.
+export function lastDrawArgs(canvas: HTMLCanvasElement): DrawArgs | undefined {
+  return lastDraw.get(canvas);
+}
+
 // draw 繪製整張曲線圖. overlap 為 overlapMasks 的結果; hl 為凸顯的曲線 (series 序號的位元遮罩), 0 為不凸顯.
 function draw(
   canvas: HTMLCanvasElement,
@@ -343,6 +364,7 @@ function draw(
   hl: number,
   lineWidth: number,
 ): void {
+  lastDraw.set(canvas, { width, height, from, to, data, series, marks, overlap, lineWidth });
   const dpr = window.devicePixelRatio || 1;
   const w = Math.max(1, Math.round(width * dpr));
   const h = Math.max(1, Math.round(height * dpr));
@@ -528,6 +550,10 @@ function draw(
     }
   }
 }
+
+// drawChart 供曲線圖以外的畫面 (例如裁剪確認視窗的預覽) 以相同的繪法畫出曲線; 顏色取自 canvas 所在的
+// 文件, canvas 因此須已加入文件.
+export { draw as drawChart };
 
 // nearestIndex 回傳最接近時刻 t 且有任一曲線有值的點, 距離超過 maxDist 時回傳 -1.
 function nearestIndex(d: ChartData, series: ChartSeries[], t: number, maxDist: number): number {

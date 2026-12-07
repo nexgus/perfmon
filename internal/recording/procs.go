@@ -415,6 +415,18 @@ func (l gpuList) apply(changes []GPUProc) {
 	}
 }
 
+// list 回傳列表的副本, 依 GPU id 與程序編號排序.
+func (l gpuList) list() []GPUProc {
+	keys := slices.SortedFunc(maps.Keys(l), func(a, b gpuKey) int {
+		return cmp.Or(cmp.Compare(a.gpu, b.gpu), cmp.Compare(a.pid, b.pid))
+	})
+	out := make([]GPUProc, len(keys))
+	for i, k := range keys {
+		out[i] = *l[k]
+	}
+	return out
+}
+
 // json 回傳列表的 JSON 陣列, 每個元素為一個 procs 元素, 另加成員 gpu.
 // 元素依 GPU id 與程序編號排序.
 func (l gpuList) json() json.RawMessage {

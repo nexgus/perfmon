@@ -20,8 +20,8 @@ function Icon({ size = 13, stroke = 2, children }: { size?: number; stroke?: num
   );
 }
 
-export const EditIcon = () => (
-  <Icon>
+export const EditIcon = ({ size = 13 }: { size?: number }) => (
+  <Icon size={size}>
     <path d="M12 20h9" />
     <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
   </Icon>
@@ -233,5 +233,35 @@ export const PinIcon = ({ size = 12 }: { size?: number }) => (
   <Icon size={size}>
     <path d="M9 3h6l-1 6 4 4H6l4-4Z" />
     <path d="M12 13v8" />
+  </Icon>
+);
+
+// ScissorsIcon 為裁剪按鍵的圖示, 兩個圓形握把與交叉的刀刃.
+export const ScissorsIcon = () => (
+  <Icon size={15}>
+    <circle cx="6" cy="6" r="3" />
+    <circle cx="6" cy="18" r="3" />
+    <path d="M8.1 8.1 20 20M8.1 15.9 20 4" />
+  </Icon>
+);
+
+// CameraIcon 為匯出圖片按鍵的相機圖示.
+export const CameraIcon = () => (
+  <Icon size={15}>
+    <path d="M3 8a2 2 0 0 1 2-2h2.5l1.5-2h6l1.5 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+    <circle cx="12" cy="13" r="3.5" />
+  </Icon>
+);
+
+// CheckIcon 為儲存按鍵的勾; ArrowRightIcon 為檔案列開啟按鍵的向右箭頭.
+export const CheckIcon = ({ size = 14 }: { size?: number }) => (
+  <Icon size={size} stroke={2.5}>
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
+  </Icon>
+);
+
+export const ArrowRightIcon = ({ size = 14 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M5 12h14M13 6l6 6-6 6" />
   </Icon>
 );
