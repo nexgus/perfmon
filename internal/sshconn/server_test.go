@@ -78,12 +78,6 @@ func (s *testServer) portNum() int {
 	return n
 }
 
-func (s *testServer) setHostKey(signer ssh.Signer) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.hostSigner = signer
-}
-
 func (s *testServer) setPassword(pw string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -168,7 +168,7 @@ func QueryRangePending(ctx context.Context, paths []string, pending []Pending, q
 			return nil, err
 		}
 	}
-	return e.result(files), nil
+	return e.result(), nil
 }
 
 // openFiles 開啟全部檔案, 略過沒有記錄的檔案, 依起始時刻排序, 並只保留與範圍相關的檔案:
@@ -666,7 +666,7 @@ func (e *engine) put(rowStart, s, bin int, v float64) {
 	e.cnt[k]++
 }
 
-func (e *engine) result(files []*queryFile) *Result {
+func (e *engine) result() *Result {
 	res := &Result{
 		From: e.q.From, To: e.q.To, Width: e.q.Width, Samples: e.samples, Last: e.last,
 		Binned: !e.rawOK, Breaks: []int{}, Gaps: e.gaps, GPUs: make([]GPUCurves, e.nGPU),

@@ -173,7 +173,7 @@ func TestLive(t *testing.T) {
 
 	// 遠端的協定版本高於 GUI: 先以較高的 GUI 版號上傳一個腳本, 回報較高的程式版號與
 	// 協定版本, 再以較低的 GUI 版號部署, 使其沿用遠端程式而觸發協定檢查.
-	script := []byte(fmt.Sprintf("#!/bin/sh\necho 'rsysmon %s+unknown (protocol %d)'\n", liveVersion(t, 3), protocol.Version+1))
+	script := fmt.Appendf(nil, "#!/bin/sh\necho 'rsysmon %s+unknown (protocol %d)'\n", liveVersion(t, 3), protocol.Version+1)
 	time.Sleep(500 * time.Millisecond)
 	if dep, err = c.Deploy(ctx, DeployOptions{Binary: script, GUIVersion: liveVersion(t, 2)}); err != nil || !dep.Uploaded {
 		t.Fatalf("upload script: %+v %v", dep, err)

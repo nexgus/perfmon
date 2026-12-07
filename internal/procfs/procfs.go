@@ -54,6 +54,9 @@ func ReadStatus(path string) (Status, error) {
 			}
 		}
 	}
+	if err := sc.Err(); err != nil {
+		return Status{}, err
+	}
 	return s, nil
 }
 

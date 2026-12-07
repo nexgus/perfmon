@@ -28,14 +28,14 @@ func fakeRemoteHash(ver, hash string, proto int) []byte {
 }
 
 func fakeRemoteSuffix(ver, suffix string, proto int) []byte {
-	return []byte(fmt.Sprintf(`#!/bin/sh
+	return fmt.Appendf(nil, `#!/bin/sh
 case "$1" in
 --version) echo "rsysmon %s%s (protocol %d)"; exit 0;;
 --loop) echo '{"type":"devices","protocol":%d,"version":"%s","hostname":"fake","gpus":[]}'; echo "args: $*" >&2
   while read line; do :; done; exit 0;;
 esac
 exit 2
-`, ver, suffix, proto, proto, ver))
+`, ver, suffix, proto, proto, ver)
 }
 
 type deployFixture struct {

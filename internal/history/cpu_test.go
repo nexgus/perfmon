@@ -417,13 +417,11 @@ func TestQueryReadings(t *testing.T) {
 	}
 
 	// 加入系統小卡之前的記錄檔照常有系統的曲線與讀數序列, 只有平均負載有值.
-	if c := raw; c != nil {
-		near(c.PressureCPU, nn, nn, nn)
-		near(c.PressureIO, nn, nn, nn)
-		near(c.PressureMemory, nn, nn, nn)
-		near(c.Tasks, nn, nn, nn)
-		near(c.Uptime, nn, nn, nn)
-	}
+	near(raw.PressureCPU, nn, nn, nn)
+	near(raw.PressureIO, nn, nn, nn)
+	near(raw.PressureMemory, nn, nn, nn)
+	near(raw.Tasks, nn, nn, nn)
+	near(raw.Uptime, nn, nn, nn)
 	sys := q(100, false).System
 	if sys == nil {
 		t.Fatal("no system curves")

@@ -37,7 +37,6 @@ type session struct {
 	user     string
 	rec      *recorder
 	live     Live
-	cmds     chan protocol.Command
 	cancel   context.CancelFunc
 	done     chan struct{}
 
@@ -150,21 +149,6 @@ func (s *session) stop() {
 	}
 	cancel()
 	<-done
-}
-
-// send 把指令交給目前連線送出; 沒有連線時捨棄.
-func (s *session) send(cmd protocol.Command) {
-	s.mu.Lock()
-	ch := s.cmds
-	s.mu.Unlock()
-	if ch == nil {
-		return
-	}
-	select {
-	case ch <- cmd:
-	default:
-		s.m.log.Warn("command queue full, command dropped", "host", s.id, "cmd", cmd.Cmd)
-	}
 }
 
 // endKind 為 run 結束的方式.
@@ -291,7 +275,6 @@ func (s *session) finish(end endKind) {
 		s.reason, s.retryErr = "", ""
 	}
 	s.retries = 0
-	s.cmds = nil
 	s.cancel = nil
 	s.mu.Unlock()
 	s.notifyStatus()
@@ -319,7 +302,7 @@ const uploadPath = "~/" + sshconn.RemoteDir + "/" + sshconn.RemoteName
 // auth 回傳連線所用的回呼函數. 自動重新連線時只使用暫留的登入密碼, 不要求輸入,
 // 不詢問主機金鑰與免密碼登入; 需要上傳遠端程式時, 首次連線與自動重新連線皆送出
 // 上傳通知並等待確認.
-func (s *session) auth(ctx context.Context, reconnect bool) Auth {
+func (s *session) auth(reconnect bool) Auth {
 	s.secMu.Lock()
 	keys := s.keys
 	s.secMu.Unlock()
@@ -517,7 +500,7 @@ func (s *session) connect(ctx context.Context, reconnect bool) (*conn, error) {
 		timeout = s.m.timing.ReconnectTimeout
 	}
 	interval := IntervalMS
-	link, err := s.m.dialer.Dial(ctx, Target{Conn: h.HostConn, IntervalMS: interval, ConnectTimeout: timeout}, s.auth(ctx, reconnect))
+	link, err := s.m.dialer.Dial(ctx, Target{Conn: h.HostConn, IntervalMS: interval, ConnectTimeout: timeout}, s.auth(reconnect))
 	if err != nil {
 		s.commitPassword(false)
 		return nil, err
@@ -591,6 +574,11 @@ func (s *session) logStderr(r io.Reader) {
 	for sc.Scan() {
 		s.m.log.Info("remote stderr", "host", s.id, "line", sc.Text())
 	}
+	// 讀取失敗 (例如單行超過上限) 時記錄錯誤並讀完其餘輸出, 以免遠端程式因 stderr 未被讀取而停住.
+	if err := sc.Err(); err != nil {
+		s.m.log.Warn("cannot read remote stderr", "host", s.id, "err", err)
+		_, _ = io.Copy(io.Discard, r)
+	}
 }
 
 // serve 處理一條連線的訊息直到連線結束, 回傳斷線原因; 使用者中斷連線時回傳空
@@ -600,7 +588,6 @@ func (s *session) serve(ctx context.Context, c *conn, disc *disconnect) string {
 	defer link.Close()
 	defer c.lines.stop()
 
-	cmds := make(chan protocol.Command, 16)
 	out := make(chan []byte, 16)
 	stopWriter := make(chan struct{})
 	defer close(stopWriter)
@@ -639,14 +626,8 @@ func (s *session) serve(ctx context.Context, c *conn, disc *disconnect) string {
 	s.mu.Lock()
 	s.st, s.reason, s.retries, s.retryErr = StateConnected, "", 0, ""
 	s.user = user
-	s.cmds = cmds
 	s.live = Live{Host: s.id, Devices: &c.devices}
 	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		s.cmds = nil
-		s.mu.Unlock()
-	}()
 	s.m.log.Info("connected", "host", s.id, "name", name, "gpus", len(c.devices.GPUs))
 	s.notifyStatus()
 	s.m.notify.Notify(EventDevices, DevicesEvent{Host: s.id, Devices: c.devices})
@@ -687,8 +668,6 @@ func (s *session) serve(ctx context.Context, c *conn, disc *disconnect) string {
 			return fmt.Sprintf("No response from the remote host for %d seconds", int(s.m.timing.Watchdog.Round(time.Second)/time.Second))
 		case err := <-waitCh:
 			return endReason(err)
-		case cmd := <-cmds:
-			sendCmd(cmd)
 		}
 	}
 }

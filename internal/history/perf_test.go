@@ -49,8 +49,7 @@ func BenchmarkWorstCase(b *testing.B) {
 	path := worstCaseFile(b)
 	q := Query{From: twall, To: twall + 24*3600*sec, Width: 1920}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		r, err := QueryRange(b.Context(), []string{path}, q)
 		if err != nil || r.Samples != worstSamples {
 			b.Fatalf("samples = %v, %v", r, err)
@@ -174,7 +173,7 @@ func BenchmarkLiveTail(b *testing.B) {
 		b.Run(time.Duration(span*1000).String(), func(b *testing.B) {
 			q := liveTail(lastT-200_000, lastT, span, 1920)
 			b.ReportAllocs()
-			for i := 0; i < b.N; i++ {
+			for b.Loop() {
 				if r, err := QueryRange(b.Context(), []string{path}, q); err != nil || r.Samples != 1 {
 					b.Fatalf("result %v, %v", r, err)
 				}

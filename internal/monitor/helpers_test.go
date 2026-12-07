@@ -174,6 +174,10 @@ func newFakeLink(user string) *fakeLink {
 				go l.send(map[string]any{"type": "ack", "cmd": "set_interval", "ms": *c.Ms})
 			}
 		}
+		// 讀取失敗時仍讀完其餘輸入, 以免寫入指令的一方停住.
+		if sc.Err() != nil {
+			_, _ = io.Copy(io.Discard, l.inR)
+		}
 	}()
 	return l
 }

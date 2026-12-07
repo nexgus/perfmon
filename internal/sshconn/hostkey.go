@@ -177,7 +177,8 @@ func (c *hostKeyChecker) record(hostname string, remote net.Addr, key ssh.Public
 	if err := sc.Err(); err != nil {
 		return err
 	}
-	out.WriteString(line + "\n")
+	out.WriteString(line)
+	out.WriteByte('\n')
 	return replaceFile(c.own, out.Bytes())
 }
 

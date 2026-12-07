@@ -116,7 +116,7 @@ func (t Timestamp) MarshalJSON() ([]byte, error) {
 	if math.IsNaN(f) || math.IsInf(f, 0) {
 		return nil, fmt.Errorf("protocol: invalid timestamp %v", f)
 	}
-	return []byte(fmt.Sprintf("%.3f", f)), nil
+	return fmt.Appendf(nil, "%.3f", f), nil
 }
 
 // Time 將 Timestamp 換回 time.Time.
