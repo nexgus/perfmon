@@ -13,7 +13,7 @@ type procKey struct {
 	gpu, pid int
 }
 
-// utilTracker 以 AMD 與 Intel 的各程序累計值換算使用率 (5.4). 每次連線使用新的
+// utilTracker 以 AMD 與 Intel 的各程序累計值換算使用率. 每次連線使用新的
 // utilTracker, 不跨連線保留上一筆.
 //
 // 算法由 history.EngineFractions 實作, 與歷史畫面共用. 對每個程序的每個引擎 e, 與上一筆取樣相減:

@@ -1,7 +1,6 @@
-// Package monitor 管理本機 GUI 對各台主機的連線工作階段, 即規格第 4 章的連線
-// 流程與 6.2, 6.3 的連線相關功能: 連線與狀態, 讀取遠端訊息, 心跳, 斷線判定,
-// 自動重新連線, 登入密碼的暫留與銷毀, 時間基準, 記錄檔的寫入, 以及即時曲線與
-// 最新讀數的查詢.
+// Package monitor 管理本機 GUI 對各台主機的連線工作階段, 包含連線與狀態, 讀取遠端
+// 訊息, 心跳, 斷線判定, 自動重新連線, 登入密碼的暫留與銷毀, 時間基準, 記錄檔的寫入,
+// 以及即時曲線與最新讀數的查詢.
 //
 // 本套件不引用 Wails. 對前端的通知經由 Notifier 送出, 連線經由 Dialer 建立,
 // 皆可於測試中替換.
@@ -43,7 +42,8 @@ type Timing struct {
 // 不送出 set_interval.
 const IntervalMS = 200
 
-// DefaultTiming 回傳規格所定的時間與次數.
+// DefaultTiming 回傳預設的時間與次數, 即心跳間隔 5 秒, 斷線判定 15 秒, 重試最多 5 次,
+// 建立連線 10 秒 (自動重新連線 5 秒), 等待 devices 訊息 15 秒, 記錄檔每 5 秒批次附加.
 func DefaultTiming() Timing {
 	return Timing{
 		Heartbeat:        protocol.HeartbeatInterval,

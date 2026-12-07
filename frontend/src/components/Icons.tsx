@@ -1,4 +1,4 @@
-// 設計稿所用的線條圖示, 以 currentColor 著色.
+// 線條圖示, 以 currentColor 著色.
 import type { ReactNode } from "react";
 
 function Icon({ size = 13, stroke = 2, children }: { size?: number; stroke?: number; children: ReactNode }) {

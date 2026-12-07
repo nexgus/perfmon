@@ -503,7 +503,9 @@ type Data struct {
 	// ChartsHidden 為是否隱藏曲線圖, 即裝置區是否為精簡狀態, 所有主機與歷史畫面共用.
 	ChartsHidden bool `json:"charts_hidden"`
 
-	// ReadoutBars 為真時, 裝置小卡有固定上限的讀數下方顯示細長條 (見規格 6.2 的 "裝置區"), 預設為真; 設定檔沒有此成員時亦為真.
+	// ReadoutBars 為真時, 裝置小卡中有固定整體的讀數下方顯示細長條, 長度表示佔整體的比例. 這些讀數為
+	// 百分比讀數, 記憶體與 SWAP 的佔比, 以及有功耗上限的 POWER; 溫度, 風扇轉速, 時脈, 平均負載等沒有
+	// 固定整體的讀數不畫長條. 預設為真; 設定檔沒有此成員時亦為真.
 	ReadoutBars bool `json:"readout_bars"`
 
 	// LineWidth 為裝置曲線圖的曲線線寬 (CSS 像素), 合法值為 MinLineWidth 至 MaxLineWidth, 間隔 LineWidthStep, 預設為 DefaultLineWidth;

@@ -223,7 +223,7 @@ func (a *authSession) wipe() {
 // testHookWiped 供測試確認密碼副本已被覆寫.
 var testHookWiped func([]byte)
 
-// methods 回傳依規格排列的認證方式: 公鑰 (ssh-agent 的金鑰在前, 金鑰檔在後),
+// methods 回傳依序排列的認證方式: 公鑰 (ssh-agent 的金鑰在前, 金鑰檔在後),
 // 密碼. 不支援 keyboard-interactive.
 func (a *authSession) methods() []ssh.AuthMethod {
 	m := []ssh.AuthMethod{ssh.PublicKeysCallback(a.signers)}

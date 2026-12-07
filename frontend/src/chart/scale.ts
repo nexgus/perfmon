@@ -1,5 +1,5 @@
 // 換算曲線的滿刻度與右側刻度. 換算曲線以 0 對應縱軸底端, 以滿刻度對應頂端, 換算為 0 至 100 後
-// 畫於曲線圖; 滿刻度依該項數值於整個記錄檔的最大值往上取整齊的數值 (規格 6.2 的 "曲線圖").
+// 畫於曲線圖; 滿刻度依該項數值於整個記錄檔的最大值往上取整齊的數值.
 // GPU, 實體 CPU 與系統的換算曲線共用本檔案的規則.
 import type { QueryResult, SeriesData, SeriesValues } from "../api/types";
 import type { MessageKey, Translator } from "../i18n";

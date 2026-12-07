@@ -185,7 +185,7 @@ func TestGPMMetrics(t *testing.T) {
 	}
 }
 
-// TestConformanceBytes 以依規格書手算的位元組比對寫入結果.
+// TestConformanceBytes 以手算的位元組比對寫入結果.
 func TestConformanceBytes(t *testing.T) {
 	if got := crc32.Checksum([]byte("123456789"), castagnoli); got != 0xE3069283 {
 		t.Fatalf("CRC-32C check value %08X", got)
@@ -232,7 +232,7 @@ func TestConformanceBytes(t *testing.T) {
 }
 
 // TestProcessChanges 確認程序變動記錄只寫差異: 新程序寫全部欄位, 改變的欄位照寫, 由有值變為
-// 無值寫入 cleared, 消失寫 ended, 無變動不寫; 規格以外的成員與型別不符的成員存入 extra.
+// 無值寫入 cleared, 消失寫 ended, 無變動不寫; 無對應欄位的成員與型別不符的成員存入 extra.
 func TestProcessChanges(t *testing.T) {
 	w, _ := newWriter(t, 2)
 	addSample(t, w, 0, nil,
@@ -572,7 +572,7 @@ func TestUndecodableBlock(t *testing.T) {
 	}
 }
 
-// TestProcMessageBytes 以依規格書手算的位元組比對程序變動的編碼.
+// TestProcMessageBytes 以手算的位元組比對程序變動的編碼.
 func TestProcMessageBytes(t *testing.T) {
 	gp := GPUProc{GPU: 1, PID: 42, User: str(""), Util: i64(-1), Engines: map[string]uint64{"rcs": 5}, Cleared: []uint32{gpMem, gpExtra}}
 	gpBytes := []byte{0x08, 0x01, 0x10, 0x2A, 0x22, 0x00, 0x30, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01,

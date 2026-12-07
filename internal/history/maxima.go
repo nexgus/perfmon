@@ -268,16 +268,16 @@ func systemValue(h *recording.HostValues, m recording.HostMetric) (float64, bool
 	return float64(v), ok
 }
 
-// HostFileMax 為寫入中的記錄檔至目前為止實體 CPU 與系統的換算曲線 (docs/rsm-design.md 6.2 的
-// "曲線圖") 的最大值, 不含出現處, 數值與 Maxima 相同. CPUs 依實體 CPU 的編號遞增; 記錄檔沒有 CPU
+// HostFileMax 為寫入中的記錄檔至目前為止實體 CPU 的溫度與時脈, 以及系統的換算曲線的最大值, 不含
+// 出現處, 數值與 Maxima 相同. CPUs 依實體 CPU 的編號遞增; 記錄檔沒有 CPU
 // 的資料時為空陣列. System 於沒有主機整體的數值 (協定版本 1) 時為 null.
 type HostFileMax struct {
 	CPUs   []CPUFileMax   `json:"cpus"`
 	System *SystemFileMax `json:"system"`
 }
 
-// CPUFileMax 為一顆實體 CPU 的換算曲線的最大值. Temp 為封裝溫度 (攝氏度), Clock 為時脈 (MHz);
-// 至目前為止皆沒有數值者為 null.
+// CPUFileMax 為一顆實體 CPU 的最大值. Temp 為封裝溫度 (攝氏度), 為溫度換算曲線的滿刻度所依據;
+// Clock 為時脈 (MHz), 時脈不畫曲線, 前端不以它決定滿刻度. 至目前為止皆沒有數值者為 null.
 type CPUFileMax struct {
 	ID    int      `json:"id"`
 	Temp  *float64 `json:"temp"`

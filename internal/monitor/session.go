@@ -231,8 +231,9 @@ func (s *session) reportError(err error) {
 	s.m.notify.Notify(EventError, ce)
 }
 
-// reconnect 依第 4 章的規則自動重新連線. 成功時回傳新的連線; 否則回傳 nil 與
-// 結束的方式.
+// reconnect 自動重新連線. 判定斷線後立即重試第一次, 之後對齊心跳的時刻, 最多重試
+// Timing.MaxRetries 次; 認證失敗或檢查出的錯誤即停止重試. 成功時回傳新的連線;
+// 否則回傳 nil 與結束的方式.
 func (s *session) reconnect(ctx context.Context, disc *disconnect) (*conn, endKind) {
 	s.mu.Lock()
 	s.st, s.reason, s.retries, s.retryErr = StateReconnecting, disc.reason, 0, ""
@@ -501,7 +502,7 @@ func retryable(err error) bool {
 	return kindOf(err) == ErrConnect
 }
 
-// connect 進行連線流程的步驟 1 至 5.
+// connect 建立 SSH 連線, 部署並啟動遠端程式, 再讀取並檢查第一行 devices 訊息.
 func (s *session) connect(ctx context.Context, reconnect bool) (*conn, error) {
 	h, ok := s.m.store.Host(s.id)
 	if !ok {

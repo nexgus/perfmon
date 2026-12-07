@@ -9,8 +9,8 @@ import (
 )
 
 // LogicalUtil 以一個邏輯 CPU 前後兩筆的累計值回傳其使用率百分比, 為 busy 的差值除以 total 的
-// 差值, 乘以 100 後四捨五入為整數 (docs/recording-format-v2.md 5.2). total 的差值不大於 0 或
-// busy 的差值小於 0 時沒有使用率, ok 為假. 監看畫面與記錄檔共用此算法.
+// 差值, 乘以 100 後四捨五入為整數. total 的差值不大於 0 或 busy 的差值小於 0 時沒有使用率,
+// ok 為假. 監看畫面與記錄檔共用此算法.
 func LogicalUtil(prevBusy, prevTotal, curBusy, curTotal uint64) (v int, ok bool) {
 	if curTotal <= prevTotal || curBusy < prevBusy {
 		return 0, false
@@ -26,9 +26,9 @@ func CPUUtil(util []int32, logical []int) (v int, ok bool) {
 	return logicalMean(util, logical)
 }
 
-// CPUClock 回傳實體 CPU 的時脈, 為其各邏輯 CPU 時脈 (MHz) 的平均, 四捨五入為整數 (docs/rsm-design.md
-// 6.2 的 "CPU 小卡"). mhz 為依 recording.Topology.Logical 排列的時脈 (負數表示沒有時脈), logical 的
-// 意義同 CPUUtil. 沒有時脈者不計入, 全部沒有時 ok 為假. 曲線, 讀數與最大值皆以此函數計算.
+// CPUClock 回傳實體 CPU 的時脈, 為其各邏輯 CPU 時脈 (MHz) 的平均, 四捨五入為整數. mhz 為依
+// recording.Topology.Logical 排列的時脈 (負數表示沒有時脈), logical 的意義同 CPUUtil. 沒有時脈者
+// 不計入, 全部沒有時 ok 為假. 讀數, 查詢結果中的時脈序列與最大值皆以此函數計算.
 func CPUClock(mhz []int32, logical []int) (v int, ok bool) {
 	return logicalMean(mhz, logical)
 }
@@ -77,8 +77,8 @@ func ProcCPUUtil(prevMS, curMS uint64, dtUS int64) (v int, ok bool) {
 }
 
 // PressurePercent 以某資源前後兩筆的累計停滯時間 (微秒) 回傳其壓力百分比, 為累計值的差值除以
-// 兩筆取樣相隔的微秒數 dtUS, 乘以 100 後四捨五入為整數, 超過 100 時取 100 (docs/rsm-design.md
-// 6.2 的 "系統小卡"). 累計值變小, 或相隔不為正時沒有數值, ok 為假.
+// 兩筆取樣相隔的微秒數 dtUS, 乘以 100 後四捨五入為整數, 超過 100 時取 100.
+// 累計值變小, 或相隔不為正時沒有數值, ok 為假.
 func PressurePercent(prevUS, curUS uint64, dtUS float64) (v int, ok bool) {
 	if curUS < prevUS || !(dtUS > 0) {
 		return 0, false
@@ -294,7 +294,7 @@ type GPUProcInput struct {
 	Mem  *uint64
 }
 
-// MergeProcesses 依 6.2 的 "程序卡片" 合併同一次取樣的 CPU 與 GPU 程序列表. 每個 CPU 程序一列;
+// MergeProcesses 合併同一次取樣的 CPU 與 GPU 程序列表. 每個 CPU 程序一列;
 // GPU 程序依 PID 對應至 CPU 程序, 同一 PID 有多個 CPU 程序時對應至第一個. GPU 程序列表中有而
 // CPU 程序列表中沒有的 PID 另成一列, CPU 組沒有數值, 使用者與指令取自 GPU 程序列表. CPU 程序的
 // 使用者或指令取不到時, 改用 GPU 程序列表的值. 結果依 PID 與啟動時刻遞增排列.

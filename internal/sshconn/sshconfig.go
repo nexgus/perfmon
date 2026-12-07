@@ -12,7 +12,8 @@ import (
 	"strings"
 )
 
-// hostConfig 為 ~/.ssh/config 中適用於某個 Host 名稱的設定, 只含規格所列的五項.
+// hostConfig 為 ~/.ssh/config 中適用於某個 Host 名稱的設定, 只含 HostName,
+// User, Port, IdentityFile 與 IdentitiesOnly 五項.
 // 字串為空表示未設定; Port 為 0 表示未設定. ProxyJump 與 ProxyCommand 不支援,
 // 與其他項目同樣忽略, 直接連線至該主機.
 type hostConfig struct {

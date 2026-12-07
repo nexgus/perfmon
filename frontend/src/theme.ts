@@ -1,4 +1,4 @@
-// 外觀的套用. 跟隨系統的做法依規格 6.1: 以 prefers-color-scheme 判斷, 深色時在 html
+// 外觀的套用. 跟隨系統時以 prefers-color-scheme 判斷, 深色時在 html
 // 元素加上 dark class, 並監聽系統設定變化. 設定值為淺色或深色時不跟隨系統.
 import type { Appearance } from "./api/types";
 

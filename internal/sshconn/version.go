@@ -25,7 +25,7 @@ type ProgramVersion struct {
 var programVersionRE = regexp.MustCompile(
 	`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$`)
 
-// versionOutputRE 為規格 5.7 所定 --version 輸出的正規表示式. 讀取內容雜湊值失敗時
+// versionOutputRE 為遠端程式 --version 輸出的正規表示式. 讀取內容雜湊值失敗時
 // 不含 "+<內容雜湊值>" 一段; 舊版的遠端程式於該位置輸出 commit hash, 或以
 // "+unknown" 與 "-dirty" 表示, 一併接受.
 var versionOutputRE = regexp.MustCompile(
@@ -98,7 +98,7 @@ func (v ProgramVersion) String() string {
 	return s
 }
 
-// Compare 依規格第 4 章的順序比較兩個程式版號: 先比 x, y, z, 再比階段 (alpha,
+// Compare 比較兩個程式版號: 先比 x, y, z, 再比階段 (alpha,
 // beta, rc, 無階段由低至高), 最後比階段後的數字. v 較低時回傳負值, 相同時回傳
 // 0, 較高時回傳正值.
 func (v ProgramVersion) Compare(o ProgramVersion) int {
@@ -127,7 +127,7 @@ type RemoteInfo struct {
 }
 
 // ParseVersionOutput 解析遠端程式 --version 的輸出. 輸出須恰為一行, 去除結尾的
-// 一個換行字元後須符合規格 5.7 的正規表示式.
+// 一個換行字元後須符合 versionOutputRE.
 func ParseVersionOutput(out string) (RemoteInfo, error) {
 	line := strings.TrimSuffix(out, "\n")
 	m := versionOutputRE.FindStringSubmatch(line)
@@ -158,10 +158,11 @@ const (
 	actionCheckRunning
 )
 
-// decideUpload 依規格第 4 章的對照表, 由遠端的程式版號 (無法取得時 remote 為
-// nil), 遠端的內容雜湊值 (沒有時為空字串) 與 GUI 的程式版號, 內容雜湊值決定處理
-// 方式. 回傳 actionCheckRunning 時, 呼叫端須檢查遠端程式是否正在執行, 再以
-// decideAfterRunningCheck 決定.
+// decideUpload 由遠端的程式版號 (無法取得時 remote 為 nil), 遠端的內容雜湊值
+// (沒有時為空字串) 與 GUI 的程式版號, 內容雜湊值決定處理方式. 無法取得遠端的
+// 程式版號時上傳; 遠端的程式版號高於 GUI, 或兩者相等且遠端有內容雜湊值並與 GUI 的
+// 相同時, 使用遠端現有的程式; 其餘情形回傳 actionCheckRunning, 呼叫端須檢查遠端程式是否正在執行,
+// 再以 decideAfterRunningCheck 決定.
 func decideUpload(remote *ProgramVersion, remoteHash string, gui ProgramVersion, guiHash string) uploadAction {
 	if remote == nil {
 		return actionUpload

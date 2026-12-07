@@ -175,8 +175,8 @@ func (rf *File) SeekTime(t int64, withProcs bool) (*Iter, error) {
 	return it, nil
 }
 
-// lowerBlock 以二分搜尋 (docs/recording-format-v2.md 6.3) 回傳一個位移, 自該處往後找到的第一個
-// 有效區塊即最後一筆記錄時刻不早於 t 的第一個有效區塊. 只讀取區塊開頭與校驗碼, 不解壓縮.
+// lowerBlock 以二分搜尋回傳一個位移, 自該處往後找到的第一個有效區塊即最後一筆記錄時刻不早於 t
+// 的第一個有效區塊. 只讀取區塊開頭與校驗碼, 不解壓縮.
 func (rf *File) lowerBlock(t, size int64) (int64, error) {
 	first, _, ok, err := rf.nextValid(0, size)
 	if err != nil || !ok || first.tLast >= t {
@@ -337,7 +337,7 @@ type ProcessList struct {
 // 供換算使用率. 沒有這樣的取樣或該次取樣的列表無法還原時 cur 為 nil. 沒有前一次取樣, 兩者
 // 之間有斷線記錄, 或前一次取樣的列表無法還原時 prev 為 nil.
 //
-// 依 docs/recording-format-v2.md 6.5 由列表重設區塊起套用程序變動記錄還原.
+// 程序列表自該次取樣所在區塊對應的列表重設區塊起, 依序套用同種類的程序變動記錄還原.
 func (rf *File) ProcessesAt(t int64) (cur, prev *ProcessList, err error) {
 	var s, p *Record
 	var sLoc, pLoc recLoc

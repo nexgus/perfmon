@@ -35,7 +35,8 @@ export function fieldsFor(curves: Curve[]): Field[] {
   return allCurves.filter((c) => curves.includes(c)).map((c) => curveField[c]);
 }
 
-// gapDetail 回傳無資料時段的原因文字, 規則見規格 6.2 的 "無資料時段".
+// gapDetail 回傳無資料時段的原因文字. 原因為遠端送出的 error 訊息或斷線記錄時顯示其訊息, 訊息為空時
+// 顯示原因不明; 時段位於兩個記錄檔之間時顯示未連線; 其餘顯示原因不明.
 export function gapDetail(g: Gap, t: Translator): string {
   switch (g.reason) {
     case "error":

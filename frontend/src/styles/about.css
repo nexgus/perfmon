@@ -1,4 +1,4 @@
-/* 關於視窗. 版面, 尺寸與字級依 docs/design/about-light.html 與 about-dark.html. */
+/* 關於視窗. */
 .about {
   height: 100%;
   display: flex;

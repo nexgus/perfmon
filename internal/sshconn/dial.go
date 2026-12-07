@@ -1,6 +1,6 @@
 // Package sshconn 實作本機 GUI 連到遠端主機所需的 SSH 層: 建立 SSH 連線
 // (~/.ssh/config 的 HostName, 金鑰, ssh-agent, 密碼, 主機金鑰的比對與確認, 逾時), 免密碼登入
-// 的設定, 以及遠端程式的部署與啟動 (規格第 4 章連線流程的步驟 1 至 4).
+// 的設定, 以及遠端程式的部署與啟動.
 //
 // 本套件不含畫面, 自動重新連線, 心跳與訊息解析. 需要向使用者詢問的登入密碼,
 // 金鑰密碼, 主機金鑰的確認與免密碼登入的設定一律經由 Config 的回呼函數取得, 上傳
@@ -75,7 +75,8 @@ type Config struct {
 	// HostKey 於遠端主機的主機金鑰需要使用者確認時呼叫; nil 表示不詢問, 需要確認
 	// 時回傳 KindHostKey 錯誤, 供自動重新連線使用.
 	HostKey HostKeyFunc
-	// KeySetup 於以密碼登入成功且符合規格 6.3 的條件時, 詢問是否設定免密碼登入;
+	// KeySetup 於以密碼登入成功, 遠端主機未曾要求以有密碼保護的金鑰簽章, 且本機有金鑰檔
+	// (或本機沒有金鑰檔而 ssh-agent 也沒有金鑰) 時, 詢問是否設定免密碼登入;
 	// nil 表示不詢問. 只有 Connect 會詢問, Dial 不詢問.
 	KeySetup KeySetupFunc
 	// KeySetupDone 於使用者選擇立即設定並處理完畢後, 以結果呼叫; 可為 nil.
@@ -320,9 +321,9 @@ func dial(ctx context.Context, cfg Config, hc hostConfig) (*Client, error) {
 	return client, nil
 }
 
-// keyFilePaths 回傳依規格 6.3 "金鑰檔的來源" 列出的金鑰檔路徑, 以及本機沒有金鑰檔
-// 時產生金鑰檔的位置. 主機表單指定金鑰檔時只列該檔案, 產生的位置亦為該檔案; 未指定
-// 時依序列出預設私鑰, 產生的位置為 KeyDir 下的 id_ed25519.
+// keyFilePaths 回傳依序嘗試的金鑰檔路徑, 以及本機沒有金鑰檔時產生金鑰檔的位置.
+// 主機表單指定金鑰檔時只列該檔案, 產生的位置亦為該檔案; 未指定時依序列出 KeyDir
+// 下的 id_rsa, id_ecdsa 與 id_ed25519, 產生的位置為 KeyDir 下的 id_ed25519.
 func keyFilePaths(cfg Config, tokens map[byte]string) (paths []string, newKey string) {
 	if cfg.KeyFile != "" {
 		p := resolveKeyPath(cfg.KeyFile, tokens, cfg.HomeDir)

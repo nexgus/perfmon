@@ -250,7 +250,9 @@ type Live struct {
 	ConnStart int64 `json:"conn_start"`
 	// HasSample 為假時, 以下欄位無意義.
 	HasSample bool `json:"has_sample"`
-	// Time 為最新一筆取樣的取樣時刻, 依 6.2 的時間基準換算, 單位為 Unix 微秒.
+	// Time 為最新一筆取樣的取樣時刻, 以本機時鐘表示, 單位為 Unix 微秒;
+	// 每次連線收到第一筆取樣時記下本機時刻與該筆的 ts 作為基準,
+	// 之後每筆的取樣時刻為基準的本機時刻加上該筆 ts 與第一筆 ts 的差值.
 	Time int64 `json:"time"`
 	// IntervalMS 為該筆取樣所附的取樣間隔.
 	IntervalMS int       `json:"interval_ms"`

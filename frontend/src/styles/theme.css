@@ -1,4 +1,4 @@
-/* 色彩變數, 名稱與數值依規格 6.5. 淺色值寫在 :root, 深色值寫在 html.dark; 元件與圖表只引用變數. */
+/* 色彩變數. 淺色值寫在 :root, 深色值寫在 html.dark; 元件與圖表只引用變數. */
 :root {
   color-scheme: light dark;
   --bg: #eef0f3;

@@ -33,11 +33,11 @@ type Auth struct {
 	ConfirmUpload sshconn.UploadConfirmFunc
 }
 
-// Link 為一條已啟動遠端程式的連線, 即連線流程步驟 1 至 4 的結果.
+// Link 為一條已啟動遠端程式的連線, 即建立 SSH 連線, 部署並啟動遠端程式的結果.
 type Link interface {
 	// User 回傳實際登入的使用者名稱.
 	User() string
-	// Protocol 回傳步驟 3 所定的協定版本, devices 訊息的 protocol 必須等於此值.
+	// Protocol 回傳部署時決定的協定版本, devices 訊息的 protocol 必須等於此值.
 	Protocol() int
 	// Stdin 送出指令給遠端程式.
 	Stdin() io.Writer

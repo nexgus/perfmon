@@ -1,5 +1,5 @@
 // 預覽頁用的假後端, 以 vite.preview.config.ts 取代 api/backend.ts, 不打包進正式產出.
-// 主機與數值依設計稿的範例資料; 曲線為時刻的確定函數, 使截圖可重現.
+// 主機與數值為範例資料; 曲線為時刻的確定函數, 使截圖可重現.
 import type {
   Backend,
   BackendEvents,
@@ -887,7 +887,7 @@ function idOf(c: HostConn): string {
 }
 
 
-// 記錄檔的假資料. 時刻為本機時區的固定日期, 與設計稿的範例一致.
+// 記錄檔的假資料. 時刻為本機時區的固定日期.
 interface MockRecording {
   path: string;
   host: string;

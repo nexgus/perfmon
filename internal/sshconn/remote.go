@@ -108,7 +108,7 @@ func (o DeployOptions) withDefaults() DeployOptions {
 	return o
 }
 
-// Deployment 為部署的結果, 即連線流程步驟 3 所定的內容.
+// Deployment 為部署的結果.
 type Deployment struct {
 	// Home 為遠端帳號家目錄的絕對路徑.
 	Home string
@@ -118,15 +118,15 @@ type Deployment struct {
 	Remote *RemoteInfo
 	// Uploaded 表示本次是否上傳了遠端程式.
 	Uploaded bool
-	// Protocol 為與遠端程式溝通所用的協定版本, 即步驟 5 的 devices 訊息的
-	// protocol 必須等於的值.
+	// Protocol 為與遠端程式溝通所用的協定版本, 即遠端程式送出的第一行
+	// devices 訊息的 protocol 必須等於的值.
 	Protocol int
 
 	commandTimeout time.Duration
 }
 
-// Deploy 進行連線流程的步驟 2 與 3: 檢查平台, 取得遠端的程式版號與協定版本,
-// 依規格的對照表決定是否上傳並上傳, 再比對協定版本. 失敗時回傳 *Error, 呼叫端
+// Deploy 檢查遠端的平台, 取得遠端的程式版號與協定版本, 依 decideUpload 與遠端程式
+// 是否正在執行決定是否上傳並上傳, 再比對協定版本. 失敗時回傳 *Error, 呼叫端
 // 應關閉連線.
 func (c *Client) Deploy(ctx context.Context, opts DeployOptions) (*Deployment, error) {
 	opts = opts.withDefaults()
@@ -316,7 +316,9 @@ func (c *Client) programRunning(ctx context.Context, fullPath string, timeout ti
 	return isProgramRunning(string(out), fullPath), nil
 }
 
-// upload 依規格的四個步驟以 SFTP 上傳遠端程式.
+// upload 以 SFTP 上傳遠端程式. 遠端程式所在的目錄不存在時先建立, 權限為 0700; 內容
+// 先寫入同一目錄下的暫存檔, 設定權限為 0755 後, 以 posix-rename@openssh.com
+// 擴充更名為正式檔名, 取代既有檔案.
 func (c *Client) upload(ctx context.Context, home string, bin []byte, timeout time.Duration) error {
 	dir := path.Join(home, remoteDir)
 	tmp := path.Join(dir, remoteTmpName)
@@ -450,7 +452,7 @@ func (c *countingWriter) count() int64 {
 	return c.n
 }
 
-// Start 進行連線流程的步驟 4: 開 exec 通道, 以完整路徑執行遠端程式的 --loop
+// Start 開啟 exec 通道, 以完整路徑執行遠端程式的 --loop
 // 模式, 並以 --interval 傳入取樣間隔 (毫秒). 遠端程式能否執行要到其結束時才
 // 得知, 見 Process.Wait.
 func (c *Client) Start(ctx context.Context, dep *Deployment, intervalMs int) (*Process, error) {
@@ -656,8 +658,8 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// Connect 依序進行 Dial, 免密碼登入的詢問 (見 OfferKeySetup), Deploy 與 Start,
-// 即連線流程的步驟 1 至 4. 任一步驟失敗時關閉連線並回傳 *Error.
+// Connect 依序進行 Dial, 免密碼登入的詢問 (見 OfferKeySetup), Deploy 與 Start.
+// 任一步驟失敗時關閉連線並回傳 *Error.
 func Connect(ctx context.Context, cfg Config, opts DeployOptions, intervalMs int) (*Client, *Deployment, *Process, error) {
 	c, err := Dial(ctx, cfg)
 	if err != nil {

@@ -439,8 +439,8 @@ func (h *HostValues) Clear(m HostMetric) {
 
 // ExpandUptime 把一個區塊內的開機時間錨點展開為每筆取樣的開機時間, recs 為該區塊依檔案順序的
 // 記錄. 某筆取樣的開機時間為同一次連線中該筆或其前最接近的帶有錨點的取樣的值, 加上兩筆取樣時刻
-// 的差值, 四捨五入至毫秒; 區塊內的連線分界為斷線記錄. 找不到錨點的取樣沒有開機時間. 規則見
-// docs/recording-format-v2.md 取樣記錄編號 20 的讀取方式.
+// 的差值 (四捨五入至毫秒), 結果小於 0 時以 0 計; 區塊內的連線分界為斷線記錄. 找不到錨點的取樣
+// 沒有開機時間.
 func ExpandUptime(recs []Record) {
 	has := false
 	var at int64

@@ -215,7 +215,8 @@ type CPUTemp struct {
 }
 
 // Memory 為記憶體與 swap 的用量, 單位為位元組. Used 為記憶體的已使用量, 含 Shared 與
-// Compressed; Shared, Compressed, Buffers 與 Cache 為其分項 (算法見 docs/rsm-design.md 5.2),
+// Compressed; Shared, Compressed, Buffers 與 Cache 為其分項, 算法與 htop 相同: Shared 為 /proc/meminfo 的
+// Shmem, Compressed 為 Zswap, Buffers 為 Buffers, Cache 為 Cached 加 SReclaimable 減 Shmem;
 // 純 used 不另外傳送, 為 Used 減 Shared 與 Compressed. 四個分項為指標, 使缺少分項的 sample
 // 訊息 (舊版遠端程式) 可與數值 0 區別.
 type Memory struct {

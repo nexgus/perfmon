@@ -34,7 +34,7 @@ type procMembers interface {
 	clearMember(key string)
 }
 
-// parseMembers 依序解出 JSON 物件 raw 的成員, 規格所列的成員依型別存入 p 的對應欄位; 其餘
+// parseMembers 依序解出 JSON 物件 raw 的成員, 有對應欄位的成員依型別存入 p 的對應欄位; 其餘
 // 成員, 以及值為 null 或型別不符而存不進對應欄位的成員, 組成 extra 回傳, 以免遺失資訊.
 // ids 為識別欄位的成員名稱, 回傳值 typed 表示各識別欄位是否以正確的型別存入.
 func parseMembers(p procMembers, raw json.RawMessage, ids ...string) (extra *string, typed []bool, err error) {
@@ -107,7 +107,7 @@ func parseCPUProc(raw json.RawMessage) (CPUProc, error) {
 	return p, nil
 }
 
-// setMember 把成員 key 的值存入對應欄位; 不是規格所列的成員或型別不符時回傳假.
+// setMember 把成員 key 的值存入對應欄位; 沒有對應欄位或型別不符時回傳假.
 func (p *CPUProc) setMember(key string, v json.RawMessage) bool {
 	switch key {
 	case "pid":
@@ -143,7 +143,7 @@ func (p *CPUProc) clearMember(key string) {
 	}
 }
 
-// setMember 把成員 key 的值存入對應欄位; 不是規格所列的成員或型別不符時回傳假.
+// setMember 把成員 key 的值存入對應欄位; 沒有對應欄位或型別不符時回傳假.
 func (p *GPUProc) setMember(key string, v json.RawMessage) bool {
 	switch key {
 	case "pid":
@@ -265,7 +265,9 @@ func diffMap(prev, cur map[string]uint64, out *map[string]uint64, cleared *[]uin
 	return false
 }
 
-// diffGPU 依 docs/recording-format-v2.md 5.4 比較前一次與本次取樣的 GPU 程序列表, 回傳要寫入的變動.
+// diffGPU 比較前一次與本次取樣的 GPU 程序列表, 回傳要寫入的變動. 新出現的程序寫入所有有值的欄位;
+// 兩次皆有的程序只寫入值改變的欄位, 由有值變為無值的欄位編號記入 Cleared, 沒有欄位改變者不寫入;
+// 只在前一次取樣列表中的程序以 Ended 標示消失.
 // cur 中識別相同的程序只取第一個. 只在前一次取樣列表中的程序依識別欄位排序後列於最後.
 func diffGPU(prev map[gpuKey]*GPUProc, cur []GPUProc) []GPUProc {
 	var out []GPUProc
@@ -309,7 +311,9 @@ func diffGPU(prev map[gpuKey]*GPUProc, cur []GPUProc) []GPUProc {
 	return out
 }
 
-// diffCPU 依 docs/recording-format-v2.md 5.4 比較前一次與本次取樣的 CPU 程序列表, 回傳要寫入的變動.
+// diffCPU 比較前一次與本次取樣的 CPU 程序列表, 回傳要寫入的變動. 新出現的程序寫入所有有值的欄位;
+// 兩次皆有的程序只寫入值改變的欄位, 由有值變為無值的欄位編號記入 Cleared, 沒有欄位改變者不寫入;
+// 只在前一次取樣列表中的程序以 Ended 標示消失.
 // cur 中識別相同的程序只取第一個. 只在前一次取樣列表中的程序依識別欄位排序後列於最後.
 func diffCPU(prev map[cpuKey]*CPUProc, cur []CPUProc) []CPUProc {
 	var out []CPUProc
@@ -357,7 +361,8 @@ func compareCPUKey(a, b cpuKey) int {
 // gpuList 為還原中的 GPU 程序列表.
 type gpuList map[gpuKey]*GPUProc
 
-// apply 依 docs/recording-format-v2.md 6.5 套用一筆 GPU 程序變動記錄.
+// apply 套用一筆 GPU 程序變動記錄. 新程序加入列表, 已有的程序以記錄中有值的欄位取代原值,
+// Cleared 所列的欄位改為無值, Ended 為真的程序自列表移除.
 func (l gpuList) apply(changes []GPUProc) {
 	for i := range changes {
 		c := &changes[i]
@@ -478,7 +483,8 @@ func (l cpuList) list() []CPUProc {
 	return out
 }
 
-// apply 依 docs/recording-format-v2.md 6.5 套用一筆 CPU 程序變動記錄.
+// apply 套用一筆 CPU 程序變動記錄. 新程序加入列表, 已有的程序以記錄中有值的欄位取代原值,
+// Cleared 所列的欄位改為無值, Ended 為真的程序自列表移除.
 func (l cpuList) apply(changes []CPUProc) {
 	for i := range changes {
 		c := &changes[i]

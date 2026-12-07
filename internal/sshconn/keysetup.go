@@ -71,7 +71,7 @@ type loginInfo struct {
 	byPassword bool
 	// encryptedRequested 表示遠端主機曾要求以有密碼保護的金鑰簽章.
 	encryptedRequested bool
-	// files 為存在且能取得公鑰的金鑰檔, 依規格 6.3 "金鑰檔的來源" 的順序.
+	// files 為存在且能取得公鑰的金鑰檔, 依 keyFilePaths 列出的順序.
 	files []localKey
 	// agentKeys 為 ssh-agent 提供的金鑰數, 不受 IdentitiesOnly 影響.
 	agentKeys int
@@ -79,7 +79,7 @@ type loginInfo struct {
 	newKeyPath string
 }
 
-// eligible 回報是否符合規格 6.3 免密碼登入詢問條件中屬於本次登入的部分: 以密碼
+// eligible 回報是否符合免密碼登入詢問條件中屬於本次登入的部分: 以密碼
 // 登入成功, 遠端主機未曾要求以有密碼保護的金鑰簽章, 且本機有金鑰檔或本機沒有
 // 金鑰檔而 ssh-agent 也沒有金鑰. 主機未記為不再詢問與不是自動重新連線兩項由呼叫端
 // 以是否提供 Config.KeySetup 判斷.

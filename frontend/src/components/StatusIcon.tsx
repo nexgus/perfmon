@@ -1,6 +1,6 @@
 import type { HostState } from "../api/types";
 
-// StatusIcon 為主機狀態圖示, 四種狀態的形狀各不相同, 見規格 6.5.
+// StatusIcon 為主機狀態圖示, 四種狀態的形狀各不相同, 不單靠顏色區分.
 export function StatusIcon({ state }: { state: HostState }) {
   return (
     <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" style={{ flex: "none" }}>

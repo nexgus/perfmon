@@ -8,7 +8,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-// 版本 2 記錄的 protobuf 欄位編號, 定義見 docs/recording-format-v2.md 第 5 章.
+// 版本 2 記錄的 protobuf 欄位編號.
 const (
 	recTime       = 1
 	recSample     = 2
