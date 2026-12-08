@@ -47,6 +47,8 @@ func main() {
 	}
 	b := backend.New(dataDir, slog.Default())
 	sh := shell.New(b, slog.Default())
+	// 須早於 application.New, 系統提供的介面才會採用此語言.
+	applyNativeLanguage(b.Store().Snapshot().Language)
 
 	app := application.New(application.Options{
 		Name: appinfo.Name,
@@ -70,6 +72,12 @@ func main() {
 		// 終端機的 Ctrl+C 與 SIGTERM 不經由視窗, 無人可回應確認視窗, 改由下方的
 		// 處理直接結束.
 		DisableDefaultSignalHandler: true,
+		// WebView2 內建介面 (輸入欄的右鍵選單等) 的語言. Wails 3.1.0 未開放 WebView2 的
+		// Language 設定項, 故以啟動參數指定; 參數無效時 WebView2 依 Windows 的顯示語言.
+		// 只於建立 WebView2 時讀取, 切換語言後於下次啟動生效.
+		Windows: application.WindowsOptions{
+			AdditionalBrowserArgs: []string{"--lang=" + webviewLanguage(b.Store().Snapshot().Language)},
+		},
 		Mac: application.MacOptions{
 			// 最後一個視窗關閉時不由 macOS 自動結束程式; 關閉主視窗即結束程式 (含
 			// 結束前的確認) 由 shell 處理.
@@ -121,4 +129,12 @@ func appIcon() []byte {
 		}
 	}
 	return icon.App
+}
+
+// webviewLanguage 傳回介面語言對應的 WebView2 語言標記.
+func webviewLanguage(lang settings.Language) string {
+	if lang == settings.LanguageTraditionalChinese {
+		return "zh-TW"
+	}
+	return "en-US"
 }

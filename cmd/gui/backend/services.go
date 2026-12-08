@@ -145,6 +145,7 @@ func (s *RecordingService) SaveImage(pngBase64, defaultName string) (string, err
 	if app == nil {
 		return "", nil
 	}
+	prepareSystemDialog(s.b.store.Snapshot().Language)
 	path, err := app.Dialog.SaveFile().SetFilename(safeFileName(defaultName)).AddFilter("PNG", "*.png").PromptForSingleSelection()
 	if err != nil || path == "" {
 		return "", toErr(err)

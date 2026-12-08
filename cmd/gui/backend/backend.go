@@ -304,6 +304,7 @@ func (s *HostService) ChooseKeyFile(title string) (string, error) {
 	if app == nil {
 		return "", nil
 	}
+	prepareSystemDialog(s.b.store.Snapshot().Language)
 	d := app.Dialog.OpenFile().SetTitle(title).CanChooseFiles(true).CanChooseDirectories(false).ShowHiddenFiles(true)
 	if dir, err := sshDir(); err == nil {
 		d.SetDirectory(dir)

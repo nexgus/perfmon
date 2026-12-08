@@ -106,6 +106,9 @@ fi
 OUT_DIR=bin
 APP_NAME="Remote System Monitor"
 BUNDLE_ID=io.github.nexgus.rsm
+# macOS 第一次連線區域網路主機時, 系統詢問是否允許的說明文字.
+LOCAL_NETWORK_EN="Remote System Monitor needs to connect to hosts on the same network as this computer to read their CPU and GPU status."
+LOCAL_NETWORK_ZH="Remote System Monitor 需要連線至與這台電腦位於同一個網路的主機，才能讀取該主機的 CPU 與 GPU 狀態。"
 # macOS 最低版本與 scripts/setup-go-env.sh 共用, 定義於 scripts/macos-min.sh.
 . scripts/macos-min.sh
 LICENSES_JSON=frontend/src/third-party-licenses.json
@@ -267,12 +270,29 @@ function build_app {
 	<string>${MACOS_MIN}</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>zh-Hant</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Remote System Monitor 需要連線至與這台電腦位於同一個網路的主機，才能讀取該主機的 GPU 狀態。</string>
+	<string>${LOCAL_NETWORK_EN}</string>
 </dict>
 </plist>
 PLIST
     plutil -lint -s "$app/Contents/Info.plist"
+    # 系統提供的介面 (存檔視窗, 系統加入的選單項目, WebView 的右鍵選單, 區域網路權限的
+    # 詢問) 依程式的語系顯示. CFBundleLocalizations 宣告支援的語系, 程式啟動時再依介面
+    # 語言設定選定其一; 區域網路權限的說明文字各語系一份.
+    mkdir -p "$app/Contents/Resources/en.lproj" "$app/Contents/Resources/zh-Hant.lproj"
+    printf '"NSLocalNetworkUsageDescription" = "%s";\n' "$LOCAL_NETWORK_EN" \
+        > "$app/Contents/Resources/en.lproj/InfoPlist.strings"
+    printf '"NSLocalNetworkUsageDescription" = "%s";\n' "$LOCAL_NETWORK_ZH" \
+        > "$app/Contents/Resources/zh-Hant.lproj/InfoPlist.strings"
+    plutil -lint -s "$app/Contents/Resources/en.lproj/InfoPlist.strings" \
+        "$app/Contents/Resources/zh-Hant.lproj/InfoPlist.strings"
     # 以 ad-hoc 方式重新簽章整個 bundle, 簽章識別碼設為 bundle identifier. 連結器
     # 自動產生的簽章識別碼為 a.out 且不涵蓋 Info.plist, macOS 的區域網路隱私權
     # 以簽章辨識程式, 兩個識別碼不一致時無法對應.
